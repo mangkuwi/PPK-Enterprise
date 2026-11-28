@@ -47,7 +47,7 @@ const linux = process.platform === 'linux' ? ['--no-sandbox'] : [];
     await page.goto(BASE);
     await page.waitForSelector('form', { timeout: 30000 });
     const w = await call('numbering:whoami').catch(() => null);
-    const users = await call('numbering:users').catch(() => []);
+    const users = w?.users ?? []; // daftar akun untuk layar masuk; perintah lain ditolak sebelum login
     const admin = users.find((u) => u.role === 'admin') ?? w?.actor;
     await call('numbering:login', { user_id: admin.id, pin: PASS });
     await page.reload(); await page.waitForSelector('main', { timeout: 30000 });
@@ -101,6 +101,8 @@ const linux = process.platform === 'linux' ? ['--no-sandbox'] : [];
     check('Header CSP dan X-Frame-Options', !!head.headers.get('content-security-policy') && head.headers.get('x-frame-options') === 'DENY');
     const evil = await fetch(`${BASE}/api/invoke`, { method: 'POST', headers: { 'X-PPK': '1', 'Content-Type': 'application/json', Origin: 'https://jahat.example' }, body: JSON.stringify({ channel: 'numbering:whoami' }) });
     check('Permintaan dari situs lain ditolak', evil.status === 404);
+    const anon = await (await fetch(`${BASE}/api/invoke`, { method: 'POST', headers: { 'X-PPK': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ channel: 'documents:list', payload: {} }) })).json();
+    check('Tanpa login: daftar naskah ditolak', !anon.ok && /Masuk/.test(anon.error), anon.error);
     const viaProxy = await fetch(`${BASE}/api/invoke`, { method: 'POST', headers: { 'X-PPK': '1', 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.9', 'X-Forwarded-Proto': 'https' }, body: JSON.stringify({ channel: 'numbering:login', payload: { user_id: admin.id, pin: PASS } }) });
     const cookie = viaProxy.headers.get('set-cookie') ?? '';
     check('Di belakang HTTPS: cookie Secure + HSTS', /Secure/.test(cookie) && !!viaProxy.headers.get('strict-transport-security'), cookie.replace(/=[a-f0-9]+/, '=…'));

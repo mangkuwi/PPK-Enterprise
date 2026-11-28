@@ -37,6 +37,7 @@ import { BILL_STATUS_LABEL, PAYMENT_CHANNELS, type BillStatus } from '@shared/pp
 import { MASTER_KEYS, type MasterKey } from '@shared/ppk/master';
 import { PPK_ROLES } from '@shared/ppk/access';
 import { VENDOR_STATUS } from '@shared/ppk/vendors';
+import { jakartaToday } from '@shared/date';
 
 const text = (max: number) => z.string().max(max);
 const vendorInput = z.object({
@@ -100,7 +101,7 @@ export function registerPpkHandlers() {
   handle('ppk:vendors:export', z.object({ status: z.enum([...VENDOR_STATUS, 'semua']).optional() }), async ({ status }) => {
     const rows = await listVendors(st(), actor(), { status: status ?? 'semua' });
     const buf = writeXlsx([{ name: 'Penyedia', header: VENDOR_EXPORT_HEADER, rows: rows.map(vendorExportRow), widths: [36, 20, 18, 40, 22, 26, 16, 18, 20, 28, 20, 12, 30] }]);
-    return saveFile(buf, `Database-Penyedia-${new Date().toISOString().slice(0, 10)}.xlsx`, 'xlsx');
+    return saveFile(buf, `Database-Penyedia-${jakartaToday()}.xlsx`, 'xlsx');
   });
 
   handle('ppk:budget:list', z.object({ fiscal_year_id: S.id.optional(), include_inactive: z.boolean().optional() }), (f) => listBudgetLines(st(), actor(), f));
@@ -133,7 +134,7 @@ export function registerPpkHandlers() {
   handle('ppk:bills:payments', z.object({ fiscal_year_id: S.id }), ({ fiscal_year_id }) => listPayments(st(), actor(), fiscal_year_id));
 
   // Ekspor Excel memakai filter yang sama dengan halaman, jadi isi berkas = yang tampil di layar.
-  const stamp = () => new Date().toISOString().slice(0, 10);
+  const stamp = jakartaToday;
   handle('ppk:budget:export', z.object({ fiscal_year_id: S.id, include_inactive: z.boolean().optional() }), async (f) =>
     saveFile(writeXlsx(budgetSheets(await listBudgetLines(st(), actor(), f))), `Database-Anggaran-${stamp()}.xlsx`, 'xlsx'));
   handle('ppk:contracts:export', z.object({ fiscal_year_id: S.id, vendor_id: S.id.optional(), status: z.union([contractStatus, z.literal('semua')]).optional(), search: text(200).optional(), project: text(200).optional() }), async (f) =>

@@ -13,7 +13,7 @@ import { getRawSetting, setSettings } from '../repo';
 import { currentActor } from '../numbering/session';
 import { webCtx } from '../webContext';
 import { sqliteStore, type PpkStore } from './store';
-import { PpkError, requirePpk } from './access';
+import { PpkError, ppkAccess, requirePpk } from './access';
 import { createPool, dumpServer, pgStatus, pgStore, PG_SCHEMA_VERSION, PG_TABLES, type PgConfig, type PgStatus } from './pg';
 
 export type PpkDbMode = 'lokal' | 'server';
@@ -131,4 +131,10 @@ export async function autoServerBackup(db: DB, dir: string, keep: number, now = 
   setSettings(db, { ppk_server_backup_at: now.toISOString() });
   for (const n of fs.readdirSync(dir).filter((x) => SERVER_RE.test(x)).sort().reverse().slice(Math.max(1, keep))) fs.rmSync(path.join(dir, n), { force: true });
   return r;
+}
+
+/** Akun Pembaca PPK hanya melihat: hapus naskah, template, dan impor di modul naskah dinas ditolak. */
+export async function denyReader(db: DB) {
+  const a = peekPpkActor(db);
+  if (a && (await ppkAccess(ppkStore(db), a).catch(() => null))?.role === 'pembaca') throw new PpkError('FORBIDDEN', 'Peran Pembaca hanya dapat melihat, tidak dapat menghapus.');
 }

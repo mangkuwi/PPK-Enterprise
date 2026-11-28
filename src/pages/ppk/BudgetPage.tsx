@@ -17,8 +17,9 @@ import { ExportButton, TBL } from '@/features/ppk/table';
 import type { MasterRow } from '@shared/ppk/master';
 import { spreadEven, MONTH_LABEL } from '@shared/ppk/forecast';
 import { BUDGET_KIND_LABEL, type BudgetAmountInput, type BudgetKind, type BudgetLine, type BudgetLineInput } from '@shared/ppk/budget';
+import { jakartaToday } from '@shared/date';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = jakartaToday;
 const AMOUNT: BudgetAmountInput = { amount: 0, effective_date: '', source_document: '', notes: '' };
 
 export default function BudgetPage() {

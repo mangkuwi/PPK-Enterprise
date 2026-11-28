@@ -3,7 +3,7 @@ import { Badge, Card } from '@/components/ui/card';
 import type { CompareView as CV } from '@shared/importer';
 
 const Diff = ({ rows, empty }: { rows: CV['adapted_diff']; empty: string }) => (
-  <div className="max-h-[52vh] space-y-2 overflow-auto text-xs">
+  <div className="max-h-[52dvh] space-y-2 overflow-auto text-xs">
     {rows.length === 0 && <p className="text-slate-500">{empty}</p>}
     {rows.map((d, i) => (
       <div key={i} className="rounded border border-slate-200 p-2">
@@ -35,7 +35,7 @@ export function CompareView({ data }: { data: CV }) {
       </Card>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Card className="p-3"><div className="mb-2 text-sm font-semibold text-navy-900">1. Original (sumber, tidak diubah)</div>
-          <div className="max-h-[52vh] space-y-1 overflow-auto text-xs">
+          <div className="max-h-[52dvh] space-y-1 overflow-auto text-xs">
             {data.original_paras.filter((p) => p.part === 'word/document.xml').map((p) => (
               <div key={p.key} className="whitespace-pre-wrap rounded px-1 text-slate-700">{p.text || ' '}{p.static_reason && <span className="ml-1 text-[10px] text-slate-400">[{p.static_reason}]</span>}</div>
             ))}

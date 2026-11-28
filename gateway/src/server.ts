@@ -31,8 +31,9 @@ export function createServer(pool: pg.Pool, c: ServerConf) {
       if (url.pathname === '/webhook' && req.method === 'POST') {
         const raw = await readBody(req);
         const ok = validSignature(raw, req.headers['x-hub-signature-256'] as string | undefined, c.appSecret);
+        // Kiriman tanpa tanda tangan sah tidak disimpan, agar siapa pun tidak bisa memenuhi disk VPS.
+        if (!ok) { c.log('webhook ditolak: tanda tangan tidak valid'); return json(res, 401, { error: 'tanda tangan tidak valid' }); }
         await logWebhook(pool, ok, raw.toString('utf8'));
-        if (!ok) return json(res, 401, { error: 'tanda tangan tidak valid' });
         let body: unknown;
         try { body = JSON.parse(raw.toString('utf8')); } catch { return json(res, 400, { error: 'JSON tidak valid' }); }
         const added = await saveMessages(pool, parseWebhook(body));

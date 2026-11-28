@@ -108,8 +108,8 @@ export default function TemplatesPage() {
         ))}
       </div>
       <Dialog open={!!preview} onOpenChange={(o) => { if (!o) setPreview(null); }}>
-        {preview && <DialogContent wide title={`Preview: ${preview.name}`} description="Placeholder ditampilkan apa adanya." className="h-[90vh]">
-          <iframe title="Preview" sandbox="" srcDoc={preview.html} className="h-[70vh] w-full rounded border border-slate-200" /></DialogContent>}
+        {preview && <DialogContent wide title={`Preview: ${preview.name}`} description="Placeholder ditampilkan apa adanya." className="h-[90dvh]">
+          <iframe title="Preview" sandbox="" srcDoc={preview.html} className="h-[70dvh] w-full rounded border border-slate-200" /></DialogContent>}
       </Dialog>
     </Page>
   );

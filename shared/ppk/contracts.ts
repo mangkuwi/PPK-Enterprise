@@ -1,3 +1,4 @@
+import { jakartaToday } from '../date';
 export const CONTRACT_STATUS_LABEL = { draft: 'Draf', aktif: 'Aktif', selesai: 'Selesai', dibatalkan: 'Dibatalkan' } as const;
 export type ContractStatus = keyof typeof CONTRACT_STATUS_LABEL;
 export const CONTRACT_TYPE_LABEL = { biasa: 'Kontrak biasa', kpbu: 'KPBU' } as const;
@@ -59,7 +60,7 @@ export function splitEven(total: number, months: string[]): ScheduleRow[] {
 }
 
 /** Hari tersisa sampai tanggal selesai (negatif = lewat). */
-export function daysUntil(date: string, today = new Date().toISOString().slice(0, 10)): number {
+export function daysUntil(date: string, today = jakartaToday()): number {
   return Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
 }
 

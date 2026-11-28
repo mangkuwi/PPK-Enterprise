@@ -47,3 +47,8 @@ body { @apply bg-slate-100 text-slate-900 antialiased; font-family: Inter, 'Sego
   main table:has(tr > :nth-child(6)) { min-width: 60rem; }
   main :has(> table) { overflow-x: auto; }
 }
+
+/* Layar sentuh (HP/tablet): target sentuh minimal 44 px (WCAG 2.5.5). Desktop dengan mouse tidak berubah. */
+@media (pointer: coarse) {
+  :where(button, select, input:not([type="checkbox"], [type="radio"]), [role="button"]) { min-block-size: 44px; min-inline-size: 44px; }
+}

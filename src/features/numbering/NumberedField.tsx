@@ -128,7 +128,7 @@ function ReferencePicker({ open, onClose, registerId, registerName, onPick }: { 
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent title={`Pilih nomor ${registerName}`} description="Hanya nomor berstatus terbit atau dipakai draf yang dapat dirujuk." wide>
         <div className="relative mb-3"><Search size={14} className="absolute left-2 top-2.5 text-slate-400" /><Input className="pl-7" placeholder="Cari nomor, perihal, atau pihak…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
-        <div className="max-h-[50vh] overflow-auto rounded border border-slate-200">
+        <div className="max-h-[50dvh] overflow-auto rounded border border-slate-200">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-2 py-1 text-left">Nomor</th><th className="px-2 py-1 text-left">Tanggal</th><th className="px-2 py-1 text-left">Pihak</th><th className="px-2 py-1 text-left">Perihal</th><th /></tr></thead>
             <tbody>{(res.data ?? []).map((r) => (
@@ -171,7 +171,7 @@ function AvailablePicker({ open, onClose, registerId, registerName, currentId, o
           <label className="flex items-center gap-1 text-xs text-slate-600"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Semua status (baca-saja)</label>
         </div>
         <div className="mb-2 text-xs text-slate-600">{res.loading ? 'Memuat nomor tersedia…' : `${avail.length} nomor tersedia${date ? ` untuk ${date}` : ''}`}</div>
-        <div className="max-h-[40vh] overflow-auto rounded border border-slate-200">
+        <div className="max-h-[40dvh] overflow-auto rounded border border-slate-200">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-2 py-1 text-left">Nomor</th><th className="px-2 py-1 text-left">Tanggal</th><th className="px-2 py-1 text-left">Kategori</th><th className="px-2 py-1 text-left">Status</th><th className="px-2 py-1 text-left">Riwayat</th><th /></tr></thead>
             <tbody>{rows.map((r) => (

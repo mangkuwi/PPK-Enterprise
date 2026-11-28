@@ -1,3 +1,6 @@
+# Batas permintaan per IP untuk webhook (Meta mengirim jauh di bawah ini).
+limit_req_zone $binary_remote_addr zone=webhook:10m rate=10r/s;
+
 # Sertifikat dari certbot di host (lihat README). Hanya /webhook, /api/ dan /health yang diteruskan.
 server {
   listen 80;
@@ -13,7 +16,14 @@ server {
   ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
   ssl_protocols TLSv1.2 TLSv1.3;
   client_max_body_size 1m;
-  location ~ ^/(webhook|api/|health) {
+  location = /webhook {
+    limit_req zone=webhook burst=50 nodelay;
+    proxy_pass http://gateway:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 60s;
+  }
+  location ~ ^/(api/|health) {
     proxy_pass http://gateway:8080;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

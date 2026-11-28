@@ -89,7 +89,7 @@ describe.skipIf(!URL_)('Gateway di PostgreSQL', () => {
     expect((await post(wa([docMsg('d1', sha), { id: 't1', from: '6281234', timestamp: '1795000100', type: 'text', text: { body: 'Rapat Jumat' } }]))).status).toBe(200);
     expect((await post(wa([docMsg('d1', sha)]))).status).toBe(200); // Meta mengirim ulang
     expect((await pool.query('SELECT count(*)::int AS n FROM wa_messages')).rows[0].n).toBe(2);
-    expect((await pool.query('SELECT count(*)::int AS n FROM wa_webhook_log')).rows[0].n).toBe(3);
+    expect((await pool.query('SELECT count(*)::int AS n FROM wa_webhook_log')).rows[0].n).toBe(2); // kiriman bertanda tangan salah tidak disimpan
 
     expect(await pullMessages(pool, 0)).toEqual([]); // lampiran belum diunduh: pesan berikutnya ikut ditahan
     expect(await runOnce(pool, conf(graph(PDF)))).toBe(true);

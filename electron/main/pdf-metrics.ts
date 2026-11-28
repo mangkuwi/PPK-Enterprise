@@ -5,7 +5,6 @@ export interface LayoutFinding { level: 'info' | 'warn'; code: string; page: num
 export interface LayoutReport { pages_original: number; pages_generated: number; findings: LayoutFinding[]; material: boolean }
 
 export async function extractMetrics(pdf: Uint8Array): Promise<PageMetrics[]> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const lib: any = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = lib.getDocument({ data: new Uint8Array(pdf), useSystemFonts: true, isEvalSupported: false, verbosity: 0 });
   const doc = await task.promise;
