@@ -52,6 +52,9 @@ const linux = process.platform === 'linux' ? ['--no-sandbox'] : [];
     await call('numbering:login', { user_id: admin.id, pin: PASS });
     await page.reload(); await page.waitForSelector('main', { timeout: 30000 });
     check('Login dari browser', true);
+    // Asisten AI naskah boleh dipakai staf yang sudah masuk (kunci API tetap hanya diatur di desktop server).
+    const ai = await page.evaluate(() => window.api.invoke('ai:run', { action: 'improve', text: 'tes', consent: true }));
+    check('AI naskah terbuka untuk staf yang login', !ai.ok && /belum diaktifkan/.test(ai.error), ai.error);
 
     for (const r of ROUTES) {
       here = r; const before = errors.length;
