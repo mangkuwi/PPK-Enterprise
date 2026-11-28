@@ -20,12 +20,13 @@ import { billMatrix } from '@shared/ppk/matrix';
 import { MONTH_LABEL } from '@shared/ppk/forecast';
 import { budgetLabel } from '@shared/ppk/budget';
 import { proposeTax, type FakturCode } from '@shared/ppk/tax';
+import { jakartaToday } from '@shared/date';
 import {
   BILL_STATUS_LABEL, PAYMENT_CHANNELS, billStage, fundingOrder, splitByRemaining,
   type Bill, type BillFundingRow, type BillFundingView, type BillInput, type BillStatus, type PaymentChannel, type PaymentInput
 } from '@shared/ppk/bills';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = jakartaToday;
 const STAGE_TONE: Record<string, 'slate' | 'green' | 'amber' | 'red' | 'navy'> = { Draf: 'slate', Dibatalkan: 'red', Lunas: 'green', 'Dibayar sebagian': 'amber', 'Menunggu bayar': 'navy' };
 const ok = (n: number) => Number.isSafeInteger(n);
 const VIEW_LABEL = { daftar: 'Tagihan', pembayaran: 'Pembayaran', matriks: 'Matriks bulanan' } as const;
@@ -417,7 +418,7 @@ function BillMatrix({ fiscalYearId, year, bills, project, onOpen }: { fiscalYear
       <span>Filter status dan pencarian di atas ikut berlaku.</span>
       <span className="ml-auto">Angka dalam Rupiah penuh. Geser tabel ke kanan untuk Okt–Des dan total.</span>
     </div>
-    <Card className="max-h-[70vh] overflow-auto">
+    <Card className="max-h-[70dvh] overflow-auto">
       <table className="w-full border-separate border-spacing-0 text-[13px]">
         <thead className="sticky top-0 z-20 bg-slate-50 text-xs text-slate-600"><tr>
           <th className={cn(first, 'z-30 bg-slate-50')}>Kontrak / penyedia</th>

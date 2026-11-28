@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clientInfo, loginBlocked, loginFailed, loginSucceeded, safeFileName, sameOrigin } from '../electron/main/webGuard';
+import { clientInfo, loginBlocked, loginFailed, loginSucceeded, safeFileName, sameOrigin, WEB_PUBLIC, webAllowed } from '../electron/main/webGuard';
+import { CHANNELS } from '../shared/channels';
 
 describe('pengaman mode web', () => {
   it('memblokir IP setelah 20 login gagal selama 15 menit, IP lain tidak terpengaruh', () => {
@@ -33,5 +34,13 @@ describe('pengaman mode web', () => {
     expect(safeFileName('../../etc/passwd')).toBe('passwd');
     expect(safeFileName('Undangan Rapat – Ñ (1).pdf')).toBe('Undangan Rapat _ Ñ (1).pdf');
     expect(safeFileName('...')).toBe('berkas');
+  });
+  it('browser belum masuk hanya boleh memakai perintah layar masuk', () => {
+    for (const c of ['documents:list', 'documents:delete', 'templates:delete', 'numbering:records', 'numbering:audit', 'wa:cloudSend', 'importer:list', 'ppk:bills:list'])
+      expect(webAllowed(c, false)).toBe(false);
+    expect(webAllowed('numbering:login', false)).toBe(true);
+    expect(webAllowed('ppk:server:login', false)).toBe(true);
+    expect(webAllowed('documents:list', true)).toBe(true);
+    for (const c of WEB_PUBLIC) expect(CHANNELS as readonly string[]).toContain(c);
   });
 });

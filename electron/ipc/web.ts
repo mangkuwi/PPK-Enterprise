@@ -9,10 +9,10 @@ import { handle, handlers, type Result } from './handle';
 import * as S from './schemas';
 import { getDb } from '../main/database';
 import { getRawSetting, setSettings } from '../main/repo';
-import { currentActor, needsSetup } from '../main/numbering/session';
+import { currentActor, needsSetup, peekActor } from '../main/numbering/session';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { webStore, webCtx, type WebCtx } from '../main/webContext';
-import { clientInfo, loginBlocked, loginFailed, loginSucceeded, LOGIN_BLOCKED_MSG, safeFileName, sameOrigin } from '../main/webGuard';
+import { clientInfo, loginBlocked, loginFailed, loginSucceeded, LOGIN_BLOCKED_MSG, safeFileName, sameOrigin, webAllowed } from '../main/webGuard';
 import { log } from '../main/logger';
 
 /*
@@ -35,7 +35,7 @@ const LOGIN_CHANNELS = new Set(['numbering:login', 'ppk:server:login']);
 export const WEB_DENIED = new Set([
   'backup:create', 'backup:restore', 'settings:set', 'settings:chooseDir', 'settings:setAiKey', 'ai:run', 'export:print', 'app:showInFolder',
   'ppk:server:test', 'ppk:server:configure', 'ppk:server:setup', 'ppk:server:useLocal', 'ppk:server:backup', 'ppk:server:restore',
-  'ppk:gateway:configure', 'web:status', 'web:set'
+  'ppk:gateway:configure', 'web:status', 'web:set', 'importer:aiDraft'
 ]);
 
 /** Berkas milik satu panggilan dari browser: unggahan yang dibawa, unduhan dan tautan yang dihasilkan. */
@@ -115,6 +115,8 @@ export async function invokeFromWeb(token: string | null, channel: unknown, payl
   const s = token ? sessions.get(token) : undefined;
   const ctx: WebCtx = s?.ctx ?? { actor: null, server: null };
   if (s) s.seen = now;
+  // Banyak handler modul naskah dinas tidak memeriksa pengguna sendiri; dari browser semuanya wajib masuk (akun aktif).
+  if (!webAllowed(channel, !!ctx.server || !!webStore.run(ctx, () => peekActor(getDb())))) return { result: { ok: false, error: 'Masuk dengan akun Anda terlebih dahulu.' }, token };
   const call: Call = { upload, downloads: [], open: null };
   const result = await webStore.run(ctx, () => callStore.run(call, () => handlers.get(channel)!(payload)));
   if (login) {

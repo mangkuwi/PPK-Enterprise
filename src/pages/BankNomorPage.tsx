@@ -206,7 +206,7 @@ function MigrationReviewDialog({ open, onClose, onDone }: { open: boolean; onClo
           <Card className="p-2 text-center"><b>{c.pending_review}</b><div className="text-xs text-slate-500">Menunggu tinjauan</div></Card>
         </div>}
         <p className="mb-2 text-xs text-slate-600">Nomor “dipesan tanpa dokumen” dari versi lama tidak diasumsikan tersedia. Periksa pemakaian sebenarnya, lalu jadikan tersedia atau void.</p>
-        <div className="max-h-[38vh] overflow-auto rounded border border-slate-200">
+        <div className="max-h-[38dvh] overflow-auto rounded border border-slate-200">
           <table className="w-full text-sm"><tbody>
             {(rv.data?.pending ?? []).map((r) => (
               <tr key={r.id} className="border-t border-slate-100 first:border-0">

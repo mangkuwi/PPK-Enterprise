@@ -51,7 +51,7 @@ export function ReportDialog({ docId, onClose }: { docId: string; onClose: () =>
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { api.importer.validation(docId).then(setRep).catch((e) => toast(errMsg(e), 'error')); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [docId]);
+  useEffect(() => { api.importer.validation(docId).then(setRep).catch((e) => toast(errMsg(e), 'error')); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [docId]);
 
   const runVisual = async () => {
     setBusy(true);
@@ -67,7 +67,7 @@ export function ReportDialog({ docId, onClose }: { docId: string; onClose: () =>
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col rounded-lg bg-white shadow-xl">
+      <div className="flex max-h-[92dvh] w-full max-w-5xl flex-col rounded-lg bg-white shadow-xl">
         <div className="flex items-center justify-between border-b p-3">
           <div className="flex items-center gap-2 font-semibold text-navy-900"><ShieldCheck size={18} /> Validasi & Perbandingan Dokumen</div>
           <Button size="icon" variant="ghost" aria-label="Tutup" onClick={onClose}><X size={16} /></Button>

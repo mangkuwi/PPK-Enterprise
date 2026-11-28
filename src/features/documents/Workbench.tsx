@@ -175,8 +175,8 @@ export function Workbench({ initial, content, contentKey, onSaved, onRegenerate,
 
       <Dialog open={previewHtml !== null} onOpenChange={(o) => { if (!o) setPreviewHtml(null); }}>
         {previewHtml !== null && (
-          <DialogContent wide title="Pratinjau dokumen" className="h-[90vh]">
-            <iframe title="Pratinjau" sandbox="" srcDoc={previewHtml} className="h-[70vh] w-full rounded border border-slate-200 bg-slate-300" />
+          <DialogContent wide title="Pratinjau dokumen" className="h-[90dvh]">
+            <iframe title="Pratinjau" sandbox="" srcDoc={previewHtml} className="h-[70dvh] w-full rounded border border-slate-200 bg-slate-300" />
           </DialogContent>
         )}
       </Dialog>
@@ -210,7 +210,7 @@ function VersionsDialog({ open, onOpenChange, documentId, draft, onRestored }: {
     <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) setHtml(null); }}>
       <DialogContent wide title="Riwayat Versi" description="Versi baru dibuat otomatis setiap isi dokumen berubah saat disimpan (maks. 50 versi).">
         <div className="grid grid-cols-[320px_1fr] gap-4">
-          <ul className="max-h-[60vh] space-y-2 overflow-auto">
+          <ul className="max-h-[60dvh] space-y-2 overflow-auto">
             {list.data?.map((v) => (
               <li key={v.id} className="rounded border border-slate-200 p-2 text-sm">
                 <div className="font-semibold">Versi {v.version_no}</div>
@@ -219,7 +219,7 @@ function VersionsDialog({ open, onOpenChange, documentId, draft, onRestored }: {
               </li>
             ))}
           </ul>
-          {html ? <iframe title="Versi" sandbox="" srcDoc={html} className="h-[60vh] w-full rounded border border-slate-200" /> : <div className="grid place-items-center text-sm text-slate-500">Pilih "Lihat" untuk meninjau versi.</div>}
+          {html ? <iframe title="Versi" sandbox="" srcDoc={html} className="h-[60dvh] w-full rounded border border-slate-200" /> : <div className="grid place-items-center text-sm text-slate-500">Pilih "Lihat" untuk meninjau versi.</div>}
         </div>
       </DialogContent>
     </Dialog>

@@ -46,3 +46,10 @@ export function safeFileName(name: string): string {
   const base = name.split(/[\\/]/).pop()!.replace(/[^\p{L}\p{N}._\- ()]+/gu, '_').replace(/^\.+/, '').slice(0, 150);
   return base || 'berkas';
 }
+
+/** Perintah yang boleh dipanggil browser sebelum masuk: hanya yang dibutuhkan layar masuk. Selain ini wajib login. */
+export const WEB_PUBLIC = new Set([
+  'app:info', 'settings:get', 'numbering:whoami', 'numbering:login', 'numbering:logout',
+  'ppk:access', 'ppk:server:status', 'ppk:server:users', 'ppk:server:login', 'ppk:server:logout'
+]);
+export const webAllowed = (channel: string, loggedIn: boolean) => loggedIn || WEB_PUBLIC.has(channel);

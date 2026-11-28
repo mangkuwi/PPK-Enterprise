@@ -37,7 +37,7 @@ function FilePreview({ file }: { file: InvitationFile }) {
   }, [file.id]);
   useEffect(() => { const el = box.current; if (el && state.pages) el.replaceChildren(...state.pages.map((c) => Object.assign(c, { className: 'mb-3 h-auto w-full border border-slate-200 bg-white shadow-sm' }))); }, [state.pages]);
   if (state.error) return <p className="text-sm text-red-700" role="alert">{state.error}</p>;
-  if (state.img) return <img src={state.img} alt={`Pratinjau ${file.filename}`} className="mx-auto max-h-[80vh] rounded border border-slate-200" />;
+  if (state.img) return <img src={state.img} alt={`Pratinjau ${file.filename}`} className="mx-auto max-h-[80dvh] rounded border border-slate-200" />;
   if (!state.pages) return <p className="text-sm text-slate-500">Memuat pratinjau…</p>;
   return <div ref={box} aria-label={`Pratinjau ${file.filename}`} />;
 }
@@ -99,7 +99,7 @@ function Detail({ m, reload }: { m: InvitationDetail; reload: () => void }) {
           {shown && <Card className="p-4">
             <div className="mb-2 flex items-center justify-between gap-2"><div className="font-semibold text-navy-900">Pratinjau: {shown.filename}</div>
               <Button size="sm" variant="ghost" onClick={() => openFile(shown.id)}><ExternalLink size={14} /> Buka di aplikasi</Button></div>
-            <div className="max-h-[80vh] overflow-auto rounded bg-slate-100 p-3"><FilePreview file={shown} /></div>
+            <div className="max-h-[80dvh] overflow-auto rounded bg-slate-100 p-3"><FilePreview file={shown} /></div>
           </Card>}
         </div>
         <div className="space-y-4">

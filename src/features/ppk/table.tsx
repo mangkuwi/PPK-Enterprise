@@ -8,7 +8,7 @@ import { projectOptions } from '@shared/ppk/contracts';
 
 /** Gaya tabel database PPK, sama dengan tabel Prognosis: header & total lengket, kolom pertama terkunci, rupiah penuh rata kanan. */
 export const TBL = {
-  card: 'max-h-[70vh] overflow-auto',
+  card: 'max-h-[70dvh] overflow-auto',
   table: 'w-full border-separate border-spacing-0 text-[13px]',
   head: 'sticky top-0 z-20 bg-slate-50 text-xs text-slate-600',
   th: 'whitespace-nowrap border-b border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold',

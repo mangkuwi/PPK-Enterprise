@@ -69,7 +69,7 @@ export default function GeneratorPage() {
     const code = sp.get('cat');
     if (code && cats.data) setCatId(cats.data.find((c) => c.code === code)?.id ?? '');
   }, [sp, cats.data]);
-  useEffect(() => { const t = sp.get('template'); if (t) void pick(t); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sp]);
+  useEffect(() => { const t = sp.get('template'); if (t) void pick(t); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [sp]);
 
   const regCode = sp.get('register');
   const maps = useAsync(() => (regCode ? Promise.all([api.numbering.registers(), api.numbering.mappings()]) : Promise.resolve(null)), [regCode]);
@@ -188,7 +188,7 @@ export default function GeneratorPage() {
       )}
 
       <Dialog open={preview !== null} onOpenChange={(o) => { if (!o) setPreview(null); }}>
-        {preview !== null && <DialogContent wide title="Pratinjau template" className="h-[90vh]"><iframe title="Pratinjau" sandbox="" srcDoc={preview} className="h-[70vh] w-full rounded border" /></DialogContent>}
+        {preview !== null && <DialogContent wide title="Pratinjau template" className="h-[90dvh]"><iframe title="Pratinjau" sandbox="" srcDoc={preview} className="h-[70dvh] w-full rounded border" /></DialogContent>}
       </Dialog>
     </Page>
   );

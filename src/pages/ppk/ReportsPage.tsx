@@ -181,7 +181,7 @@ function PrognosisTable({ r, showPlan }: { r: PpkReport; showPlan: boolean }) {
         </p>
       </div>
     </div>
-    <Card className="mb-6 max-h-[70vh] overflow-auto">
+    <Card className="mb-6 max-h-[70dvh] overflow-auto">
       <table className="w-full border-separate border-spacing-0 text-[13px]">
         <thead className="sticky top-0 z-20 bg-slate-50 text-slate-600">
           <tr>

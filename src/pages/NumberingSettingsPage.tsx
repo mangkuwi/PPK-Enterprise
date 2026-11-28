@@ -146,7 +146,7 @@ function MapTab({ admin }: { admin: boolean }) {
       <Card className="p-4"><h2 className="mb-1 font-semibold text-navy-900">Kategori → register</h2><p className="mb-3 text-xs text-slate-500">Template dalam kategori ini memakai nomor dari register terpilih.</p>
         <table className="w-full text-sm"><tbody>{m.data?.categories.map((c) => <tr key={c.category_id} className="border-t border-slate-100"><td className="py-1.5 pr-2">{c.category_name}</td><td className="w-56">{opts(c.register_id, (v) => set(() => api.numbering.setCategoryMap(c.category_id, v)))}</td></tr>)}</tbody></table></Card>
       <Card className="p-4"><h2 className="mb-1 font-semibold text-navy-900">Template → register (menimpa kategori)</h2><p className="mb-3 text-xs text-slate-500">Kosongkan untuk mengikuti kategori.</p>
-        <div className="max-h-[60vh] overflow-auto"><table className="w-full text-sm"><tbody>{m.data?.templates.map((t) => <tr key={t.id} className="border-t border-slate-100"><td className="py-1.5 pr-2">{t.name}<div className="text-xs text-slate-400">{t.category_name ?? 'Tanpa kategori'}</div></td><td className="w-56">{opts(t.register_id, (v) => set(() => api.numbering.setTemplateMap(t.id, v)))}</td></tr>)}</tbody></table></div></Card>
+        <div className="max-h-[60dvh] overflow-auto"><table className="w-full text-sm"><tbody>{m.data?.templates.map((t) => <tr key={t.id} className="border-t border-slate-100"><td className="py-1.5 pr-2">{t.name}<div className="text-xs text-slate-400">{t.category_name ?? 'Tanpa kategori'}</div></td><td className="w-56">{opts(t.register_id, (v) => set(() => api.numbering.setTemplateMap(t.id, v)))}</td></tr>)}</tbody></table></div></Card>
     </div>
   );
 }

@@ -11,9 +11,10 @@ import { PpkGate } from '@/features/ppk/PpkGate';
 import { ReasonDialog, RupiahInput, rp, useFiscalYears } from '@/features/ppk/inputs';
 import { api } from '@/services/api';
 import { RECON_STATUS_LABEL, type ReconStatus } from '@shared/ppk/sp2d';
+import { jakartaToday } from '@shared/date';
 
 const TONE: Record<ReconStatus, 'green' | 'red' | 'amber' | 'navy' | 'slate'> = { cocok: 'green', selisih_nilai: 'red', hanya_sakti: 'amber', hanya_aplikasi: 'navy', selisih_tanggal: 'slate' };
-const empty = () => ({ sp2d_number: '', sp2d_date: new Date().toISOString().slice(0, 10), amount: null as number | null, notes: '' });
+const empty = () => ({ sp2d_number: '', sp2d_date: jakartaToday(), amount: null as number | null, notes: '' });
 
 export default function Sp2dPage() {
   const { can } = usePpkAccess();

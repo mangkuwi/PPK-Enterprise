@@ -11,6 +11,8 @@ import { importDocxBuffer } from '../main/docx-import-file';
 import { currentActor } from '../main/numbering/session';
 import { bindDocument, contextForTemplate, onDocumentDeleting, onDocumentStatus } from '../main/numbering/integration';
 import { recordForDocument } from '../main/numbering/records';
+import { denyReader } from '../main/ppk/server';
+import { jakartaToday } from '@shared/date';
 
 export function registerDataHandlers() {
   handle('app:info', S.empty, () => ({
@@ -30,7 +32,7 @@ export function registerDataHandlers() {
     const id = repo.saveTemplate(getDb(), input);
     return repo.getTemplate(getDb(), id);
   });
-  handle('templates:delete', z.object({ id: S.id }), ({ id }) => { repo.deleteTemplate(getDb(), id); return true; });
+  handle('templates:delete', z.object({ id: S.id }), async ({ id }) => { await denyReader(getDb()); repo.deleteTemplate(getDb(), id); return true; });
   handle('templates:duplicate', z.object({ id: S.id }), ({ id }) => repo.getTemplate(getDb(), repo.duplicateTemplate(getDb(), id)));
   handle('templates:favorite', z.object({ id: S.id, value: z.boolean() }), ({ id, value }) => { repo.setTemplateFavorite(getDb(), id, value); return true; });
 
@@ -38,7 +40,7 @@ export function registerDataHandlers() {
     const payload = repo.exportTemplates(getDb(), ids);
     const win = getMainWindow();
     const res = await dialog.showSaveDialog(win!, {
-      defaultPath: `template-naskahdinas-${new Date().toISOString().slice(0, 10)}.json`,
+      defaultPath: `template-naskahdinas-${jakartaToday()}.json`,
       filters: [{ name: 'Template PPK Management (JSON)', extensions: ['json'] }]
     });
     if (res.canceled || !res.filePath) return { canceled: true };
@@ -94,8 +96,9 @@ export function registerDataHandlers() {
       return { ...saved, numbering };
     })();
   });
-  handle('documents:delete', z.object({ id: S.id }), ({ id }) => {
+  handle('documents:delete', z.object({ id: S.id }), async ({ id }) => {
     const db = getDb();
+    await denyReader(db);
     db.transaction(() => { if (recordForDocument(db, id)) onDocumentDeleting(db, currentActor(db), id); repo.deleteDocument(db, id); })();
     return true;
   });

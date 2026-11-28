@@ -138,6 +138,16 @@ describe('backup parsial dokumen DOCX', () => {
     expect(Buffer.compare(a.buf as Buffer, b.buf as Buffer)).toBe(0);
     db2.close();
   });
+  it('kolom asing dari berkas backup diabaikan, tidak masuk ke SQL', () => {
+    const { templateId } = importAndSave('01_surat_satu_halaman.docx');
+    svc.createDocxDocument(db, { template_id: templateId, title: 'C', values: vals(templateId, { PERIHAL: 'X' }), category_id: null, template_name: 'T', doc_date: '', letter_number: '', recipient: '', subject: '' });
+    const json = JSON.parse(JSON.stringify(repo.exportAllDocuments(db)));
+    json.documents[0].record['id) VALUES (1); DROP TABLE templates; --'] = 'x';
+    const db2 = openDatabase(':memory:'); runMigrations(db2); seedDefaults(db2);
+    expect(repo.importDocuments(db2, json)).toBe(1);
+    expect(db2.prepare("SELECT 1 FROM sqlite_master WHERE name='templates'").get()).toBeTruthy();
+    db2.close();
+  });
 });
 
 describe('template DOCX → dokumen', () => {

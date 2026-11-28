@@ -18,6 +18,7 @@ import { contextForTemplate, documentNumbering, releaseDraft, selectNumber } fro
 import { listAudit } from '../main/numbering/audit';
 import { commitImport, listImports, previewImport, validateImport } from '../main/numbering/import';
 import { exportRegisterXlsx, registerHtml } from '../main/numbering/export';
+import { jakartaToday } from '@shared/date';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal harus berformat YYYY-MM-DD');
 const year = z.number().int().min(1990).max(2200);
@@ -48,7 +49,7 @@ export async function saveFile(buf: Buffer, name: string, ext: 'xlsx' | 'pdf') {
   fs.writeFileSync(res.filePath, buf);
   return { canceled: false as const, path: res.filePath };
 }
-const stamp = () => new Date().toISOString().slice(0, 10);
+const stamp = jakartaToday;
 
 export function registerNumberingHandlers() {
   const db = () => getDb();

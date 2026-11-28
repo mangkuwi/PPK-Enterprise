@@ -38,6 +38,9 @@ CREATE INDEX IF NOT EXISTS idx_gw_jobs_ready ON gw_jobs(status, run_after);
 
 export const migrate = (pool: pg.Pool) => pool.query(SCHEMA);
 
+/** Log mentah berisi nomor HP dan isi pesan: disimpan 30 hari saja (pesannya sendiri tetap di wa_messages). */
+export const pruneWebhookLog = (pool: pg.Pool) => pool.query("DELETE FROM wa_webhook_log WHERE received_at < now() - interval '30 days'");
+
 export const logWebhook = (pool: pg.Pool, ok: boolean, body: string) =>
   pool.query('INSERT INTO wa_webhook_log (signature_ok, body) VALUES ($1, $2)', [ok, body]);
 
