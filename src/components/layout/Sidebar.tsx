@@ -78,8 +78,8 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
           );
         })}
       </nav>
-      {/* Ilustrasi dekoratif di belakang menu (tidak memakan tempat), jadi tetap tampil di layar laptop yang pendek. */}
-      {!collapsed && <img src={satelliteArt} alt="" aria-hidden decoding="async" className="pointer-events-none absolute inset-x-0 bottom-8 z-0 w-full select-none [@media(max-height:620px)]:opacity-40" />}
+      {/* Ilustrasi di bawah menu, tidak menimpa tulisan; tingginya ikut tinggi layar dan menu yang panjang bisa digulir. */}
+      {!collapsed && <img src={satelliteArt} alt="" aria-hidden decoding="async" className="pointer-events-none h-[clamp(72px,20vh,220px)] w-full shrink-0 select-none object-contain object-bottom [mask-image:linear-gradient(to_right,transparent,#000_22%,#000_78%,transparent)]" />}
       {!collapsed && <div className="relative z-10 flex items-center justify-between border-t border-white/10 py-1 pl-5 pr-2 text-[11px] text-slate-400">{serverUser ? 'Terhubung ke server PPK' : 'Data tersimpan lokal · offline'}{!phone && toggle}</div>}
     </aside>
   </>);
