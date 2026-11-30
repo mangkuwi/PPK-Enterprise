@@ -60,6 +60,8 @@ Akses web menyala lagi otomatis setiap kali aplikasi dibuka, sampai Anda klik **
 
 | Gejala | Coba |
 |---|---|
+| Rekan kerja membuka `http://localhost:8080` atau `127.0.0.1` | Alamat itu hanya berlaku di laptop server sendiri. Bagikan alamat `http://192.168.x.x:8080` dari kotak biru / jendela server. |
+| Laptop server sendiri juga tidak bisa membuka alamat `192.168.x.x` | Aplikasi/server belum jalan atau port salah. Cek kotak **Akses lewat browser** menulis *menyala*. |
 | HP: "This site can't be reached" / lama lalu gagal | Pastikan HP di Wi-Fi yang sama. Jaringan laptop harus *Private*. Cek firewall (di bawah). Banyak Wi-Fi **tamu** memblokir sambungan antar perangkat; pakai Wi-Fi internal kantor. |
 | Kotak Akses web menulis "Port 8080 sedang dipakai program lain" | Ganti port, misalnya `8090`, klik **Nyalakan akses web**, lalu pakai alamat yang baru. |
 | Tidak ada alamat di kotak biru | Laptop belum tersambung ke jaringan. Sambungkan Wi-Fi/LAN lalu klik **Mulai ulang**. |
