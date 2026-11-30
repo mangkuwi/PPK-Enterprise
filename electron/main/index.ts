@@ -62,7 +62,12 @@ async function serve() {
   const host = arg('host') ?? process.env.PPK_HOST ?? '0.0.0.0';
   try {
     const urls = await startServerMode({ port, host });
-    console.log(`\nPPK Management (mode server) berjalan. Data: ${app.getPath('userData')}\nBuka di browser:\n${urls.map((u) => `  ${u}`).join('\n')}\nTekan Ctrl+C untuk berhenti.\n`);
+    const [local, ...lan] = urls;
+    console.log(`\nPPK Management (mode server) berjalan. Data: ${app.getPath('userData')}\n` +
+      `Di laptop ini saja: ${local}\n` +
+      (lan.length ? `Bagikan ke rekan kerja (Wi-Fi/LAN kantor yang sama):\n${lan.map((u) => `  ${u}`).join('\n')}\n`
+        : host === '0.0.0.0' ? 'Laptop ini belum tersambung ke Wi-Fi/LAN, rekan kerja belum bisa membuka.\n' : `Hanya bisa dibuka dari laptop ini (--host=${host}).\n`) +
+      'Jangan bagikan alamat "localhost": di perangkat lain alamat itu menunjuk ke perangkat itu sendiri.\nTekan Ctrl+C untuk berhenti.\n');
   } catch (e) {
     console.error(`\nServer tidak bisa dinyalakan: ${e instanceof Error ? e.message : e}\n`);
     log('error', 'Mode server', e);

@@ -65,10 +65,15 @@ const port = () => serverOpts?.port || Number(getRawSetting(getDb(), 'web_port')
 const enabled = () => getRawSetting(getDb(), 'web_enabled') === 'true';
 
 /** Alamat IPv4 komputer ini di jaringan (Wi-Fi/LAN), untuk ditunjukkan ke rekan kerja. */
-export function lanUrls(p = port()): string[] {
-  return Object.values(os.networkInterfaces()).flat()
-    .filter((i): i is os.NetworkInterfaceInfo => !!i && i.family === 'IPv4' && !i.internal)
-    .map((i) => `http://${i.address}:${p}`);
+export function lanUrls(p = port(), ifaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces()): string[] {
+  // Adaptor virtual (WSL/Hyper-V/VirtualBox/VPN) dan 169.254.x (belum dapat IP) tidak bisa dibuka rekan kerja.
+  const VIRTUAL = /vEthernet|WSL|Hyper-V|VirtualBox|VMware|vboxnet|docker|br-|Loopback|Bluetooth|Tailscale|ZeroTier|TAP|OpenVPN|WireGuard/i;
+  const rank = (name: string) => (/Wi-?Fi|WLAN|Wireless|wl/i.test(name) ? 0 : /Ethernet|eth|en\d|LAN/i.test(name) ? 1 : 2);
+  return Object.entries(ifaces)
+    .flatMap(([name, list]) => (list ?? []).map((i) => ({ name, i })))
+    .filter(({ name, i }) => i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.') && !VIRTUAL.test(name))
+    .sort((a, b) => rank(a.name) - rank(b.name))
+    .map(({ i }) => `http://${i.address}:${p}`);
 }
 
 const TYPES: Record<string, string> = {
