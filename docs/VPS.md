@@ -120,7 +120,7 @@ Pakai perintah `--profile whatsapp` yang sama setiap kali memperbarui.
 
 ## Yang berbeda dari aplikasi desktop
 
-- Semua orang memakai browser. Cetak langsung diganti ekspor PDF lalu cetak PDF-nya.
+- Semua orang memakai browser; tidak ada yang perlu dipasang di komputer atau HP staf. LibreOffice untuk pratinjau dan PDF dokumen Word sudah ada di dalam server. Cetak langsung diganti ekspor PDF lalu cetak PDF-nya.
 - Administrator mengatur pengaturan umum, backup, dan Gateway WhatsApp dari browser.
 - Belum bisa dari browser: restore backup dan mode server PostgreSQL (data PPK di VPS disimpan di database aplikasi
   itu sendiri, satu tempat dan ikut backup harian).
