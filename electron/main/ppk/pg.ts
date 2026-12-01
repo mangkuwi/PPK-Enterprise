@@ -210,7 +210,8 @@ INSERT INTO ppk_funding_sources (id, code, name, payment_channel, created_at, up
  (md5(random()::text), 'BLU', 'Badan Layanan Umum', 'FO', $1, $1);
 INSERT INTO ppk_tax_rates (id, valid_from, ppn_bp, pph23_bp, note, created_at) VALUES (md5(random()::text), '2022-04-01', 1100, 200, 'PPN 11% (UU HPP), PPh 23 2%', $1);`;
 
-export interface PgStatus { schema: number | null; users: number; data_rows: number }
+/** owner = akun database yang dipakai adalah pemilik tabel (boleh mengubah skema dan menghapus trigger). Komputer staf memakai ppk_app. */
+export interface PgStatus { schema: number | null; users: number; data_rows: number; owner: boolean }
 
 /** Versi skema di server; null = database kosong (belum dipasang). */
 export async function pgStatus(pool: pg.Pool): Promise<PgStatus> {
@@ -218,12 +219,27 @@ export async function pgStatus(pool: pg.Pool): Promise<PgStatus> {
 }
 async function status(pool: pg.Pool): Promise<PgStatus> {
   const has = (await pool.query("SELECT to_regclass('public.ppk_schema_version') IS NOT NULL AS ok")).rows[0].ok as boolean;
-  if (!has) return { schema: null, users: 0, data_rows: 0 };
+  if (!has) return { schema: null, users: 0, data_rows: 0, owner: true };
   const v = (await pool.query('SELECT max(version) v FROM ppk_schema_version')).rows[0].v as number;
   const users = (await pool.query('SELECT count(*) n FROM app_users')).rows[0].n as number;
   const data = (await pool.query('SELECT (SELECT count(*) FROM ppk_budget_lines) + (SELECT count(*) FROM ppk_contracts) + (SELECT count(*) FROM ppk_vendors) n')).rows[0].n as number;
-  return { schema: v, users, data_rows: data };
+  return { schema: v, users, data_rows: data, owner: await isOwner(pool) };
 }
+
+const isOwner = async (q: Querier) => (await q.query("SELECT tableowner = current_user AS ok FROM pg_tables WHERE schemaname = 'public' AND tablename = 'ppk_schema_version'")).rows[0]?.ok === true;
+
+/**
+ * Hak akun aplikasi ppk_app (bila ada dan bukan pemilik): baca/tulis data saja. Tanpa hak pemilik, ppk_app tidak bisa
+ * menghapus trigger riwayat atau mengubah skema; log audit hanya bisa ditambah (audit 2026-12-01, F-02).
+ */
+const APP_GRANTS = `DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ppk_app') AND current_user <> 'ppk_app' THEN
+    GRANT USAGE ON SCHEMA public TO ppk_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ppk_app;
+    REVOKE UPDATE, DELETE, TRUNCATE ON audit_log, ppk_schema_version FROM ppk_app;
+    REVOKE INSERT ON ppk_schema_version FROM ppk_app;
+  END IF;
+END $$`;
 
 /** Pasang skema di database kosong, atau perbarui server lama. Kunci advisory mencegah dua komputer memasang bersamaan. */
 export async function installPgSchema(pool: pg.Pool) {
@@ -241,11 +257,17 @@ export async function installPgSchema(pool: pg.Pool) {
       // Server dari versi aplikasi lama: terapkan migrasi PPK yang belum ada (hanya menambah tabel), satu transaksi.
       const cur = Number((await c.query('SELECT max(version) v FROM ppk_schema_version')).rows[0].v);
       if (cur > PG_SCHEMA_VERSION) throw new PpkError('INVALID', `Server dibuat aplikasi versi lebih baru (data ${cur}). Perbarui aplikasi di komputer ini.`);
+      if (!(await isOwner(c))) {
+        if (cur < PG_SCHEMA_VERSION) throw new PpkError('INVALID', `Data server perlu diperbarui ke versi ${PG_SCHEMA_VERSION}. Minta administrator membuka aplikasi versi ini dengan akun pemilik database (ppk_admin); lihat docs/LAN-SERVER.md.`);
+        await c.query('COMMIT');
+        return; // akun aplikasi biasa: tidak ada yang perlu dipasang
+      }
       for (const v of PG_MIGRATIONS.filter((x) => x > cur)) {
         await c.query(convert(v) + (PG_TRIGGERS[v] ?? ''));
         await c.query('INSERT INTO ppk_schema_version VALUES ($1, $2)', [v, at]);
       }
     }
+    await c.query(APP_GRANTS);
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK').catch(() => undefined); throw e; } finally { c.release(); }
 }

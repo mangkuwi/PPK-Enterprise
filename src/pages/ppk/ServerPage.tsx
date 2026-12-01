@@ -41,6 +41,9 @@ export default function ServerPage() {
             {s.session && <span>Masuk sebagai <b>{s.session.name}</b></span>}
           </div>
           {s.error && <p className="mt-2 text-red-700" role="alert">{s.error}</p>}
+          {s.mode === 'server' && s.server?.schema != null && s.server.owner && (
+            <p className="mt-2 text-amber-800">Komputer ini memakai akun <b>pemilik</b> database ({s.conf?.user}). Akun ini hanya untuk administrator saat memasang atau memperbarui server;
+              komputer staf sebaiknya memakai <b>ppk_app</b> agar data dan log audit tidak bisa diubah di luar aplikasi (docs/LAN-SERVER.md).</p>)}
         </Card>
       )}
 

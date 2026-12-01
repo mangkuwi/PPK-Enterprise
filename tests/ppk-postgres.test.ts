@@ -223,4 +223,28 @@ describe.skipIf(!URL_)('PostgreSQL', () => {
     expect((await agendaConflicts(s, a, { agenda_date: agenda.agenda_date, start_time: '10:00', end_time: '11:00', user_ids: ['adm'] }))[0].shared_staff).toEqual(['Admin']);
     await expect(p.query('DELETE FROM ppk_agendas')).rejects.toThrow(/tidak boleh dihapus/);
   });
+
+  it('akun ppk_app bukan pemilik: data bisa diubah lewat aplikasi, tetapi trigger, skema, dan log audit tidak (F-02)', async () => {
+    const name = `ppk_test_${randomBytes(4).toString('hex')}`; const owner = `ppk_admin_${randomBytes(3).toString('hex')}`;
+    await root.query(`CREATE ROLE ${owner} LOGIN PASSWORD 'pemilik-uji'`);
+    await root.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ppk_app') THEN CREATE ROLE ppk_app LOGIN PASSWORD 'aplikasi-uji'; END IF; END $$");
+    await root.query("ALTER ROLE ppk_app PASSWORD 'aplikasi-uji'");
+    await root.query(`CREATE DATABASE ${name} OWNER ${owner}`); made.push(name);
+    const asOwner = createPool({ ...cfg(name), user: owner, password: 'pemilik-uji' }); pools.push(asOwner);
+    const asApp = createPool({ ...cfg(name), user: 'ppk_app', password: 'aplikasi-uji' }); pools.push(asApp);
+    await installPgSchema(asOwner);
+    await initFreshServer(asOwner, { id: 'adm', name: 'Admin' }, '12345678');
+    expect((await pgStatus(asOwner)).owner).toBe(true);
+    expect((await pgStatus(asApp)).owner).toBe(false);
+    await installPgSchema(asApp); // akun aplikasi: tidak memasang apa pun, tidak gagal
+    const s = pgStore(asApp); const a = await serverLogin(s, 'adm', '12345678');
+    expect((await createAgenda(s, a, agenda)).title).toBe('Rapat Koordinasi');
+    await expect(asApp.query('DROP TRIGGER trg_audit_noupd ON audit_log')).rejects.toThrow(/owner|pemilik|must be/i);
+    await expect(asApp.query('DELETE FROM audit_log')).rejects.toThrow(/permission|izin|denied/i);
+    await expect(asApp.query('ALTER TABLE ppk_bills DISABLE TRIGGER ALL')).rejects.toThrow(/owner|must be/i);
+    await expect(asApp.query('INSERT INTO ppk_schema_version VALUES (99, $1)', ['x'])).rejects.toThrow(/permission|denied/i);
+    // Server lama (versi lebih rendah) tidak bisa diperbarui oleh akun aplikasi; pesan menyuruh administrator.
+    await asOwner.query('DELETE FROM ppk_schema_version WHERE version = $1', [PG_SCHEMA_VERSION]);
+    await expect(installPgSchema(asApp)).rejects.toThrow(/administrator/);
+  });
 });
