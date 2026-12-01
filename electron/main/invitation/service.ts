@@ -1,9 +1,10 @@
-/** Surat Undangan keluar: simpan (DOCX dari template berkop), nomor dari Bank Nomor, status, kunci Final, duplikat, hapus data lama. */
+/** Surat Undangan keluar: simpan (DOCX dari template berkop), nomor dari Bank Nomor, paraf staf + persetujuan PPK, kunci Final, duplikat, hapus data lama. */
+import { createHash, randomUUID } from 'node:crypto';
 import type { DB } from '../db';
 import type { Actor } from '@shared/numbering';
 import type { DocStatus } from '@shared/types';
 import { DEFAULT_SETTINGS, layoutFromSettings } from '@shared/settings';
-import { INVITATION_KEY, cleanGroups, type UndanganDetail, type UndanganSummary, outputs, parseInvitation, validateInvitation, type InvitationForm } from '@shared/invitation';
+import { INVITATION_KEY, cleanGroups, nameMatches, outputs, parafRows, parseInvitation, validateInvitation, type InvitationForm, type SignKind, type Signoff, type UndanganDetail, type UndanganSummary } from '@shared/invitation';
 import * as repo from '../repo';
 import { audit } from '../numbering/audit';
 import { getRegister } from '../numbering/registers';
@@ -11,17 +12,26 @@ import { assignNumber, getRecord, recordForDocument, releaseNumber } from '../nu
 import { onDocumentDeleting, onDocumentStatus } from '../numbering/integration';
 import { renditionFrom } from '../importer-service';
 import { Zip } from '../ooxml/zip';
-import { buildInvitationDocx } from './docx';
+import { buildInvitationDocx, type SignImage, type Signs } from './docx';
+import { parseImage } from '../image';
 
 const register = (db: DB) => getRegister(db, 'SURAT_KELUAR');
 const undCategory = (db: DB) => (db.prepare("SELECT id FROM categories WHERE code='UND'").get() as { id: string } | undefined)?.id ?? null;
 
-export function listInvitations(db: DB): UndanganSummary[] {
+/** me: pengguna yang sedang masuk, untuk penanda "menunggu paraf/persetujuan saya". */
+export function listInvitations(db: DB, me: { id: string; isPpk: boolean } | null = null): UndanganSummary[] {
   const rows = db.prepare(`SELECT id, title, letter_number, doc_date, status, updated_at, form_values_json FROM documents
     WHERE form_values_json LIKE '%"${INVITATION_KEY}"%' ORDER BY updated_at DESC LIMIT 1000`).all() as Array<UndanganSummary & { form_values_json: string }>;
   return rows.flatMap(({ form_values_json, ...r }) => {
     const f = parseInvitation(JSON.parse(form_values_json));
-    return f ? [{ ...r, judul: f.judul, tanggal: [...f.jadwal.map((j) => j.tanggal)].sort()[0] ?? '' }] : [];
+    if (!f) return [];
+    let menunggu: UndanganSummary['menunggu'] = null;
+    if (me && r.status === 'review') {
+      const done = validSignoffs(db, r.id);
+      if (parafRows(f).some((p) => p.user_id === me.id) && !done.some((x) => x.kind === 'paraf' && x.user_id === me.id)) menunggu = 'paraf';
+      else if (me.isPpk) menunggu = 'ttd';
+    }
+    return [{ ...r, judul: f.judul, tanggal: [...f.jadwal.map((j) => j.tanggal)].sort()[0] ?? '', menunggu }];
   });
 }
 
@@ -32,7 +42,86 @@ export function getInvitation(db: DB, id: string): UndanganDetail {
   const rec = recordForDocument(db, id, register(db).id);
   const o = outputs(form);
   const pages = [o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter((x): x is string => !!x);
-  return { document, form, number: rec && { id: rec.id, number_text: rec.number_text, number_date: rec.number_date, status: rec.status }, pages };
+  const signoffs: Signoff[] = validSignoffs(db, id).map(({ user_id, user_name, kind, created_at }) => ({ user_id, user_name, kind, created_at }));
+  return { document, form, number: rec && { id: rec.id, number_text: rec.number_text, number_date: rec.number_date, status: rec.status }, pages, signoffs };
+}
+
+// ---------- paraf & tanda tangan ----------
+/** Sidik isi surat: isian + nomor. Paraf/tanda tangan hanya berlaku untuk sidik saat dibubuhkan. */
+const contentHash = (formJson: string, numberId: string | null) => createHash('sha256').update(`${formJson}|${numberId ?? ''}`).digest('hex');
+function hashOf(db: DB, id: string): string {
+  const r = db.prepare('SELECT form_values_json FROM documents WHERE id=?').get(id) as { form_values_json: string } | undefined;
+  if (!r) throw new Error('Surat undangan tidak ditemukan.');
+  const v = JSON.parse(r.form_values_json)[INVITATION_KEY] as string;
+  return contentHash(v, recordForDocument(db, id, register(db).id)?.id ?? null);
+}
+interface SignoffRow { id: string; user_id: string; user_name: string; kind: SignKind; specimen_id: string | null; content_sha256: string; created_at: string }
+function validSignoffs(db: DB, id: string): SignoffRow[] {
+  const rows = db.prepare('SELECT * FROM document_signoffs WHERE document_id=? AND voided_at IS NULL ORDER BY created_at').all(id) as SignoffRow[];
+  if (!rows.length) return [];
+  const h = hashOf(db, id);
+  return rows.filter((r) => r.content_sha256 === h);
+}
+function voidSignoffs(db: DB, id: string, reason: string, keepHash: string | null = null) {
+  db.prepare('UPDATE document_signoffs SET voided_at=?, void_reason=? WHERE document_id=? AND voided_at IS NULL AND content_sha256 IS NOT ?').run(new Date().toISOString(), reason, id, keepHash);
+}
+const specimenImage = (db: DB, specimenId: string | null): SignImage | null => {
+  const r = specimenId ? db.prepare('SELECT mime, image FROM signature_specimens WHERE id=?').get(specimenId) as { mime: string; image: Uint8Array } | undefined : undefined;
+  const img = r && parseImage(`data:${r.mime};base64,${Buffer.from(r.image).toString('base64')}`);
+  return img && (img.type === 'png' || img.type === 'jpg') ? { data: img.data, type: img.type, width: img.width, height: img.height } : null;
+};
+function signsFor(db: DB, f: InvitationForm, valid: SignoffRow[]): Signs {
+  const paraf = parafRows(f).map((p) => { const s = p.user_id && valid.find((x) => x.kind === 'paraf' && x.user_id === p.user_id); return s ? specimenImage(db, s.specimen_id) : null; });
+  return { paraf, ttd: specimenImage(db, valid.find((x) => x.kind === 'ttd')?.specimen_id ?? null) };
+}
+/** Bangun ulang DOCX dari isian + nomor + paraf/tanda tangan yang masih berlaku (teks tidak berubah: tanpa versi baru). */
+function rebuildDocx(db: DB, id: string) {
+  const d = getInvitation(db, id);
+  const built = buildInvitationDocx(d.form, d.number, signsFor(db, d.form, validSignoffs(db, id)));
+  db.prepare('UPDATE documents SET docx_blob=?, docx_state=\'pristine\', validation_json=?, updated_at=? WHERE id=?').run(built.buf, JSON.stringify(built.report), new Date().toISOString(), id);
+}
+const activeSpecimen = (db: DB, userId: string, kind: 'paraf' | 'ttd') =>
+  db.prepare('SELECT id FROM signature_specimens WHERE user_id=? AND kind=? AND revoked_at IS NULL').get(userId, kind) as { id: string } | undefined;
+
+/** Staf membubuhkan parafnya sendiri pada baris paraf yang terikat ke akunnya. */
+export function parafInvitation(db: DB, actor: Actor, id: string): UndanganDetail {
+  db.transaction(() => {
+    const d = getInvitation(db, id);
+    if (d.document.status !== 'review') throw new Error('Paraf hanya dapat dibubuhkan saat surat diajukan ke PPK (Dalam Pemeriksaan).');
+    if (!parafRows(d.form).some((p) => p.user_id === actor.id)) throw new Error('Nama Anda tidak ada di tabel paraf surat ini (baris paraf harus dipilih dari akun staf).');
+    if (d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === actor.id)) throw new Error('Anda sudah membubuhkan paraf pada surat ini.');
+    const sp = activeSpecimen(db, actor.id, 'paraf');
+    if (!sp) throw new Error('Anda belum menyimpan gambar paraf. Unggah di Pengaturan → Paraf & Tanda Tangan.');
+    const h = hashOf(db, id);
+    db.prepare('INSERT INTO document_signoffs (id, document_id, user_id, user_name, kind, specimen_id, content_sha256, created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(randomUUID(), id, actor.id, actor.name, 'paraf', sp.id, h, new Date().toISOString());
+    rebuildDocx(db, id);
+    audit(db, actor, 'invitation.paraf', 'document', id, { specimen: sp.id, content_sha256: h });
+  })();
+  return getInvitation(db, id);
+}
+
+/** Persetujuan Pejabat PPK: semua paraf elektronik lengkap → tanda tangan (tersimpan/basah), nomor terbit, surat Final. isPpk dicek pemanggil (peran PPK). */
+export function approveInvitation(db: DB, actor: Actor, id: string, mode: 'tersimpan' | 'basah', isPpk: boolean): UndanganDetail {
+  if (!isPpk) throw new Error('Hanya Pejabat PPK yang dapat menyetujui dan menandatangani surat.');
+  db.transaction(() => {
+    const d = getInvitation(db, id);
+    if (d.document.status !== 'review') throw new Error('Surat harus diajukan ke PPK (Dalam Pemeriksaan) sebelum disetujui.');
+    if (!d.number) throw new Error('Surat belum bernomor. Pilih nomor dari Bank Nomor.');
+    const missing = parafRows(d.form).filter((p) => p.user_id && !d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === p.user_id)).map((p) => p.nama.trim());
+    if (missing.length) throw new Error(`Paraf belum lengkap: ${missing.join(', ')}.`);
+    if (!nameMatches(d.form.penanda_nama, actor.name)) throw new Error(`Nama penanda tangan di surat (${d.form.penanda_nama}) bukan nama akun Anda (${actor.name}). Kembalikan surat agar staf memperbaikinya.`);
+    const sp = mode === 'tersimpan' ? activeSpecimen(db, actor.id, 'ttd') : null;
+    if (mode === 'tersimpan' && !sp) throw new Error('Anda belum menyimpan gambar tanda tangan. Unggah di Pengaturan → Paraf & Tanda Tangan, atau pilih tanda tangan basah.');
+    const h = hashOf(db, id);
+    db.prepare('INSERT INTO document_signoffs (id, document_id, user_id, user_name, kind, specimen_id, content_sha256, created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(randomUUID(), id, actor.id, actor.name, mode === 'tersimpan' ? 'ttd' : 'ttd_basah', sp?.id ?? null, h, new Date().toISOString());
+    rebuildDocx(db, id);
+    repo.setDocumentStatus(db, id, 'final');
+    onDocumentStatus(db, actor, id, 'final');
+    audit(db, actor, 'invitation.approve', 'document', id, { mode, specimen: sp?.id ?? null, content_sha256: h, number: d.number.number_text });
+  })();
+  return getInvitation(db, id);
 }
 
 /** Dokumen Final hanya dapat diubah administrator (keputusan pemilik 2026-12-01). */
@@ -62,7 +151,11 @@ export function saveInvitation(db: DB, actor: Actor, i: { id?: string | null; fo
       header_text: '', footer_text: '', layout: layoutFromSettings(repo.getSettings(db) ?? DEFAULT_SETTINGS), form_values: { [INVITATION_KEY]: JSON.stringify(f) }, use_kop: false
     };
     const want = i.number_record_id ? getRecord(db, i.number_record_id) : null;
-    const built = buildInvitationDocx(f, want && { number_text: want.number_text, number_date: want.number_date });
+    // Isian atau nomor berubah → paraf/tanda tangan lama gugur (harus dibubuhkan ulang).
+    const h = contentHash(JSON.stringify(f), want?.id ?? null);
+    if (cur) voidSignoffs(db, cur.id, 'Isian surat diubah setelah diparaf', h);
+    const valid = cur ? (db.prepare('SELECT * FROM document_signoffs WHERE document_id=? AND voided_at IS NULL').all(cur.id) as SignoffRow[]) : [];
+    const built = buildInvitationDocx(f, want && { number_text: want.number_text, number_date: want.number_date }, signsFor(db, f, valid));
     const doc = repo.saveDocument(db, {
       ...base, id: cur?.id, content: renditionFrom(Zip.read(built.buf), false), letter_number: want?.number_text ?? '', doc_date: want?.number_date ?? '',
       note: cur ? 'Diperbarui dari formulir undangan' : 'Dibuat dari generator Surat Undangan'
@@ -81,6 +174,7 @@ export function setInvitationStatus(db: DB, actor: Actor, id: string, status: Do
   db.transaction(() => {
     const d = getInvitation(db, id);
     if (d.document.status === status) return;
+    if (status === 'final') throw new Error('Surat undangan menjadi Final melalui persetujuan Pejabat PPK.');
     if (d.document.status === 'final') {
       if (actor.role !== 'admin') throw new Error('Hanya administrator yang dapat membuka kembali surat undangan Final.');
       if (!reason.trim()) throw new Error('Tuliskan alasan membuka kembali surat Final.');
@@ -89,7 +183,11 @@ export function setInvitationStatus(db: DB, actor: Actor, id: string, status: Do
     if (status !== 'draft' && !d.number) throw new Error('Pilih nomor surat dari Bank Nomor sebelum diajukan atau difinalkan.');
     repo.setDocumentStatus(db, id, status);
     onDocumentStatus(db, actor, id, status);
-    audit(db, actor, 'invitation.status', 'document', id, { from: d.document.status, to: status });
+    if (status === 'draft' && d.signoffs.length) {
+      voidSignoffs(db, id, `Dikembalikan ke draf oleh ${actor.name}${reason.trim() ? `: ${reason.trim()}` : ''}`);
+      rebuildDocx(db, id);
+    }
+    audit(db, actor, 'invitation.status', 'document', id, { from: d.document.status, to: status, note: reason.trim() || null });
   })();
   return getInvitation(db, id);
 }

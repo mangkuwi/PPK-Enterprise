@@ -925,6 +925,38 @@ CREATE INDEX idx_ppk_agenda_asg_user ON ppk_agenda_assignees(user_id);
 CREATE INDEX idx_ppk_tasks_assignee ON ppk_tasks(assignee_user_id);
 CREATE INDEX idx_ppk_contracts_program ON ppk_contracts(program_id);
 CREATE INDEX idx_ppk_bl_account ON ppk_budget_lines(budget_account_id);`
+  },
+  {
+    version: 18,
+    name: 'signatures',
+    sql: `
+-- Paraf staf dan tanda tangan PPK (disetujui pemilik 2026-12-01). Hanya menambah. Spesimen milik akun; tidak dapat dihapus/ditimpa, hanya dinonaktifkan sekali.
+CREATE TABLE signature_specimens (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('paraf','ttd')),
+  mime TEXT NOT NULL CHECK (mime IN ('image/png','image/jpeg')),
+  image BLOB NOT NULL, sha256 TEXT NOT NULL, created_at TEXT NOT NULL,
+  revoked_at TEXT, revoked_by TEXT, revoked_reason TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX uq_sig_active ON signature_specimens(user_id, kind) WHERE revoked_at IS NULL;
+CREATE TRIGGER trg_sig_nodel BEFORE DELETE ON signature_specimens BEGIN SELECT RAISE(ABORT, 'Spesimen paraf/tanda tangan tidak boleh dihapus; nonaktifkan.'); END;
+CREATE TRIGGER trg_sig_noupd BEFORE UPDATE ON signature_specimens
+  WHEN OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL OR NEW.id <> OLD.id OR NEW.user_id <> OLD.user_id OR NEW.kind <> OLD.kind
+    OR NEW.image <> OLD.image OR NEW.sha256 <> OLD.sha256 OR NEW.created_at <> OLD.created_at OR NEW.mime <> OLD.mime
+  BEGIN SELECT RAISE(ABORT, 'Spesimen hanya dapat dinonaktifkan sekali.'); END;
+-- Paraf/tanda tangan pada surat: terikat sidik isi surat saat dibubuhkan. Tidak dihapus; hanya dapat digugurkan sekali.
+CREATE TABLE document_signoffs (
+  id TEXT PRIMARY KEY, document_id TEXT NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('paraf','ttd','ttd_basah')),
+  specimen_id TEXT REFERENCES signature_specimens(id), content_sha256 TEXT NOT NULL, created_at TEXT NOT NULL,
+  voided_at TEXT, void_reason TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_signoffs_doc ON document_signoffs(document_id);
+CREATE TRIGGER trg_signoffs_nodel BEFORE DELETE ON document_signoffs BEGIN SELECT RAISE(ABORT, 'Riwayat paraf/tanda tangan tidak boleh dihapus.'); END;
+CREATE TRIGGER trg_signoffs_noupd BEFORE UPDATE ON document_signoffs
+  WHEN OLD.voided_at IS NOT NULL OR NEW.voided_at IS NULL OR NEW.id <> OLD.id OR NEW.document_id <> OLD.document_id OR NEW.user_id <> OLD.user_id
+    OR NEW.kind <> OLD.kind OR NEW.content_sha256 <> OLD.content_sha256 OR NEW.created_at <> OLD.created_at OR NEW.specimen_id IS NOT OLD.specimen_id
+  BEGIN SELECT RAISE(ABORT, 'Paraf/tanda tangan hanya dapat digugurkan sekali.'); END;`
   }
 ];
 

@@ -14,10 +14,26 @@ Menu **Administrasi Dokumen → Surat Undangan** (`/undangan`). Surat dibuat dar
 
 ## Nomor dan status
 - Nomor dipilih dari Bank Nomor register Surat Keluar; tanggal surat = tanggal nomor. Mengganti/mengosongkan nomor mengembalikan nomor lama ke Tersedia.
-- Review/Final wajib bernomor. Final menerbitkan nomor dan mengunci surat. Membuka kembali hanya administrator, dengan alasan (tercatat di audit).
+- Review wajib bernomor. Final hanya lewat persetujuan Pejabat PPK; Final menerbitkan nomor dan mengunci surat. Membuka kembali hanya administrator, dengan alasan (tercatat di audit).
 - Pembatalan surat yang sudah terbit: "Catat pembatalan" (riwayat versi + audit); nomor tetap tercatat, tanpa status baru.
 - Kunci Final juga berlaku untuk dokumen lain (simpan, pulihkan versi, perbarui dari formulir, ubah status dari Final): hanya administrator.
 - Duplikat tidak pernah menyalin nomor.
+
+## Paraf dan persetujuan PPK (migrasi v18)
+- Spesimen: Pengaturan → Paraf & Tanda Tangan. Tiap pengguna mengunggah paraf/tanda tangannya sendiri (PNG/JPG ≤ 1 MB). Ganti = spesimen lama dicabut; tidak pernah dihapus.
+- Baris paraf yang namanya cocok dengan akun ditautkan ke akun itu. Setelah "Ajukan ke PPK", setiap akun tertaut membubuhkan parafnya ("Bubuhkan paraf saya"). Baris tanpa akun = paraf basah.
+- Pejabat PPK (peran PPK, nama akun cocok dengan nama penanda tangan) menyetujui dengan tanda tangan tersimpan atau tanda tangan basah, atau mengembalikan ke draf dengan catatan.
+- Gambar paraf hanya di salinan konsep; tanda tangan PPK di konsep dan bersih. Tanpa cap/stempel.
+- Paraf/persetujuan terikat pada isi surat (hash). Mengubah isi atau mengembalikan ke draf membatalkannya; semua tercatat (append-only + audit).
+- "Kirim tautan ke PPK" membuka WhatsApp ke nomor PPK dengan tautan LAN surat (Akses dari HP / Browser harus menyala).
+
+## Agenda dan kalender
+- Saat disetujui: satu agenda PPK per tanggal jadwal (PIC = paraf pertama, pendukung = paraf lain, tautan rapat = tautan pendek/Zoom). Tidak dobel bila diulang.
+- Final dibuka kembali atau dibatalkan: agenda terkait berstatus dibatalkan.
+- "Tambahkan ke kalender" mengunduh .ics (Outlook/Google/HP). "s.d Selesai" dianggap 1 jam.
+
+## Zoom
+- Tombol "Buat Zoom" di samping isian Tautan Zoom (perlu kredensial Zoom di Pengaturan PPK).
 
 ## Hapus data undangan lama (administrator)
 Menghapus semua dokumen kategori Undangan beserta versi dan daftar penerima WhatsApp-nya, setelah backup penuh otomatis.

@@ -13,6 +13,12 @@ import { findSoffice, docxToPdf } from '../main/soffice';
 import { readXlsx } from '../main/numbering/xlsx';
 import { getDocumentDocx } from '../main/importer-service';
 import * as inv from '../main/invitation/service';
+import * as sig from '../main/invitation/specimens';
+import { agendasFromInvitation, cancelInvitationAgendas } from '../main/invitation/agenda';
+import { ppkStore } from '../main/ppk/server';
+import { ppkAccess } from '../main/ppk/access';
+import { log } from '../main/logger';
+import type { Actor } from '@shared/numbering';
 import { groupsFromRows } from '@shared/invitation';
 
 const t = (n: number) => z.string().max(n);
@@ -24,18 +30,53 @@ const form = z.object({
   penerima: z.array(z.object({ nama: t(500), butir: z.array(t(500)).max(300) })).max(100),
   penerima_di: z.enum(['lampiran', 'badan']), judul_daftar: t(500),
   penanda_jabatan: t(300), penanda_nama: t(200),
-  paraf: z.array(z.object({ nama: t(200), jabatan: t(300) })).max(10),
+  paraf: z.array(z.object({ nama: t(200), jabatan: t(300), user_id: S.id.nullish() })).max(10),
   salinan_konsep: z.boolean(), salinan_bersih: z.boolean(), lampiran_jadwal: z.boolean()
 });
+
+/** Paraf/tanda tangan hanya dari akun yang sudah berkata sandi (tanpa kata sandi siapa pun di depan komputer bisa memakainya). */
+async function signer(a: Actor) {
+  const acc = await ppkAccess(ppkStore(getDb()), a);
+  if (!acc.has_pin) throw new Error('Akun Anda belum punya kata sandi. Atur kata sandi dulu sebelum memakai paraf/tanda tangan.');
+  return acc;
+}
+/** Agenda di modul PPK (bisa server PostgreSQL): kegagalan tidak membatalkan surat, dilaporkan sebagai peringatan. */
+async function agendaStep(fn: () => Promise<number>, what: string): Promise<string | null> {
+  try { await fn(); return null; } catch (e) { log('error', `Agenda surat undangan: ${what}`, e); return `Surat tersimpan, tetapi agenda gagal ${what}: ${e instanceof Error ? e.message : String(e)}`; }
+}
 
 export function registerInvitationHandlers() {
   const db = () => getDb();
   const actor = () => currentActor(db());
-  handle('undangan:list', S.empty, () => inv.listInvitations(db()));
+  handle('undangan:list', S.empty, async () => {
+    const a = actor(); const acc = await ppkAccess(ppkStore(db()), a).catch(() => null);
+    return inv.listInvitations(db(), { id: a.id, isPpk: acc?.role === 'ppk' });
+  });
+  handle('undangan:paraf', z.object({ id: S.id }), async ({ id }) => { const a = actor(); await signer(a); return inv.parafInvitation(db(), a, id); });
+  handle('undangan:approve', z.object({ id: S.id, mode: z.enum(['tersimpan', 'basah']) }), async ({ id, mode }) => {
+    const a = actor(); const acc = await signer(a);
+    const d = inv.approveInvitation(db(), a, id, mode, acc.role === 'ppk');
+    const warning = await agendaStep(() => agendasFromInvitation(ppkStore(db()), a, d), 'dibuat');
+    return { ...d, warning };
+  });
+  handle('undangan:ppkContacts', S.empty, () => ppkStore(db()).all<{ id: string; name: string; phone: string | null }>(
+    "SELECT u.id, u.name, p.phone FROM app_users u JOIN ppk_user_roles r ON r.user_id = u.id AND r.role = 'ppk' LEFT JOIN ppk_user_phones p ON p.user_id = u.id WHERE u.is_active = 1 ORDER BY u.name", []));
+  handle('tandatangan:mine', S.empty, () => sig.mySpecimens(db(), actor()));
+  handle('tandatangan:upload', z.object({ kind: z.enum(['paraf', 'ttd']), data_url: z.string().max(1_500_000) }), async (i) => { const a = actor(); await signer(a); return sig.uploadSpecimen(db(), a, i.kind, i.data_url); });
+  handle('tandatangan:revoke', z.object({ id: S.id, reason: t(500) }), ({ id, reason }) => { sig.revokeSpecimen(db(), actor(), id, reason); return true; });
+  handle('tandatangan:all', S.empty, () => sig.allSpecimens(db(), actor()));
   handle('undangan:get', z.object({ id: S.id }), ({ id }) => inv.getInvitation(db(), id));
   handle('undangan:save', z.object({ id: S.id.nullish(), form, number_record_id: S.id.nullable() }), (i) => inv.saveInvitation(db(), actor(), { id: i.id, form: i.form, number_record_id: i.number_record_id }));
-  handle('undangan:setStatus', z.object({ id: S.id, status: z.enum(['draft', 'review', 'final']), reason: t(1000).optional() }), (i) => inv.setInvitationStatus(db(), actor(), i.id, i.status, i.reason));
-  handle('undangan:cancel', z.object({ id: S.id, reason: t(1000) }), (i) => inv.noteCancellation(db(), actor(), i.id, i.reason));
+  handle('undangan:setStatus', z.object({ id: S.id, status: z.enum(['draft', 'review', 'final']), reason: t(1000).optional() }), async (i) => {
+    const a = actor(); const was = inv.getInvitation(db(), i.id).document.status;
+    const d = inv.setInvitationStatus(db(), a, i.id, i.status, i.reason);
+    const warning = was === 'final' ? await agendaStep(() => cancelInvitationAgendas(ppkStore(db()), a, i.id, `Surat dibuka kembali: ${i.reason ?? ''}`), 'dibatalkan') : null;
+    return { ...d, warning };
+  });
+  handle('undangan:cancel', z.object({ id: S.id, reason: t(1000) }), async (i) => {
+    const a = actor(); const d = inv.noteCancellation(db(), a, i.id, i.reason);
+    return { ...d, warning: await agendaStep(() => cancelInvitationAgendas(ppkStore(db()), a, i.id, `Surat dibatalkan: ${i.reason}`), 'dibatalkan') };
+  });
   handle('undangan:duplicate', z.object({ id: S.id }), ({ id }) => inv.duplicateInvitation(db(), actor(), id));
   handle('undangan:clearAll', z.object({ confirm: z.literal('HAPUS', { errorMap: () => ({ message: 'Ketik HAPUS untuk konfirmasi' }) }) }), async () => {
     const a = actor();

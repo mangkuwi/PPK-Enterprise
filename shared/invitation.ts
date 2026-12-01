@@ -5,7 +5,8 @@ import type { DocStatus, DocumentRecord } from './types';
 export type Metode = 'luring' | 'daring' | 'hybrid';
 export interface JadwalRow { tanggal: string; mulai: string; selesai: string; agenda: string }
 export interface PenerimaGroup { nama: string; butir: string[] }
-export interface ParafRow { nama: string; jabatan: string }
+/** user_id terisi bila nama dipilih dari akun staf: hanya baris ini yang dapat diparaf elektronik oleh pemiliknya. */
+export interface ParafRow { nama: string; jabatan: string; user_id?: string | null }
 
 export interface InvitationForm {
   tempat_surat: string; klasifikasi: string; perihal: string;
@@ -175,5 +176,38 @@ export function parseInvitation(json: unknown): InvitationForm | null {
   try { return JSON.parse(v) as InvitationForm; } catch { return null; }
 }
 
-export interface UndanganSummary { id: string; title: string; letter_number: string; doc_date: string; status: DocStatus; updated_at: string; judul: string; tanggal: string }
-export interface UndanganDetail { document: DocumentRecord; form: InvitationForm; number: { id: string; number_text: string; number_date: string; status: string } | null; pages: string[] }
+/** menunggu: tindakan yang menunggu pengguna yang sedang masuk (paraf / tanda tangan PPK). */
+export interface UndanganSummary { id: string; title: string; letter_number: string; doc_date: string; status: DocStatus; updated_at: string; judul: string; tanggal: string; menunggu: 'paraf' | 'ttd' | null }
+export type SignKind = 'paraf' | 'ttd' | 'ttd_basah';
+export interface Signoff { user_id: string; user_name: string; kind: SignKind; created_at: string }
+export interface Specimen { id: string; user_id: string; user_name: string; kind: 'paraf' | 'ttd'; created_at: string; data_url?: string }
+export interface UndanganDetail { document: DocumentRecord; form: InvitationForm; number: { id: string; number_text: string; number_date: string; status: string } | null; pages: string[]; signoffs: Signoff[] }
+
+/** Baris paraf yang dicetak (nama terisi), urut seperti di surat. */
+export const parafRows = (f: InvitationForm) => f.paraf.filter((p) => p.nama.trim());
+
+/** '9.00' → '09:00' (format jam Agenda). */
+export const agendaTime = (t: string) => { const m = /^(\d{1,2})[.:](\d{2})$/.exec(t.trim()); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : ''; };
+
+/** Nama di surat boleh bergelar: cocok bila memuat nama akun (huruf/angka saja, tanpa beda besar-kecil). */
+export const nameMatches = (printed: string, account: string) => {
+  const n = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return !!n(account) && ` ${n(printed)} `.includes(` ${n(account)} `);
+};
+
+/** Berkas kalender (.ics) satu acara per tanggal jadwal, zona waktu surat. */
+export function icsFor(f: InvitationForm, nomor: string): string {
+  const off = { WIB: '+0700', WITA: '+0800', WIT: '+0900' }[f.zona];
+  const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/[,;]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
+  const at = (d: string, t: string) => new Date(`${d}T${agendaTime(t) || '00:00'}:00${off.slice(0, 3)}:${off.slice(3)}`);
+  const fmt = (z: Date) => z.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const link = f.metode !== 'luring' ? (f.tautan_pendek?.trim() || f.tautan.trim()) : '';
+  const ev = f.jadwal.filter((j) => /^\d{4}-\d{2}-\d{2}$/.test(j.tanggal)).map((j, i) => {
+    const start = at(j.tanggal, j.mulai);
+    const end = j.selesai.trim() ? at(j.tanggal, j.selesai) : new Date(start.getTime() + 3600_000); // "s.d Selesai": dianggap 1 jam
+    return ['BEGIN:VEVENT', `UID:${nomor || 'undangan'}-${j.tanggal}-${i}@ppk-management`, `DTSTAMP:${fmt(start)}`,
+      `DTSTART:${fmt(start)}`, `DTEND:${fmt(end)}`, `SUMMARY:${esc(f.judul.trim())}`, `LOCATION:${esc([f.lokasi.trim().replace(/\n/g, ', '), link].filter(Boolean).join(' '))}`,
+      `DESCRIPTION:${esc([nomor && `Surat ${nomor}`, j.agenda.trim() || agendaList(f).join('; '), link].filter(Boolean).join('\n'))}`, 'END:VEVENT'].join('\r\n');
+  });
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PPK Management//Surat Undangan//ID', ...ev, 'END:VCALENDAR', ''].join('\r\n');
+}

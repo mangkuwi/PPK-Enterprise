@@ -30,8 +30,8 @@ export const SECTIONS: NavSection[] = [
     { to: '/ppk/anggaran', label: 'Database Anggaran' }, { to: '/ppk/impor', label: 'Impor Excel' }]),
   sec('penyedia', 'Penyedia', '/ppk/penyedia', ['/ppk/penyedia']),
   sec('prognosis', 'Monitoring & Prognosis', '/ppk/laporan', ['/ppk/laporan']),
-  sec('pengaturan', 'Pengaturan', '/settings', ['/settings', '/penomoran/pengaturan', '/ppk/pengaturan', '/ppk/server'], [
-    { to: '/settings', label: 'Umum' }, { to: '/penomoran/pengaturan', label: 'Penomoran & Pengguna' }, { to: '/ppk/pengaturan', label: 'PPK' }, { to: '/ppk/server', label: 'Server PPK' }])
+  sec('pengaturan', 'Pengaturan', '/settings', ['/settings', '/penomoran/pengaturan', '/ppk/pengaturan', '/ppk/server', '/tanda-tangan'], [
+    { to: '/settings', label: 'Umum' }, { to: '/penomoran/pengaturan', label: 'Penomoran & Pengguna' }, { to: '/ppk/pengaturan', label: 'PPK' }, { to: '/ppk/server', label: 'Server PPK' }, { to: '/tanda-tangan', label: 'Paraf & Tanda Tangan' }])
 ];
 
 export const GROUPS: NavGroup[] = [

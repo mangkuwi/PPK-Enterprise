@@ -9,6 +9,7 @@ const GeneratorPage = lazy(() => import('./pages/GeneratorPage'));
 const ArchivePage = lazy(() => import('./pages/ArchivePage'));
 const DocumentPage = lazy(() => import('./pages/DocumentPage'));
 const InvitationPage = lazy(() => import('./pages/InvitationPage'));
+const SignaturePage = lazy(() => import('./pages/SignaturePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const BankNomorPage = lazy(() => import('./pages/BankNomorPage'));
 const ImporterUploadPage = lazy(() => import('./pages/ImporterUploadPage'));
@@ -53,6 +54,7 @@ export default function App() {
           <Route path="/documents/:id" element={<DocumentPage />} />
           <Route path="/undangan" element={<InvitationPage />} />
           <Route path="/undangan/:id" element={<InvitationPage />} />
+          <Route path="/tanda-tangan" element={<SignaturePage />} />
           <Route path="/importer" element={<ImporterUploadPage />} />
           <Route path="/importer/analyze" element={<ImporterUploadPage pendingOnly />} />
           <Route path="/importer/review" element={<ImporterLatestPage />} />

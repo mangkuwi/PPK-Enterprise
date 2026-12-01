@@ -20,7 +20,7 @@ import type { Task, TaskInput } from '@shared/ppk/tasks';
 import type { ActivityItem } from '@shared/ppk/activity';
 import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryRow, AgendaHome, AgendaInput, InboxCategory, InvitationDetail, InvitationFile, InvitationRow, InvitationStatus } from '@shared/ppk/agenda';
 import type { DeliveryLog, Recipient } from '@shared/whatsapp';
-import type { InvitationForm, PenerimaGroup, UndanganDetail, UndanganSummary } from '@shared/invitation';
+import type { InvitationForm, PenerimaGroup, Specimen, UndanganDetail, UndanganSummary } from '@shared/invitation';
 import type { ZoomMeeting, ZoomMeetingInput } from '@shared/zoom';
 
 export interface PpkServerConf { host: string; port: number; database: string; user: string; password: string }
@@ -155,12 +155,21 @@ export const api = {
     list: () => call<UndanganSummary[]>('undangan:list'),
     get: (id: string) => call<UndanganDetail>('undangan:get', { id }),
     save: (id: string | null, form: InvitationForm, number_record_id: string | null) => call<UndanganDetail>('undangan:save', { id, form, number_record_id }),
-    setStatus: (id: string, status: DocStatus, reason?: string) => call<UndanganDetail>('undangan:setStatus', { id, status, reason }),
-    cancel: (id: string, reason: string) => call<UndanganDetail>('undangan:cancel', { id, reason }),
+    setStatus: (id: string, status: DocStatus, reason?: string) => call<UndanganDetail & { warning: string | null }>('undangan:setStatus', { id, status, reason }),
+    cancel: (id: string, reason: string) => call<UndanganDetail & { warning: string | null }>('undangan:cancel', { id, reason }),
+    paraf: (id: string) => call<UndanganDetail>('undangan:paraf', { id }),
+    approve: (id: string, mode: 'tersimpan' | 'basah') => call<UndanganDetail & { warning: string | null }>('undangan:approve', { id, mode }),
+    ppkContacts: () => call<Array<{ id: string; name: string; phone: string | null }>>('undangan:ppkContacts'),
     duplicate: (id: string) => call<UndanganDetail>('undangan:duplicate', { id }),
     clearAll: () => call<{ documents: number; backup: string }>('undangan:clearAll', { confirm: 'HAPUS' }),
     preview: (id: string) => call<string>('undangan:preview', { id }),
     importExcel: () => call<PenerimaGroup[] | null>('undangan:importExcel')
+  },
+  tandatangan: {
+    mine: () => call<Specimen[]>('tandatangan:mine'),
+    upload: (kind: 'paraf' | 'ttd', data_url: string) => call<Specimen>('tandatangan:upload', { kind, data_url }),
+    revoke: (id: string, reason: string) => call<boolean>('tandatangan:revoke', { id, reason }),
+    all: () => call<Specimen[]>('tandatangan:all')
   },
   numbering: {
     whoami: () => call<{ actor: Actor | null; users: AppUser[]; setup: boolean }>('numbering:whoami'),

@@ -7,14 +7,15 @@ import type { Actor } from '../shared/numbering';
 import { createUser, listUsers } from '../electron/main/numbering/users';
 import { ensureDefaultMappings, getRegister } from '../electron/main/numbering/registers';
 import { generateBatch, getRecord } from '../electron/main/numbering/records';
-import { assertEditable, clearInvitations, duplicateInvitation, getInvitation, listInvitations, noteCancellation, saveInvitation, setInvitationStatus } from '../electron/main/invitation/service';
+import { approveInvitation, assertEditable, clearInvitations, duplicateInvitation, getInvitation, listInvitations, noteCancellation, saveInvitation, setInvitationStatus } from '../electron/main/invitation/service';
 import { emptyInvitation, type InvitationForm } from '../shared/invitation';
 
-let db: DB; let admin: Actor; let op: Actor;
+let db: DB; let admin: Actor; let op: Actor; let ppk: Actor;
 beforeEach(() => {
   db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db); ensureDefaultMappings(db);
   const a = listUsers(db).find((u) => u.role === 'admin')!; admin = { id: a.id, name: a.name, role: 'admin' };
   const u = createUser(db, admin, { name: 'Budi', role: 'operator' }); op = { id: u.id, name: u.name, role: 'operator' };
+  const p = createUser(db, admin, { name: 'Nama PPK', role: 'operator' }); ppk = { id: p.id, name: p.name, role: 'operator' };
 });
 afterEach(() => db.close());
 
@@ -31,7 +32,8 @@ describe('layanan surat undangan', () => {
     expect(d0.number).toBeNull();
     expect(d0.document.category_code).toBe('UND');
     expect(d0.pages).toEqual(['Surat (paraf)', 'Surat bersih', 'Lampiran I']);
-    expect(err(() => setInvitationStatus(db, op, d0.document.id, 'final'))).toMatch(/Pilih nomor/);
+    expect(err(() => setInvitationStatus(db, op, d0.document.id, 'review'))).toMatch(/Pilih nomor/);
+    expect(err(() => setInvitationStatus(db, op, d0.document.id, 'final'))).toMatch(/persetujuan Pejabat PPK/);
 
     const n1 = newNumber(); const n2 = newNumber();
     const d1 = saveInvitation(db, op, { id: d0.document.id, form: form(), number_record_id: n1.id });
@@ -43,7 +45,9 @@ describe('layanan surat undangan', () => {
     expect(getRecord(db, n1.id).status).toBe('available');
     expect(getRecord(db, n2.id).status).toBe('assigned');
 
-    const f = setInvitationStatus(db, op, d0.document.id, 'final');
+    setInvitationStatus(db, op, d0.document.id, 'review');
+    expect(err(() => approveInvitation(db, op, d0.document.id, 'basah', false))).toMatch(/Hanya Pejabat PPK/);
+    const f = approveInvitation(db, ppk, d0.document.id, 'basah', true);
     expect(f.number!.status).toBe('issued');
     expect(err(() => saveInvitation(db, op, { id: d0.document.id, form: form(), number_record_id: n2.id }))).toMatch(/terkunci/);
     expect(err(() => assertEditable(db, op, d0.document.id))).toMatch(/administrator/);
@@ -67,7 +71,7 @@ describe('layanan surat undangan', () => {
   it('duplikat tanpa nomor; hapus data undangan hanya administrator, nomor draf kembali Tersedia, nomor terbit tetap', () => {
     const a = newNumber(); const b = newNumber();
     const d1 = saveInvitation(db, op, { form: form(), number_record_id: a.id });
-    setInvitationStatus(db, op, d1.document.id, 'final');
+    setInvitationStatus(db, op, d1.document.id, 'review'); approveInvitation(db, ppk, d1.document.id, 'basah', true);
     const d2 = saveInvitation(db, op, { form: form({ judul: 'Dua' }), number_record_id: b.id });
     const copy = duplicateInvitation(db, op, d2.document.id);
     expect(copy.number).toBeNull();

@@ -56,7 +56,38 @@ function pageBreakBefore(xml: string): string {
 
 export interface BuiltInvitation { buf: Buffer; report: ValidationReport; pages: string[] }
 
-export function buildInvitationDocx(f: InvitationForm, nomor: { number_text: string; number_date: string } | null): BuiltInvitation {
+/** Gambar paraf/tanda tangan elektronik. paraf sejajar dengan baris paraf yang dicetak (nama terisi); null = paraf basah. */
+export interface SignImage { data: Buffer; type: 'png' | 'jpg'; width: number; height: number }
+export interface Signs { paraf: Array<SignImage | null>; ttd: SignImage | null }
+
+const EMU_CM = 360000;
+const BLANK = '§-§'; // nilai pengisi agar paragraf/sel tetap ada saat tidak ada gambar
+const drawing = (rid: string, id: number, img: SignImage, maxW: number, maxH: number) => {
+  const k = Math.min(maxW / img.width, maxH / img.height); const cx = Math.round(img.width * k); const cy = Math.round(img.height * k);
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Tanda tangan ${id}"/>` +
+    '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${rid}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+};
+
+/** Ganti penanda §IMG:key§ dengan gambar (berkas media + relasi + content type) dan §-§ dengan kosong. */
+function placeImages(zip: Zip, imgs: Record<string, SignImage>): void {
+  let doc = zip.text(DOC)!; let rels = zip.text('word/_rels/document.xml.rels')!; let ct = zip.text('[Content_Types].xml')!;
+  let did = 900;
+  for (const [key, img] of Object.entries(imgs)) {
+    const rid = `rIdSig${key}`; const ext = img.type === 'png' ? 'png' : 'jpeg';
+    zip.set(`word/media/sig-${key}.${ext}`, img.data);
+    rels = rels.replace('</Relationships>', `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/sig-${key}.${ext}"/></Relationships>`);
+    if (!new RegExp(`<Default Extension="${ext}"`, 'i').test(ct)) ct = ct.replace('<Default ', `<Default Extension="${ext}" ContentType="image/${ext}"/><Default `);
+    const [w, h] = key === 'ttd' ? [5 * EMU_CM, 1.8 * EMU_CM] : [2.2 * EMU_CM, 0.8 * EMU_CM];
+    doc = doc.replace(new RegExp(`<w:r(?: [^>]*)?>(?:(?!</w:r>)[\\s\\S])*?§IMG:${key}§(?:(?!</w:r>)[\\s\\S])*?</w:r>`, 'g'), () => drawing(rid, did++, img, w, h));
+  }
+  if (doc.includes('§IMG:')) throw new Error('Gambar paraf/tanda tangan tidak dapat ditempatkan pada template.');
+  zip.set(DOC, doc.split(BLANK).join('')); zip.set('word/_rels/document.xml.rels', rels); zip.set('[Content_Types].xml', ct);
+}
+
+export function buildInvitationDocx(f: InvitationForm, nomor: { number_text: string; number_date: string } | null, signs: Signs = { paraf: [], ttd: null }): BuiltInvitation {
   const zip = Zip.read(Buffer.from(TEMPLATE_DOCX_B64, 'base64'));
   const doc = zip.text(DOC)!;
   const head = doc.slice(0, doc.indexOf('<w:body>') + '<w:body>'.length);
@@ -93,9 +124,17 @@ export function buildInvitationDocx(f: InvitationForm, nomor: { number_text: str
   out.set(DOC, head + body + sect);
   out.set(NUM, numbering);
   const values = tokenValues(f, nomor);
+  const imgs: Record<string, SignImage> = {};
+  values['@PARAF'] = JSON.stringify((JSON.parse(values['@PARAF']) as Array<Record<string, string>>).map((r, i) => {
+    const img = signs.paraf[i]; if (img) imgs[`p${i}`] = img;
+    return { ...r, TTD: img ? `§IMG:p${i}§` : BLANK };
+  }));
+  if (signs.ttd) imgs.ttd = signs.ttd;
+  values.TTD_IMG = signs.ttd ? '§IMG:ttd§' : BLANK;
   const r = fillZip(out, { values, optionalKeys: new Set(['KEPADA', 'KEPADA_KET', 'JUDUL_DAFTAR']) });
   const left = r.unresolved.filter((k) => k !== 'PARAF' || o.konsep);
   if (left.length) throw new Error(`Isian surat belum lengkap: ${left.join(', ')}.`);
+  placeImages(r.zip, imgs);
   const buf = r.zip.toBuffer();
   const report: ValidationReport = {
     ok: true, created_at: new Date().toISOString(), protected_hashes: {}, output_sha256: sha256(buf),

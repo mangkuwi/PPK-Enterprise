@@ -61,7 +61,7 @@ const blank = B[8];
 const tbl = B[22];
 const rows = [...tbl.matchAll(/<w:tr[ >][\s\S]*?<\/w:tr>/g)].map((m) => m[0]);
 if (rows.length !== 2) throw new Error('Tabel paraf sumber harus 2 baris (judul + 1 data).');
-let k = 0; const tok = ['{{PARAF.NAMA}}', '{{PARAF.JABATAN}}', ''];
+let k = 0; const tok = ['{{PARAF.NAMA}}', '{{PARAF.JABATAN}}', '{{PARAF.TTD}}']; // TTD = gambar paraf elektronik (kosong = paraf basah)
 const dataRow = rows[1].replace(/<w:tc>([\s\S]*?)<\/w:tc>/g, (_m, inner: string) => {
   const t = tok[k++] ?? '';
   const firstP = inner.match(/<w:p[ >][\s\S]*?<\/w:p>/)?.[0] ?? '<w:p/>';
@@ -95,7 +95,7 @@ const surat = block('SURAT',
   B[21],
   block('PARAF', parafTable),
   block('TANPA_PARAF', blank, blank, blank),
-  blank, blank,
+  blank, para(ppTtd, run(rBody, '{{?TTD_IMG}}')), // gambar tanda tangan PPK (kosong = tanda tangan basah)
   para(ppTtd, run(rBold, '{{NAMA_PENANDA}}'))
 );
 

@@ -1,7 +1,7 @@
 /** Surat Undangan keluar: daftar + ruang kerja (isian kiri, pratinjau PDF kanan). Surat dibuat dari template DOCX berkop KOMDIGI. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, Download, FileSpreadsheet, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, CalendarPlus, Check, Copy, Download, FileSpreadsheet, MessageCircle, PenLine, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader, STATUS_LABEL, STATUS_TONE } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -10,11 +10,13 @@ import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync } from '@/hooks/useAsync';
 import { useSettings } from '@/hooks/useSettings';
 import { useActor } from '@/features/numbering/NumberingContext';
-import { api } from '@/services/api';
+import { usePpkAccess } from '@/features/ppk/usePpkAccess';
+import { ZoomButton } from '@/features/zoom/ZoomButton';
+import { api, isWeb } from '@/services/api';
 import { renderPages } from '@/features/importer/ReportDialog';
 import { jakartaToday, formatDateID } from '@shared/date';
 import {
-  dayName, emptyInvitation, shortAlias, hariTanggal, outputs, tokenValues, validateInvitation, waktu,
+  agendaTime, dayName, emptyInvitation, icsFor, parafRows, shortAlias, hariTanggal, outputs, tokenValues, validateInvitation, waktu,
   type UndanganDetail, type InvitationForm, type JadwalRow, type PenerimaGroup, type ParafRow
 } from '@shared/invitation';
 
@@ -49,7 +51,8 @@ function InvitationList() {
             </tr></thead>
             <tbody>{list.data.map((r) => (
               <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50">
-                <td className="px-3 py-2"><Link className="font-medium text-navy-800 hover:underline" to={`/undangan/${r.id}`}>{r.judul}</Link></td>
+                <td className="px-3 py-2"><Link className="font-medium text-navy-800 hover:underline" to={`/undangan/${r.id}`}>{r.judul}</Link>
+                  {r.menunggu && <Badge tone="amber" className="ml-2">{r.menunggu === 'paraf' ? 'Menunggu paraf Anda' : 'Menunggu persetujuan Anda'}</Badge>}</td>
                 <td className="px-3 py-2">{r.tanggal ? formatDateID(r.tanggal) : '-'}</td>
                 <td className="px-3 py-2 font-mono text-xs">{r.letter_number || <span className="text-slate-400">belum bernomor</span>}</td>
                 <td className="px-3 py-2"><Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge></td>
@@ -72,7 +75,7 @@ function Workspace({ id }: { id: string | null }) {
   const nav = useNavigate();
   const { settings } = useSettings();
   const { actor, users, isAdmin } = useActor();
-  const { toast, confirm } = useFeedback();
+  const { toast } = useFeedback();
   const [detail, setDetail] = useState<UndanganDetail | null>(null);
   const [f, setF] = useState<InvitationForm | null>(null);
   const [numberId, setNumberId] = useState<string | null>(null);
@@ -119,17 +122,24 @@ function Workspace({ id }: { id: string | null }) {
     setBusy(true);
     try {
       const d = await fn();
-      setDetail(d); setF(d.form); setNumberId(d.number?.id ?? null); toast(msg, 'success');
+      setDetail(d); setF(d.form); setNumberId(d.number?.id ?? null);
+      const warning = (d as { warning?: string | null }).warning;
+      toast(warning ?? msg, warning ? 'error' : 'success');
       if (!id || d.document.id !== id) nav(`/undangan/${d.document.id}`, { replace: !id });
       else void loadPreview(d.document.id);
       available.reload();
     } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   const save = () => run(() => api.undangan.save(docId, f, numberId), 'Surat undangan disimpan.');
-  const setStatus = async (s: 'draft' | 'review' | 'final') => {
-    if (s === 'final' && !(await confirm({ title: 'Finalkan surat undangan?', message: 'Nomor surat diterbitkan dan surat dikunci. Perubahan setelahnya hanya oleh administrator.' }))) return;
-    await run(() => api.undangan.setStatus(docId!, s, reason), s === 'final' ? 'Surat difinalkan; nomor terbit.' : 'Status diperbarui.');
+  const setStatus = async (s: 'draft' | 'review') => {
+    if (s === 'review' && JSON.stringify(f) !== JSON.stringify(detail?.form)) { toast('Simpan perubahan dulu sebelum diajukan.', 'error'); return; }
+    await run(() => api.undangan.setStatus(docId!, s, reason), s === 'review' ? 'Diajukan ke PPK. Staf di tabel paraf dapat membubuhkan paraf.' : 'Surat kembali menjadi draf; paraf yang ada gugur.');
     setReason('');
+  };
+  const downloadIcs = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([icsFor(f, current?.number_text ?? '')], { type: 'text/calendar' }));
+    a.download = `${shortAlias(f.judul)}.ics`; document.body.append(a); a.click(); a.remove();
   };
   const exportFile = async (kind: 'docx' | 'pdf') => {
     try { const r = kind === 'docx' ? await api.importer.exportDocx(docId!) : await api.importer.exportPdf(docId!); if (!r.canceled) toast(`Tersimpan: ${r.path}`, 'success'); } catch (e) { toast(errMsg(e), 'error'); }
@@ -175,8 +185,8 @@ function Workspace({ id }: { id: string | null }) {
         </div>
         <div className="flex flex-wrap gap-2">
           {!locked && <Button onClick={save} disabled={busy || errors.length > 0}>Simpan</Button>}
-          {docId && status === 'draft' && <Button variant="outline" disabled={busy} onClick={() => setStatus('review')}>Ajukan Review</Button>}
-          {docId && !locked && <Button variant="outline" disabled={busy} onClick={() => setStatus('final')}>Finalkan</Button>}
+          {docId && status === 'draft' && <Button variant="outline" disabled={busy} onClick={() => setStatus('review')}>Ajukan ke PPK</Button>}
+          {docId && locked && <Button variant="outline" onClick={downloadIcs}><CalendarPlus size={16} />Tambahkan ke kalender</Button>}
           {docId && <Button variant="outline" disabled={busy} onClick={() => run(() => api.undangan.duplicate(docId), 'Salinan dibuat (tanpa nomor).')}><Copy size={16} />Duplikat</Button>}
         </div>
       </div>
@@ -189,6 +199,8 @@ function Workspace({ id }: { id: string | null }) {
           <Button variant="outline" size="sm" disabled={busy || !reason.trim()} onClick={() => run(() => api.undangan.cancel(docId!, reason), 'Pembatalan dicatat di riwayat.').then(() => setReason(''))}>Catat pembatalan</Button>
         </Card>
       )}
+
+      {detail && status !== 'draft' && <SignPanel d={detail} busy={busy} run={run} reason={reason} setReason={setReason} />}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <fieldset disabled={locked} className="min-w-0 space-y-4">
@@ -221,7 +233,13 @@ function Workspace({ id }: { id: string | null }) {
             </div>
             <Field label="Tempat" hint="Satu baris per baris alamat."><Textarea rows={2} value={f.lokasi} onChange={(e) => set({ lokasi: e.target.value })} /></Field>
             {f.metode !== 'luring' && <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Tautan Zoom" required hint="Tempel tautan undangan Zoom lengkap (https://…)."><Input value={f.tautan} onChange={(e) => set({ tautan: e.target.value })} placeholder="https://zoom.us/j/…" /></Field>
+              <Field label="Tautan Zoom" required hint="Tempel tautan Zoom lengkap (https://…), atau tekan Buat Zoom.">
+                <div className="flex gap-1">
+                  <Input value={f.tautan} onChange={(e) => set({ tautan: e.target.value })} placeholder="https://zoom.us/j/…" />
+                  <ZoomButton hasLink={!!f.tautan.trim()} onCreated={(m) => set({ tautan: m.join_url })}
+                    input={{ topic: f.judul, date: f.jadwal[0]?.tanggal ?? '', start_time: agendaTime(f.jadwal[0]?.mulai ?? ''), end_time: agendaTime(f.jadwal[0]?.selesai ?? '') || undefined, agenda: f.agenda.join('\n') || undefined }} />
+                </div>
+              </Field>
               <Field label="Tautan pendek (opsional)" hint="Bila diisi, tautan ini yang dicetak di surat.">
                 <div className="flex gap-1">
                   <Input value={f.tautan_pendek ?? ''} onChange={(e) => set({ tautan_pendek: e.target.value })} placeholder={`s.id/${shortAlias(f.judul)}`} />
@@ -297,7 +315,8 @@ function Workspace({ id }: { id: string | null }) {
                 const up = (x: Partial<ParafRow>) => set({ paraf: f.paraf.map((r, k) => (k === i ? { ...r, ...x } : r)) });
                 return (
                   <div key={i} className="mb-2 flex items-center gap-1">
-                    <Input list="staf-ppk" value={p.nama} onChange={(e) => up({ nama: e.target.value })} placeholder="Nama (pilih akun staf atau ketik)" aria-label="Nama paraf" />
+                    <Input list="staf-ppk" value={p.nama} onChange={(e) => up({ nama: e.target.value, user_id: users.find((u) => u.name === e.target.value)?.id ?? null })} placeholder="Nama (pilih akun staf atau ketik)" aria-label="Nama paraf" />
+                    <span className={`w-20 shrink-0 text-xs ${p.user_id ? 'text-green-700' : 'text-slate-400'}`} title={p.user_id ? 'Terhubung ke akun: dapat diparaf elektronik' : 'Bukan akun: paraf basah'}>{p.user_id ? 'paraf e' : 'paraf basah'}</span>
                     <Input value={p.jabatan} onChange={(e) => up({ jabatan: e.target.value })} placeholder="Jabatan" aria-label="Jabatan paraf" />
                     <Button variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, -1) })} aria-label="Naik"><ArrowUp size={14} /></Button>
                     <Button variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, 1) })} aria-label="Turun"><ArrowDown size={14} /></Button>
@@ -309,7 +328,7 @@ function Workspace({ id }: { id: string | null }) {
               <Switch checked={f.salinan_konsep} onChange={(x) => set({ salinan_konsep: x })} label="Salinan dengan tabel paraf (konsep)" />
               <Switch checked={f.salinan_bersih} onChange={(x) => set({ salinan_bersih: x })} label="Salinan bersih (tanpa paraf)" />
             </div>
-            <p className="text-xs text-slate-500">Halaman yang dibuat: {[o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter(Boolean).join(', ')}. Tanda tangan basah dan cap dibubuhkan setelah dicetak.</p>
+            <p className="text-xs text-slate-500">Halaman yang dibuat: {[o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter(Boolean).join(', ')}. Baris dari akun staf diparaf elektronik setelah surat diajukan; nama yang diketik bebas diparaf basah. Cap dibubuhkan setelah dicetak.</p>
           </Card>}
 
           {errors.length > 0 && !locked && (
@@ -330,5 +349,61 @@ function Workspace({ id }: { id: string | null }) {
         </Card>
       </div>
     </Page>
+  );
+}
+
+const KIND_LABEL = { paraf: 'paraf', ttd: 'tanda tangan', ttd_basah: 'disetujui, tanda tangan basah' } as const;
+
+/** Paraf staf dan persetujuan PPK. Server tetap memeriksa siapa boleh membubuhkan apa. */
+function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; busy: boolean; run: (fn: () => Promise<UndanganDetail>, msg: string) => Promise<void>; reason: string; setReason: (s: string) => void }) {
+  const { actor } = useActor();
+  const { access } = usePpkAccess();
+  const { toast } = useFeedback();
+  const contacts = useAsync(() => api.undangan.ppkContacts().catch(() => []), []);
+  const [phone, setPhone] = useState('');
+  const id = d.document.id; const review = d.document.status === 'review';
+  const isPpk = access?.role === 'ppk';
+  const rows = parafRows(d.form);
+  const mineDone = d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === actor?.id);
+  const canParaf = review && !mineDone && rows.some((p) => p.user_id === actor?.id);
+  const sendToPpk = async () => {
+    try {
+      const base = isWeb() ? location.origin : (await api.web.status()).urls[0];
+      if (!base) throw new Error('Nyalakan Akses dari HP / Browser (Pengaturan → Umum) agar PPK bisa membuka tautan.');
+      const ppk = contacts.data?.[0];
+      const text = `Yth. ${ppk?.name ?? 'Bapak/Ibu PPK'}, mohon persetujuan Surat Undangan "${d.form.judul}" (${d.number?.number_text ?? 'belum bernomor'}). Buka: ${base}/#/undangan/${id}`;
+      await api.whatsapp.open({ phone: phone || ppk?.phone || '', text, target: isWeb() ? 'web' : 'desktop', recipient: ppk?.name ?? 'PPK', document_id: id, pdf_sha256: null });
+    } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  return (
+    <Card className="mb-4 space-y-3 p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold text-slate-900">Paraf dan persetujuan PPK</h2>
+        {review && <div className="flex flex-wrap items-center gap-2">
+          {!contacts.data?.[0]?.phone && <Input className="h-8 w-40 text-xs" placeholder="No. WA PPK" value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Nomor WhatsApp PPK" />}
+          <Button size="sm" variant="outline" onClick={sendToPpk}><MessageCircle size={14} />Kirim tautan ke PPK</Button>
+        </div>}
+      </div>
+      <ul className="space-y-1">
+        {rows.map((p, i) => {
+          const s = p.user_id ? d.signoffs.find((x) => x.kind === 'paraf' && x.user_id === p.user_id) : null;
+          return <li key={i} className="flex items-center gap-2">
+            {s ? <Check size={14} className="text-green-700" /> : <PenLine size={14} className="text-slate-400" />}
+            <span className="font-medium">{p.nama}</span>
+            <span className="text-slate-500">{s ? `paraf ${new Date(s.created_at).toLocaleString('id-ID')}` : p.user_id ? 'menunggu paraf' : 'paraf basah setelah dicetak'}</span>
+          </li>;
+        })}
+        {d.signoffs.filter((x) => x.kind !== 'paraf').map((x) => <li key={x.kind} className="flex items-center gap-2"><Check size={14} className="text-green-700" /><span className="font-medium">{x.user_name}</span><span className="text-slate-500">{KIND_LABEL[x.kind]} {new Date(x.created_at).toLocaleString('id-ID')}</span></li>)}
+      </ul>
+      {review && <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+        {canParaf && <Button size="sm" disabled={busy} onClick={() => run(() => api.undangan.paraf(id), 'Paraf Anda dibubuhkan.')}><PenLine size={14} />Bubuhkan paraf saya</Button>}
+        {isPpk && <>
+          <Button size="sm" disabled={busy} onClick={() => run(() => api.undangan.approve(id, 'tersimpan'), 'Disetujui dan ditandatangani. Nomor terbit; agenda dibuat.')}>Setujui dengan tanda tangan tersimpan</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.undangan.approve(id, 'basah'), 'Disetujui. Cetak lalu tanda tangani basah. Agenda dibuat.')}>Setujui, tanda tangan basah</Button>
+        </>}
+        <Input className="h-8 max-w-xs text-xs" placeholder="Catatan bila dikembalikan" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Catatan pengembalian" />
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.undangan.setStatus(id, 'draft', reason), 'Surat dikembalikan ke draf; paraf gugur.').then(() => setReason(''))}>{isPpk ? 'Kembalikan' : 'Tarik ke draf'}</Button>
+      </div>}
+    </Card>
   );
 }
