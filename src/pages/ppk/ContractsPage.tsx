@@ -15,7 +15,7 @@ import { api } from '@/services/api';
 import { RelatedDocs } from '@/features/ppk/RelatedDocs';
 import { Num } from '@/features/ppk/Num';
 import { ExportButton, ProjectFilter, SlashWrap, TBL } from '@/features/ppk/table';
-import type { MasterRow } from '@shared/ppk/master';
+import { soleActiveUnit, type MasterRow } from '@shared/ppk/master';
 import { budgetLabel } from '@shared/ppk/budget';
 import {
   CONTRACT_NEXT, CONTRACT_STATUS_LABEL, CONTRACT_TYPE_LABEL, contractProject, projectMatches, daysUntil, monthsBetween, splitEven,
@@ -137,12 +137,17 @@ function ContractForm({ fiscalYearId, contract, onClose, onSaved }: { fiscalYear
   const locked = !!contract && contract.status !== 'draft';
   const set = (k: keyof ContractInput) => (e: { target: { value: string } }) =>
     setV({ ...v, [k]: k === 'service_package_id' ? e.target.value || null : e.target.value, ...(k === 'program_id' ? { activity_id: '' } : {}) });
-  const ready = v.unit_id && v.vendor_id && v.activity_id && v.contract_number.trim() && v.contract_date && v.description.trim()
+  // Satu PPK: unit terisi otomatis. Kontrak lama milik unit lain tetap menampilkan pilihan unitnya.
+  const sole = m.data && soleActiveUnit(m.data.units);
+  const autoUnit = !!sole && (!v.unit_id || v.unit_id === sole.id);
+  const unitId = v.unit_id || sole?.id || '';
+  const ready = unitId && v.vendor_id && v.activity_id && v.contract_number.trim() && v.contract_date && v.description.trim()
     && Number.isSafeInteger(v.initial_value) && v.start_date && v.end_date && Number.isSafeInteger(v.prior_year_paid);
   const save = async () => {
     setBusy(true);
     try {
-      const c = contract ? await api.ppk.contracts.update(contract.id, contract.version, v) : await api.ppk.contracts.create(v);
+      const input = { ...v, unit_id: unitId };
+      const c = contract ? await api.ppk.contracts.update(contract.id, contract.version, input) : await api.ppk.contracts.create(input);
       toast(contract ? 'Kontrak diperbarui.' : 'Kontrak ditambahkan sebagai draf.', 'success'); onSaved(c);
     } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
@@ -169,7 +174,7 @@ function ContractForm({ fiscalYearId, contract, onClose, onSaved }: { fiscalYear
             </Select>
           </Field>
           <Field label="Tahun anggaran" required><Select value={v.fiscal_year_id} onChange={set('fiscal_year_id')}>{opts(m.data?.years, (r) => `TA ${r.year}`)}</Select></Field>
-          <Field label="Unit PPK" required><Select value={v.unit_id} onChange={set('unit_id')}><option value="">— Pilih —</option>{opts(active(m.data?.units, v.unit_id))}</Select></Field>
+          {!autoUnit && <Field label="Unit PPK" required><Select value={v.unit_id} onChange={set('unit_id')}><option value="">— Pilih —</option>{opts(active(m.data?.units, v.unit_id))}</Select></Field>}
           <Field label="Paket layanan"><Select value={v.service_package_id ?? ''} onChange={set('service_package_id')}><option value="">— Tidak ada —</option>{opts(active(m.data?.packages, v.service_package_id))}</Select></Field>
           <Field label="Program" required><Select value={v.program_id} onChange={set('program_id')}><option value="">— Pilih —</option>{opts(active(m.data?.programs, v.program_id))}</Select></Field>
           <Field label="Kegiatan" required className="md:col-span-2">
