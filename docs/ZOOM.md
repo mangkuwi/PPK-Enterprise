@@ -44,10 +44,11 @@ terjadwal di akun Zoom kantor dari judul, tanggal, dan jam kegiatan (WIB), lalu 
 Tombol **Buat s.id** di surat undangan membuat tautan pendek untuk link Zoom, mis. `s.id/Surat_Undangan_Monev_Cikarang`.
 Tanpa akun s.id terhubung, tombol tetap bekerja secara manual: link Zoom disalin dan situs s.id dibuka.
 
-1. Masuk ke akun s.id kantor, buka https://home.s.id/dashboard/api, klik **Generate New API Credentials**.
-   (API s.id masih beta. Bila halaman API tidak tersedia untuk akun Anda, minta akses ke helpdesk@s.id.)
-2. Di aplikasi: **Pengaturan → s.id (opsional)**, isi X-Auth-Id dan X-Auth-Key, Simpan, **Uji koneksi**, lalu aktifkan.
+1. Masuk ke dasbor s.id kantor → **Developer → API Keys → Create API Key**. Beri scope `links:read` dan `links:write`.
+   Salin key (diawali `sk_live_`) saat itu juga; s.id hanya menampilkannya sekali.
+2. Di aplikasi: **Pengaturan → s.id (opsional)**, tempel API key, aktifkan, lalu **Simpan & uji koneksi**.
+
+Aplikasi memakai s.id API v2 (`https://api.s.id/v2`, header `Authorization: Bearer <API key>`).
 
 Perilaku: nama tautan diambil dari kolom Tautan pendek bila sudah diisi `s.id/Nama`, selain itu dari judul undangan.
-Nama yang sudah dipakai orang lain ditolak sebelum tautan dibuat. Bila s.id menolak mengganti ke nama itu, tautan berkode
-acak tetap diisi dan staf diberi tahu. X-Auth-Key disimpan terenkripsi, hanya administrator yang mengaturnya; setiap tautan tercatat di log audit (`sid.shorten`).
+Nama yang sudah dipakai orang lain ditolak sebelum tautan dibuat. API key disimpan terenkripsi, hanya administrator yang mengaturnya; setiap tautan tercatat di log audit (`sid.shorten`).
