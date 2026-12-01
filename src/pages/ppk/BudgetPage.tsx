@@ -14,7 +14,7 @@ import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
 import { Num } from '@/features/ppk/Num';
 import { ExportButton, TBL } from '@/features/ppk/table';
-import type { MasterRow } from '@shared/ppk/master';
+import { soleActiveUnit, type MasterRow } from '@shared/ppk/master';
 import { spreadEven, MONTH_LABEL } from '@shared/ppk/forecast';
 import { BUDGET_KIND_LABEL, type BudgetAmountInput, type BudgetKind, type BudgetLine, type BudgetLineInput } from '@shared/ppk/budget';
 import { jakartaToday } from '@shared/date';
@@ -122,10 +122,13 @@ function NewLineDialog({ fiscalYearId, onClose, onSaved }: { fiscalYearId: strin
   const [a, setA] = useState<BudgetAmountInput>({ ...AMOUNT, effective_date: today() });
   const [busy, setBusy] = useState(false);
   const set = (k: keyof BudgetLineInput) => (e: { target: { value: string } }) => setL({ ...l, [k]: e.target.value, ...(k === 'program_id' ? { activity_id: '' } : {}) });
-  const ready = l.unit_id && l.program_id && l.activity_id && l.budget_account_id && l.funding_source_id && amountReady(a);
+  // Satu PPK: unit terisi otomatis dan pilihannya disembunyikan.
+  const sole = m.data && soleActiveUnit(m.data.units);
+  const unitId = l.unit_id || sole?.id || '';
+  const ready = unitId && l.program_id && l.activity_id && l.budget_account_id && l.funding_source_id && amountReady(a);
   const save = async () => {
     setBusy(true);
-    try { await api.ppk.budget.create(l, a); toast('Baris anggaran ditambahkan.', 'success'); onSaved(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+    try { await api.ppk.budget.create({ ...l, unit_id: unitId }, a); toast('Baris anggaran ditambahkan.', 'success'); onSaved(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   const opts = (rows: MasterRow[] | undefined) => rows?.map((r) => <option key={r.id} value={r.id}>{[r.code, r.name].filter(Boolean).join(' — ')}</option>);
   return (
@@ -133,7 +136,7 @@ function NewLineDialog({ fiscalYearId, onClose, onSaved }: { fiscalYearId: strin
       <DialogContent wide title="Tambah Baris Anggaran" description="Satu baris = TA + MAK + detail output + sumber dana + jenis pagu. Data master diatur di Pengaturan PPK."
         footer={<><Button variant="outline" onClick={onClose}>Batal</Button><Button disabled={busy || !ready} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan'}</Button></>}>
         <div className="grid gap-3 md:grid-cols-2">
-          <Field label="Unit PPK" required><Select value={l.unit_id} onChange={set('unit_id')}><option value="">— Pilih —</option>{opts(m.data?.units)}</Select></Field>
+          {!sole && <Field label="Unit PPK" required><Select value={l.unit_id} onChange={set('unit_id')}><option value="">— Pilih —</option>{opts(m.data?.units)}</Select></Field>}
           <Field label="Jenis pagu" required>
             <Select value={l.kind} onChange={(e) => setL({ ...l, kind: e.target.value as BudgetKind })}>
               {Object.entries(BUDGET_KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
