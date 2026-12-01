@@ -173,7 +173,7 @@ describe.skipIf(!URL_)('PostgreSQL', () => {
 
   it('server baru: impor spreadsheet langsung di server (pratinjau dibatalkan, savepoint per item)', async () => {
     const p = await freshPool(); const s = pgStore(p);
-    await expect(initFreshServer(p, { id: 'adm', name: 'Admin Server' }, '12')).rejects.toThrow(/PIN/);
+    await expect(initFreshServer(p, { id: 'adm', name: 'Admin Server' }, '12')).rejects.toThrow(/minimal 8/);
     await initFreshServer(p, { id: 'adm', name: 'Admin Server' }, '12345678');
     await expect(initFreshServer(p, { id: 'x', name: 'X' }, '12345678')).rejects.toThrow(/sudah berisi/);
     const a = await serverLogin(s, 'adm', '12345678');
