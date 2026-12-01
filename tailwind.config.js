@@ -9,6 +9,8 @@ module.exports = {
           500: '#3f63a0', 600: '#2f4d84', 700: '#243b68', 800: '#1b2d52', 900: '#121f3a', 950: '#0b1428'
         }
       },
+      keyframes: { rise: { from: { opacity: '0', transform: 'translateY(10px)' }, to: { opacity: '1', transform: 'none' } } },
+      animation: { rise: 'rise .5s cubic-bezier(.2,.7,.2,1) both' },
       fontFamily: { sans: ['Inter', '"Segoe UI"', 'Arial', 'system-ui', 'sans-serif'] }
     }
   },
