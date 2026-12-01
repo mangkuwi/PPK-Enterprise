@@ -15,13 +15,14 @@ let cached: { key: string; token: string; until: number } | null = null;
 /** Lupakan token tersimpan di memori (dipanggil saat kredensial diganti/dihapus). */
 export const resetZoomToken = () => { cached = null; };
 
-async function send(f: Fetch, url: string, init: Omit<Parameters<Fetch>[1], 'signal'>, timeoutMs: number): Promise<{ res: Res; json: Record<string, unknown> }> {
+/** fetch + timeout + JSON; dipakai klien Zoom dan s.id. */
+export async function fetchJson(f: Fetch, url: string, init: Omit<Parameters<Fetch>[1], 'signal'>, timeoutMs: number, service = 'Zoom'): Promise<{ res: Res; json: Record<string, unknown> }> {
   let res: Res;
   try { res = await f(url, { ...init, signal: AbortSignal.timeout(timeoutMs) }); }
   catch (e) {
     const name = (e as { name?: string })?.name;
-    if (name === 'TimeoutError' || name === 'AbortError') throw new Error(`Zoom tidak merespons dalam ${Math.round(timeoutMs / 1000)} detik. Periksa koneksi internet lalu coba lagi.`);
-    throw new Error(`Tidak dapat menghubungi Zoom: ${e instanceof Error ? e.message : String(e)}`);
+    if (name === 'TimeoutError' || name === 'AbortError') throw new Error(`${service} tidak merespons dalam ${Math.round(timeoutMs / 1000)} detik. Periksa koneksi internet lalu coba lagi.`);
+    throw new Error(`Tidak dapat menghubungi ${service}: ${e instanceof Error ? e.message : String(e)}`);
   }
   return { res, json: ((await res.json().catch(() => ({}))) ?? {}) as Record<string, unknown> };
 }
@@ -35,7 +36,7 @@ function fail(status: number, j: Record<string, unknown>, what: string): never {
 async function token(c: ZoomConfig, f: Fetch, timeoutMs: number): Promise<string> {
   const key = `${c.account_id}:${c.client_id}`;
   if (cached && cached.key === key && cached.until > Date.now()) return cached.token;
-  const { res, json } = await send(f, `https://zoom.us/oauth/token?grant_type=account_credentials&account_id=${encodeURIComponent(c.account_id)}`, {
+  const { res, json } = await fetchJson(f, `https://zoom.us/oauth/token?grant_type=account_credentials&account_id=${encodeURIComponent(c.account_id)}`, {
     method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${c.client_id}:${c.client_secret}`).toString('base64')}` }
   }, timeoutMs);
   if (!res.ok || typeof json.access_token !== 'string') {
@@ -50,7 +51,7 @@ async function token(c: ZoomConfig, f: Fetch, timeoutMs: number): Promise<string
 async function api(c: ZoomConfig, f: Fetch, method: string, path: string, body: unknown, what: string, timeoutMs: number) {
   for (let attempt = 0; ; attempt++) {
     const t = await token(c, f, timeoutMs);
-    const { res, json } = await send(f, `${API}${path}`, { method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }, timeoutMs);
+    const { res, json } = await fetchJson(f, `${API}${path}`, { method, headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }, timeoutMs);
     if (res.status === 401 && attempt === 0) { cached = null; continue; }
     if (res.status === 404 && path.startsWith('/users/')) throw new Error(`Akun host Zoom "${c.host_email}" tidak ditemukan di akun Zoom ini.`);
     if (!res.ok) fail(res.status, json, what);

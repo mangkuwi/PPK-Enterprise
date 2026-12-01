@@ -1,6 +1,6 @@
 # Menghubungkan akun Zoom kantor
 
-Setelah tersambung, tombol **Buat Zoom** muncul di formulir agenda (dan formulir surat undangan). Tombol itu membuat meeting
+Tombol **Buat Zoom** ada di formulir agenda dan formulir surat undangan. Sebelum tersambung, tombol itu hanya menjelaskan cara menghubungkan Zoom. Setelah tersambung, tombol itu membuat meeting
 terjadwal di akun Zoom kantor dari judul, tanggal, dan jam kegiatan (WIB), lalu mengisi link meeting secara otomatis.
 
 ## Syarat
@@ -38,3 +38,16 @@ terjadwal di akun Zoom kantor dari judul, tanggal, dan jam kegiatan (WIB), lalu 
 - Mengganti link dengan menekan Buat Zoom lagi tidak menghapus meeting lama di Zoom; hapus sendiri di zoom.us bila perlu.
 - Pengaturan tersimpan di komputer tempat diisi. Pada mode web, yang dipakai adalah pengaturan laptop server.
   Pada mode server PostgreSQL dengan beberapa komputer desktop, isi di setiap komputer yang akan membuat Zoom.
+
+# Tautan pendek s.id otomatis (opsional)
+
+Tombol **Buat s.id** di surat undangan membuat tautan pendek untuk link Zoom, mis. `s.id/Surat_Undangan_Monev_Cikarang`.
+Tanpa akun s.id terhubung, tombol tetap bekerja secara manual: link Zoom disalin dan situs s.id dibuka.
+
+1. Masuk ke akun s.id kantor, buka https://home.s.id/dashboard/api, klik **Generate New API Credentials**.
+   (API s.id masih beta. Bila halaman API tidak tersedia untuk akun Anda, minta akses ke helpdesk@s.id.)
+2. Di aplikasi: **Pengaturan → s.id (opsional)**, isi X-Auth-Id dan X-Auth-Key, Simpan, **Uji koneksi**, lalu aktifkan.
+
+Perilaku: nama tautan diambil dari kolom Tautan pendek bila sudah diisi `s.id/Nama`, selain itu dari judul undangan.
+Nama yang sudah dipakai orang lain ditolak sebelum tautan dibuat. Bila s.id menolak mengganti ke nama itu, tautan berkode
+acak tetap diisi dan staf diberi tahu. X-Auth-Key disimpan terenkripsi, hanya administrator yang mengaturnya; setiap tautan tercatat di log audit (`sid.shorten`).

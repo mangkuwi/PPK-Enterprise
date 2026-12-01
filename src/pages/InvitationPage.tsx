@@ -97,6 +97,8 @@ function Workspace({ id }: { id: string | null }) {
   const available = useAsync(() => (regId ? api.numbering.available({ register_id: regId, limit: 100 }) : Promise.resolve([])), [regId]);
   const others = useAsync(() => api.undangan.list(), []);
   const vendors = useAsync(() => api.ppk.vendors.list({ status: 'aktif' }).catch(() => []), []);
+  const sid = useAsync(() => api.sid.status().catch(() => null), []);
+  const [shortBusy, setShortBusy] = useState(false);
 
   const docId = detail?.document.id ?? null;
   const loadPreview = async (target = docId) => {
@@ -146,13 +148,23 @@ function Workspace({ id }: { id: string | null }) {
     try { const r = kind === 'docx' ? await api.importer.exportDocx(docId!) : await api.importer.exportPdf(docId!); if (!r.canceled) toast(`Tersimpan: ${r.path}`, 'success'); } catch (e) { toast(errMsg(e), 'error'); }
   };
 
-  // shortcut: tautan pendek dibuat manual di situs s.id (alias disalin); pembuatan otomatis butuh akun + kunci API s.id.
+  // Dengan akun s.id terhubung: dibuat otomatis lewat API. Tanpa itu: cara manual (tautan disalin, situs s.id dibuka).
   const makeShort = async () => {
-    const alias = shortAlias(f.judul);
+    const typed = f.tautan_pendek?.trim().match(/^(?:https?:\/\/)?s\.id\/([A-Za-z0-9_-]+)$/)?.[1];
+    const alias = typed ?? shortAlias(f.judul);
+    if (sid.data?.enabled) {
+      setShortBusy(true);
+      try {
+        const r = await api.sid.shorten(f.tautan.trim(), alias);
+        set({ tautan_pendek: r.short_url });
+        toast(r.alias_applied ? `Tautan pendek dibuat: ${r.short_url}` : `Tautan pendek dibuat: ${r.short_url}. Nama "${alias}" tidak dapat dipasang, jadi s.id memakai kode acak.`, 'success');
+      } catch (e) { toast(errMsg(e), 'error'); } finally { setShortBusy(false); }
+      return;
+    }
     try { await navigator.clipboard.writeText(f.tautan.trim()); } catch { /* papan klip tidak tersedia: staf menyalin manual */ }
     if (!f.tautan_pendek?.trim()) set({ tautan_pendek: `s.id/${alias}` });
     window.open('https://s.id/', '_blank', 'noopener');
-    toast(`Tautan Zoom disalin. Di s.id, tempel tautan lalu isi nama "${alias}". Pastikan nama itu belum dipakai orang lain.`, 'success');
+    toast(`Tautan Zoom disalin. Di s.id, tempel tautan lalu isi nama "${alias}". Pastikan nama itu belum dipakai orang lain. (Agar otomatis, administrator menghubungkan akun s.id di Pengaturan → s.id.)`, 'success');
   };
 
   // ---- penerima ----
@@ -244,7 +256,7 @@ function Workspace({ id }: { id: string | null }) {
               <Field label="Tautan pendek (opsional)" hint="Bila diisi, tautan ini yang dicetak di surat.">
                 <div className="flex gap-1">
                   <Input value={f.tautan_pendek ?? ''} onChange={(e) => set({ tautan_pendek: e.target.value })} placeholder={`s.id/${shortAlias(f.judul)}`} />
-                  <Button variant="outline" size="sm" className="h-9 shrink-0" disabled={!f.tautan.trim()} onClick={makeShort}>Buat di s.id</Button>
+                  <Button variant="outline" size="sm" className="h-9 shrink-0" disabled={!f.tautan.trim() || shortBusy} onClick={makeShort}>{shortBusy ? 'Membuat…' : sid.data?.enabled ? 'Buat s.id' : 'Buat di s.id'}</Button>
                 </div>
               </Field>
             </div>}
