@@ -1,3 +1,4 @@
+import { jakartaToday } from '@shared/date';
 import { randomUUID } from 'node:crypto';
 import type { DB } from './db';
 import { DEFAULT_SETTINGS } from '@shared/settings';
@@ -314,7 +315,7 @@ export function deleteSetting(db: DB, key: string) { db.prepare('DELETE FROM set
 export function getStats(db: DB): Stats {
   const one = (sql: string, ...a: any[]) => (db.prepare(sql).get(...a) as { n: number }).n;
   const d = new Date();
-  const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const ym = jakartaToday(d).slice(0, 7);
   const recent = listDocuments(db, { sortBy: 'created_at', sortDir: 'desc' }, 5);
   return {
     totalDocuments: one('SELECT COUNT(*) n FROM documents'),

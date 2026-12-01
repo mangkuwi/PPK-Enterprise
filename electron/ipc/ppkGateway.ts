@@ -45,7 +45,8 @@ export function registerPpkGatewayHandlers() {
     await requirePpk(ppkStore(getDb()), ppkActor(getDb()), 'roles');
     const base = gatewayBase(url);
     const old = conf();
-    const apiKey = api_key || (old?.apiKey ?? '');
+    // Kunci tersimpan tidak dikirim ke alamat Gateway lain.
+    const apiKey = api_key || (old && gatewayBase(old.url) === base ? old.apiKey : '');
     if (apiKey.length < 32) throw new Error('Kunci API minimal 32 karakter (sama dengan GATEWAY_API_KEY di VPS).');
     const st = await gatewayStatus({ url: base, apiKey }); // simpan hanya bila Gateway menjawab
     if (!safeStorage.isEncryptionAvailable()) throw new Error('Penyimpanan aman sistem operasi tidak tersedia; kunci API tidak disimpan.');

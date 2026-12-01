@@ -22,7 +22,7 @@ const invite = (id: string, status: string, extra: Partial<{ source: string; ver
 beforeEach(() => {
   db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db); s = sqliteStore(db);
   admin = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
-  setPin(db, admin, admin.id, '123456');
+  setPin(db, admin, admin.id, '12345678');
 });
 
 describe('migrasi v14', () => {
@@ -59,7 +59,7 @@ describe('beranda Agenda PPK', () => {
     const empty = await agendaHome(s, admin, TODAY);
     expect(empty.counts).toEqual({ month_total: 0, today_total: 0, wa_incoming: 0, pending_verification: 0, pending_assignment: 0 });
 
-    const budi = createUser(db, admin, { name: 'Budi', role: 'operator', pin: '2222' }); await setPpkRole(s, admin, budi.id, 'staf');
+    const budi = createUser(db, admin, { name: 'Budi', role: 'operator', pin: '22222222' }); await setPpkRole(s, admin, budi.id, 'staf');
     await createAgenda(s, admin, { ...base, title: 'Siang', start_time: '13:00', pic_user_id: budi.id });
     await createAgenda(s, admin, { ...base, title: 'Pagi', start_time: '08:00' });
     await createAgenda(s, admin, { ...base, title: 'Besok', agenda_date: addDays(TODAY, 1) });
@@ -90,7 +90,7 @@ describe('beranda Agenda PPK', () => {
   });
 
   it('pembaca boleh melihat, pengguna tanpa peran PPK ditolak', async () => {
-    const c = createUser(db, admin, { name: 'Citra', role: 'operator', pin: '3333' });
+    const c = createUser(db, admin, { name: 'Citra', role: 'operator', pin: '33333333' });
     await expect(agendaHome(s, c as Actor, TODAY)).rejects.toThrow(/belum memiliki peran/);
     await expect(listInvitations(s, c as Actor)).rejects.toThrow(/belum memiliki peran/);
     await setPpkRole(s, admin, c.id, 'pembaca');

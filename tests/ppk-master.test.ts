@@ -21,9 +21,9 @@ beforeEach(async () => {
   db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db); s = sqliteStore(db);
   const a = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
   admin = a;
-  setPin(db, admin, admin.id, '123456');
-  const u1 = createUser(db, admin, { name: 'Staf', role: 'operator', pin: '1111' });
-  const u2 = createUser(db, admin, { name: 'Pembaca', role: 'operator', pin: '2222' });
+  setPin(db, admin, admin.id, '12345678');
+  const u1 = createUser(db, admin, { name: 'Staf', role: 'operator', pin: '11111111' });
+  const u2 = createUser(db, admin, { name: 'Pembaca', role: 'operator', pin: '22222222' });
   staf = { id: u1.id, name: u1.name, role: 'operator' }; reader = { id: u2.id, name: u2.name, role: 'operator' };
   await setPpkRole(s, admin, staf.id, 'staf');
   await setPpkRole(s, admin, reader.id, 'pembaca');

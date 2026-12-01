@@ -27,7 +27,7 @@ const bill = (o: Partial<BillInput> = {}): BillInput => ({
 beforeEach(async () => {
   db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db); s = sqliteStore(db);
   admin = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
-  setPin(db, admin, admin.id, '123456');
+  setPin(db, admin, admin.id, '12345678');
   const id = (sql: string) => (db.prepare(sql).get() as { id: string }).id;
   const fy = id('SELECT id FROM ppk_fiscal_years WHERE year = 2026');
   const unit = await saveMaster(s, admin, 'units', { code: 'PPK6', name: 'PPK 6', is_active: true });

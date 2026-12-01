@@ -21,9 +21,9 @@ let db: DB; let s: PpkStore; let admin: Actor; let budi: Actor; let citra: Actor
 beforeEach(async () => {
   db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db); s = sqliteStore(db);
   admin = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
-  setPin(db, admin, admin.id, '123456');
-  budi = createUser(db, admin, { name: 'Budi', role: 'operator', pin: '2222' }) as Actor; await setPpkRole(s, admin, budi.id, 'staf');
-  citra = createUser(db, admin, { name: 'Citra', role: 'operator', pin: '3333' }) as Actor; await setPpkRole(s, admin, citra.id, 'pembaca');
+  setPin(db, admin, admin.id, '12345678');
+  budi = createUser(db, admin, { name: 'Budi', role: 'operator', pin: '22222222' }) as Actor; await setPpkRole(s, admin, budi.id, 'staf');
+  citra = createUser(db, admin, { name: 'Citra', role: 'operator', pin: '33333333' }) as Actor; await setPpkRole(s, admin, citra.id, 'pembaca');
 });
 
 describe('cari dan filter agenda', () => {

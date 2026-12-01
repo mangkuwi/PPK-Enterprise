@@ -279,7 +279,7 @@ export default function DashboardPage() {
           <Panel icon={Zap} title="Quick Access">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4">
               {([['/generator?cat=ND', FileText, 'Buat Nota Dinas', 'bg-blue-50 text-blue-700'], ['/generator', Mail, 'Buat Surat', 'bg-violet-50 text-violet-700'],
-                ['/ppk/rekonsiliasi', TrendingUp, 'Input SAKTI', 'bg-emerald-50 text-emerald-700'], ['/ppk/laporan', Gauge, 'Monitoring SLA', 'bg-orange-50 text-orange-700']] as const).map(([to, Icon, label, c]) => (
+                ['/ppk/rekonsiliasi', TrendingUp, 'Input SAKTI', 'bg-emerald-50 text-emerald-700'], ['/ppk/laporan', Gauge, 'Prognosis', 'bg-orange-50 text-orange-700']] as const).map(([to, Icon, label, c]) => (
                 <Link key={label} to={to} className={cn('flex flex-col items-center gap-1.5 rounded-xl px-2 py-3 text-center text-sm font-semibold transition hover:-translate-y-0.5 hover:shadow-sm', c)}><Icon size={24} />{label}</Link>
               ))}
             </div>

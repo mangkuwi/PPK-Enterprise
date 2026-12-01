@@ -4,6 +4,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { z } from 'zod';
 import { handle, handlers, type Result } from './handle';
 import * as S from './schemas';
@@ -95,8 +96,13 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
     res.end(fs.existsSync(path.join(root, 'index.html')) ? 'Tidak ditemukan.' : 'Tampilan aplikasi belum di-build. Jalankan "npm run build" di komputer server.');
     return;
   }
-  res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': file.endsWith('index.html') ? 'no-cache' : 'max-age=3600' });
-  fs.createReadStream(file).pipe(res);
+  const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
+  // Berkas di /assets/ bernama hash (berubah tiap build), jadi aman disimpan lama di HP. Teks dikompres gzip.
+  const cache = file.endsWith('index.html') ? 'no-cache' : rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'max-age=3600';
+  const gzip = /^(text\/|application\/(json|manifest)|image\/svg)/.test(type) && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache, Vary: 'Accept-Encoding', ...(gzip ? { 'Content-Encoding': 'gzip' } : {}) });
+  const body = fs.createReadStream(file);
+  (gzip ? body.pipe(zlib.createGzip()) : body).pipe(res);
 }
 
 async function readJson(req: http.IncomingMessage): Promise<{ channel?: unknown; payload?: unknown }> {

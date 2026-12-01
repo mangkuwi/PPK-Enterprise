@@ -33,8 +33,8 @@ const kontrak = (o: Partial<ContractInput> = {}): ContractInput => ({
 beforeEach(async () => {
   db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db); s = sqliteStore(db);
   admin = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
-  setPin(db, admin, admin.id, '123456');
-  const u = createUser(db, admin, { name: 'Pembaca', role: 'operator', pin: '2222' });
+  setPin(db, admin, admin.id, '12345678');
+  const u = createUser(db, admin, { name: 'Pembaca', role: 'operator', pin: '22222222' });
   reader = { id: u.id, name: u.name, role: 'operator' };
   await setPpkRole(s, admin, reader.id, 'pembaca');
   const id = (sql: string) => (db.prepare(sql).get() as { id: string }).id;
