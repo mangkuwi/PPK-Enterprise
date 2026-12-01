@@ -13,11 +13,13 @@ describe('WhatsApp click-to-chat', () => {
   it('tautan memuat nomor dan pesan ter-encode, dan hanya bentuk resmi yang lolos', () => {
     const text = 'Yth. Bapak & Ibu\nRapat 10:00 #1';
     const web = waLink('6281234567890', text, 'web');
-    expect(web).toBe(`https://wa.me/6281234567890?text=${encodeURIComponent(text)}`);
+    expect(web).toBe(`https://web.whatsapp.com/send?phone=6281234567890&text=${encodeURIComponent(text)}`);
+    expect(waLink('6281234567890', text, 'mobile')).toBe(`https://wa.me/6281234567890?text=${encodeURIComponent(text)}`);
+    expect(isWaLink(waLink('6281234567890', text, 'mobile'))).toBe(true);
     expect(decodeURIComponent(new URL(web).searchParams.get('text')!)).toBe(text);
     expect(waLink('6281234567890', text, 'desktop')).toMatch(/^whatsapp:\/\/send\?phone=6281234567890&text=/);
     expect(isWaLink(web)).toBe(true);
-    for (const bad of ['https://wa.me.evil.com/628?text=x', 'https://evil.com/?u=https://wa.me/6281234567890?text=', 'file:///C:/x', 'whatsapp://send?phone=62&text=x'])
+    for (const bad of ['https://wa.me.evil.com/628?text=x', 'https://web.whatsapp.com.evil.com/send?phone=6281234567890&text=x', 'https://evil.com/?u=https://wa.me/6281234567890?text=', 'file:///C:/x', 'whatsapp://send?phone=62&text=x'])
       expect(isWaLink(bad), bad).toBe(false);
   });
 

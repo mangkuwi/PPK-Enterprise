@@ -12,6 +12,7 @@ import { useSettings } from '@/hooks/useSettings';
 import { useActor } from '@/features/numbering/NumberingContext';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { ZoomButton } from '@/features/zoom/ZoomButton';
+import { cn } from '@/lib/utils';
 import { api, isWeb } from '@/services/api';
 import { renderPages } from '@/features/importer/ReportDialog';
 import { jakartaToday, formatDateID } from '@shared/date';
@@ -261,18 +262,18 @@ function Workspace({ id }: { id: string | null }) {
               </Field>
             </div>}
             <div>
-              <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold uppercase text-slate-600">Jadwal ({f.jadwal.length} hari)</span>
+              <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold uppercase text-slate-600">Jadwal kegiatan ({f.jadwal.length} hari){f.lampiran_jadwal ? ' · isi tabel Lampiran II' : ''}</span>
                 <Button size="sm" variant="ghost" onClick={() => set({ jadwal: [...f.jadwal, { ...f.jadwal[f.jadwal.length - 1] ?? { tanggal: jakartaToday(), mulai: '10.00', selesai: '', agenda: '' } }] })}><Plus size={14} />Tambah hari</Button></div>
               {f.jadwal.map((j, i) => {
                 const up = (p: Partial<JadwalRow>) => set({ jadwal: f.jadwal.map((x, k) => (k === i ? { ...x, ...p } : x)) });
                 return (
-                  <div key={i} className="mb-2 grid grid-cols-[8.5rem_3.5rem_4.5rem_4.5rem_1fr_auto] items-center gap-1 text-sm">
+                  <div key={i} className="mb-2 grid grid-cols-[8.5rem_3.5rem_4.5rem_4.5rem_1fr_auto] rounded border border-slate-200 p-2 items-center gap-1 text-sm">
                     <Input type="date" value={j.tanggal} onChange={(e) => up({ tanggal: e.target.value })} aria-label="Tanggal" />
                     <span className="text-slate-500">{dayName(j.tanggal)}</span>
                     <Input value={j.mulai} onChange={(e) => up({ mulai: e.target.value })} placeholder="10.00" aria-label="Mulai" />
                     <Input value={j.selesai} onChange={(e) => up({ selesai: e.target.value })} placeholder="Selesai" aria-label="Selesai" />
-                    <Input value={j.agenda} onChange={(e) => up({ agenda: e.target.value })} placeholder="Agenda hari ini" aria-label="Agenda" />
-                    <Button variant="ghost" size="icon" disabled={f.jadwal.length < 2} onClick={() => set({ jadwal: f.jadwal.filter((_, k) => k !== i) })} aria-label="Hapus hari"><Trash2 size={14} /></Button>
+                    <span /><Button variant="ghost" size="icon" disabled={f.jadwal.length < 2} onClick={() => set({ jadwal: f.jadwal.filter((_, k) => k !== i) })} aria-label="Hapus hari"><Trash2 size={14} /></Button>
+                    <Input className="col-span-full" value={j.agenda} onChange={(e) => up({ agenda: e.target.value })} placeholder={`Agenda hari ke-${i + 1} (kolom AGENDA di Lampiran II)`} aria-label="Agenda" />
                   </div>);
               })}
               <p className="text-xs text-slate-500">Di surat: Hari/ Tanggal: <b>{hariTanggal(f.jadwal.map((j) => j.tanggal)) || '-'}</b> · Waktu: <b>{v.WAKTU || waktu('', '', f.zona)}</b></p>
@@ -280,6 +281,15 @@ function Workspace({ id }: { id: string | null }) {
             <Field label="Agenda di surat" hint="Kosongkan untuk memakai agenda jadwal. Satu agenda per baris; lebih dari satu otomatis bernomor.">
               <Textarea rows={2} value={f.agenda.join('\n')} onChange={(e) => set({ agenda: lines(e.target.value) })} /></Field>
             <Switch checked={f.lampiran_jadwal} onChange={(x) => set({ lampiran_jadwal: x })} label="Lampiran II: tabel jadwal kegiatan" />
+            {f.lampiran_jadwal && <div className="overflow-x-auto">
+              <p className="mb-1 text-xs text-slate-500">Isi tabel Lampiran II diambil dari Jadwal kegiatan di atas (satu baris per hari). Tambah hari atau ubah agenda di sana.</p>
+              <table className="w-full border-collapse text-xs">
+                <thead><tr className="bg-slate-100">{['HARI, TANGGAL', 'WAKTU PELAKSANAAN', 'AGENDA'].map((h) => <th key={h} className="border px-2 py-1 text-left">{h}</th>)}</tr></thead>
+                <tbody>{(JSON.parse(v['@JADWAL'] || '[]') as Array<Record<string, string>>).map((r, i) => (
+                  <tr key={i}><td className="border px-2 py-1">{r.HARI_TANGGAL}</td><td className="border px-2 py-1">{r.WAKTU}</td>
+                    <td className={cn('border px-2 py-1', !r.AGENDA && 'bg-red-50 text-red-700')}>{r.AGENDA || 'Agenda belum diisi'}</td></tr>))}</tbody>
+              </table>
+            </div>}
           </Card>}
 
           {tab === 'C' && <Card className="space-y-3 p-4">
@@ -379,17 +389,25 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
   const rows = parafRows(d.form);
   const mineDone = d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === actor?.id);
   const canParaf = review && !mineDone && rows.some((p) => p.user_id === actor?.id);
+  const ppkMessage = async () => {
+    const base = isWeb() ? location.origin : (await api.web.status()).urls[0];
+    if (!base) throw new Error('Nyalakan Akses dari HP / Browser (Pengaturan → Umum) agar PPK bisa membuka tautan.');
+    const ppk = contacts.data?.[0];
+    return `Yth. ${ppk?.name ?? 'Bapak/Ibu PPK'}, mohon persetujuan Surat Undangan "${d.form.judul}" (${d.number?.number_text ?? 'belum bernomor'}). Buka: ${base}/#/undangan/${id}`;
+  };
   const sendToPpk = async () => {
+    // Tab dibuka sebelum await agar tidak diblokir browser; wa:open tidak dipakai karena di mode browser membuka WA di komputer server.
+    const tab = window.open('', '_blank');
     try {
-      const base = isWeb() ? location.origin : (await api.web.status()).urls[0];
-      if (!base) throw new Error('Nyalakan Akses dari HP / Browser (Pengaturan → Umum) agar PPK bisa membuka tautan.');
-      const ppk = contacts.data?.[0];
-      const text = `Yth. ${ppk?.name ?? 'Bapak/Ibu PPK'}, mohon persetujuan Surat Undangan "${d.form.judul}" (${d.number?.number_text ?? 'belum bernomor'}). Buka: ${base}/#/undangan/${id}`;
-      const e164 = normalizeWaPhone(phone || ppk?.phone || '');
+      const e164 = normalizeWaPhone(phone || contacts.data?.[0]?.phone || '');
       if (!e164) throw new Error('Isi nomor WhatsApp PPK yang valid, mis. 0812-3456-7890 (atau simpan di Pengaturan PPK → Akun Staf).');
-      // wa.me dibuka di perangkat pengguna (WhatsApp Web / aplikasi HP); wa:open membuka di komputer server bila mode browser.
-      window.open(waLink(e164, text, 'web'), '_blank', 'noopener');
-    } catch (e) { toast(errMsg(e), 'error'); }
+      const url = waLink(e164, await ppkMessage(), /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'web');
+      if (tab) tab.location.href = url; else window.open(url, '_blank');
+    } catch (e) { tab?.close(); toast(errMsg(e), 'error'); }
+  };
+  const copyMessage = async () => {
+    try { await navigator.clipboard.writeText(await ppkMessage()); toast('Pesan disalin. Tempel di chat WhatsApp PPK.', 'success'); }
+    catch (e) { toast(errMsg(e), 'error'); }
   };
   return (
     <Card className="mb-4 space-y-3 p-4 text-sm">
@@ -398,6 +416,7 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
         {review && <div className="flex flex-wrap items-center gap-2">
           {!contacts.data?.[0]?.phone && <Input className="h-8 w-40 text-xs" placeholder="No. WA PPK" value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Nomor WhatsApp PPK" />}
           <Button size="sm" variant="outline" onClick={sendToPpk}><MessageCircle size={14} />Kirim tautan ke PPK</Button>
+          <Button size="sm" variant="ghost" onClick={copyMessage}><Copy size={14} />Salin pesan</Button>
         </div>}
       </div>
       <ul className="space-y-1">
