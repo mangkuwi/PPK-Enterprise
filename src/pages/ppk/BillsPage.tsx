@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Ban, CheckCircle2, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
@@ -19,6 +19,7 @@ import { contractProject, projectMatches } from '@shared/ppk/contracts';
 import { billMatrix } from '@shared/ppk/matrix';
 import { MONTH_LABEL } from '@shared/ppk/forecast';
 import { budgetLabel } from '@shared/ppk/budget';
+import { activePpk } from '@shared/ppk/master';
 import { proposeTax, type FakturCode } from '@shared/ppk/tax';
 import { jakartaToday } from '@shared/date';
 import {
@@ -162,7 +163,10 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
   const contracts = useAsync(() => api.ppk.contracts.list({ fiscal_year_id: fiscalYearId }), [fiscalYearId]);
   const lines = useAsync(() => api.ppk.budget.list({ fiscal_year_id: fiscalYearId }), [fiscalYearId]);
   const rates = useAsync(() => api.ppk.taxRates(), []);
-  const officials = useAsync(() => api.ppk.masterList('officials'), []);
+  const officials = useAsync(async () => {
+    const [list, units] = await Promise.all([api.ppk.masterList('officials'), api.ppk.masterList('units')]);
+    return { list, current: activePpk(units, list, today())?.official ?? null };
+  }, []);
   const own = useAsync(() => (bill ? api.ppk.bills.get(bill.id) : Promise.resolve(null)), [bill?.id]);
   const [v, setV] = useState<BillInput>(() => bill ? {
     contract_id: bill.contract_id, bill_number: bill.bill_number, bill_date: bill.bill_date, received_date: bill.received_date, service_month: bill.service_month,
@@ -174,6 +178,9 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
     amount: NaN, pass_through: 0, faktur_code: '02', faktur_number: '', ppn: null, pph23: null, deduction: 0, deduction_reason: '',
     fx_rate: '', fx_amount: '', ba_number: '', ba_date: null, official_id: null, notes: '', funding: []
   });
+  // Tagihan baru: pejabat PPK yang sedang menjabat terisi otomatis (masih bisa diganti).
+  const currentOfficial = officials.data?.current?.id;
+  useEffect(() => { if (!bill && currentOfficial) setV((x) => (x.official_id === null ? { ...x, official_id: currentOfficial } : x)); }, [bill, currentOfficial]);
   const [funding, setFunding] = useState<BillFundingRow[] | null>(null);
   const rows = funding ?? own.data?.funding.map(({ budget_line_id, amount }) => ({ budget_line_id, amount })) ?? [];
   const [manualTax, setManualTax] = useState(!!bill);
@@ -251,7 +258,7 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
           <Field label="Tanggal BA"><Input type="date" {...d('ba_date')} /></Field>
           <Field label="Pejabat PPK penandatangan">
             <Select value={v.official_id ?? ''} onChange={(e) => set('official_id', e.target.value || null)}>
-              <option value="">— Tidak diisi —</option>{officials.data?.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              <option value="">— Tidak diisi —</option>{officials.data?.list.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </Select>
           </Field>
           <Field label="Kurs (valas)" hint="Desimal dengan titik, mis. 15850.25"><Input value={v.fx_rate} onChange={(e) => set('fx_rate', e.target.value)} inputMode="decimal" /></Field>

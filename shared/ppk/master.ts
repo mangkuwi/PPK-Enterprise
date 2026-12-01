@@ -31,3 +31,17 @@ export type MasterKey = keyof typeof MASTERS;
 export const MASTER_KEYS = Object.keys(MASTERS) as MasterKey[];
 
 export type MasterRow = { id: string; created_at: string; updated_at: string } & Record<string, string | number | null>;
+
+/** Unit PPK yang dipakai otomatis: hanya bila tepat satu unit aktif (sejak 2027 hanya ada satu PPK). Lebih dari satu = masa transisi, pengguna memilih. */
+export function soleActiveUnit(units: MasterRow[]): MasterRow | null {
+  const on = units.filter((u) => u.is_active);
+  return on.length === 1 ? on[0] : null;
+}
+
+/** PPK aktif (kode, nama, pejabat yang menjabat pada `day`, NIP) untuk isian otomatis dan blok penandatangan surat. */
+export function activePpk(units: MasterRow[], officials: MasterRow[], day: string): { unit: MasterRow; official: MasterRow | null } | null {
+  const unit = soleActiveUnit(units);
+  if (!unit) return null;
+  const serving = officials.filter((o) => o.unit_id === unit.id && String(o.start_date) <= day && (!o.end_date || String(o.end_date) >= day));
+  return { unit, official: serving.sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)))[0] ?? null };
+}

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { PpkGate } from '@/features/ppk/PpkGate';
 import { api } from '@/services/api';
-import { MASTERS, MASTER_KEYS, type MasterDef, type MasterKey, type MasterRow } from '@shared/ppk/master';
+import { MASTERS, MASTER_KEYS, soleActiveUnit, type MasterDef, type MasterKey, type MasterRow } from '@shared/ppk/master';
 import { PPK_ROLES, PPK_ROLE_LABEL, type PpkRole } from '@shared/ppk/access';
 import { PASSWORD_RULE, validPassword } from '@shared/numbering';
 
@@ -60,6 +60,7 @@ function MasterTab({ k, canEdit }: { k: MasterKey; canEdit: boolean }) {
   return (
     <div>
       {canEdit && <div className="mb-3 flex justify-end"><Button onClick={() => setEdit('new')}><Plus size={16} />Tambah {d.label}</Button></div>}
+      {k === 'units' && rows.data && <UnitNote rows={rows.data} />}
       {rows.error && <Empty>{rows.error}</Empty>}
       {rows.data && !rows.data.length && <Empty>Belum ada data {d.label.toLowerCase()}.</Empty>}
       {!!rows.data?.length && (
@@ -80,11 +81,23 @@ function MasterTab({ k, canEdit }: { k: MasterKey; canEdit: boolean }) {
   );
 }
 
+/** Satu PPK: unit aktif tunggal dipakai otomatis di form Anggaran, Kontrak, dan Tagihan. Unit lama cukup dinonaktifkan; datanya tetap. */
+function UnitNote({ rows }: { rows: MasterRow[] }) {
+  const sole = soleActiveUnit(rows);
+  const n = rows.filter((r) => r.is_active).length;
+  return <p className="mb-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+    {sole ? <>PPK aktif: <b>{String(sole.code)} — {String(sole.name)}</b>. Unit ini dipakai otomatis di form Anggaran, Kontrak, dan Tagihan.</>
+      : n > 1 ? <>Ada {n} Unit PPK aktif, jadi form masih meminta memilih unit. Nonaktifkan unit lama agar hanya satu PPK yang dipakai otomatis; data lamanya tetap tersimpan.</>
+        : <>Belum ada Unit PPK aktif. Tambahkan atau aktifkan satu unit.</>}
+  </p>;
+}
+
 function MasterDialog({ k, row, refs, onClose, onSaved }: { k: MasterKey; row: MasterRow | null; refs: Record<string, MasterRow[]>; onClose: () => void; onSaved: () => void }) {
   const d = defOf(k);
   const { toast } = useFeedback();
   const [v, setV] = useState<Record<string, string | number | boolean | null>>(() =>
-    Object.fromEntries(d.fields.map((f) => [f.key, row ? (f.type === 'bool' ? !!row[f.key] : row[f.key] ?? '') : f.type === 'bool' ? true : f.type === 'number' ? new Date().getFullYear() : ''])));
+    Object.fromEntries(d.fields.map((f) => [f.key, row ? (f.type === 'bool' ? !!row[f.key] : row[f.key] ?? '') : f.type === 'bool' ? true : f.type === 'number' ? new Date().getFullYear()
+      : f.ref === 'units' ? soleActiveUnit(refs.units ?? [])?.id ?? '' : ''])));
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
