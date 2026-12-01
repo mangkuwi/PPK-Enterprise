@@ -7,3 +7,5 @@ deploy
 .git
 **/*.log
 .env
+tests
+docs

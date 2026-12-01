@@ -7,7 +7,8 @@ COPY package.json package-lock.json ./
 COPY scripts ./scripts
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npm run build
+# Typecheck sudah dijalankan CI; di image cukup build tampilan + proses utama.
+RUN npm run build:renderer && npm run build:electron
 
 FROM node:20-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
