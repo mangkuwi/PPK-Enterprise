@@ -6,6 +6,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync } from '@/hooks/useAsync';
 import { api } from '@/services/api';
+import { ZoomButton } from '@/features/zoom/ZoomButton';
 import { formatDateID } from '@shared/date';
 import { dayName, type Agenda, type AgendaConflict, type AgendaInput } from '@shared/ppk/agenda';
 import { AGENDA_MESSAGE_LABEL, matchProgram, parseAgendaMessage, type AgendaMessage } from '@shared/ppk/agendaMessage';
@@ -58,7 +59,9 @@ export function AgendaForm({ initial, existing, parsed, onSaved }: { initial: Ag
         <Field label="Nomor surat"><Input value={v.letter_number} onChange={set('letter_number')} /></Field>
         <Field label="Tanggal surat" hint="Tanggal pada surat, bukan tanggal kegiatan"><Input type="date" value={v.letter_date ?? ''} onChange={(e) => setV({ ...v, letter_date: e.target.value || null })} /></Field>
         <Field label="Lokasi"><Input value={v.location} onChange={set('location')} /></Field>
-        <Field label="Tautan Zoom/Teams/Google Meet"><Input value={v.meeting_url} onChange={set('meeting_url')} placeholder="https://" /></Field>
+        <Field label="Tautan Zoom/Teams/Google Meet">
+          <div className="flex gap-2"><Input value={v.meeting_url} onChange={set('meeting_url')} placeholder="https://" />
+            <ZoomButton input={{ topic: v.title, date: v.agenda_date, start_time: v.start_time, end_time: v.end_time }} hasLink={!!v.meeting_url.trim()} onCreated={(m) => setV((x) => ({ ...x, meeting_url: m.join_url }))} /></div></Field>
         <Field label="Penyelenggara"><Input value={v.organizer} onChange={set('organizer')} /></Field>
         <Field label="PIC">
           <Select value={v.pic_user_id ?? ''} onChange={(e) => setV({ ...v, pic_user_id: e.target.value || null, support_user_ids: v.support_user_ids.filter((x) => x !== e.target.value) })}>
