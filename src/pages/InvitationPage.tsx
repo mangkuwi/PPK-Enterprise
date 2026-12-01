@@ -389,17 +389,25 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
   const rows = parafRows(d.form);
   const mineDone = d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === actor?.id);
   const canParaf = review && !mineDone && rows.some((p) => p.user_id === actor?.id);
+  const ppkMessage = async () => {
+    const base = isWeb() ? location.origin : (await api.web.status()).urls[0];
+    if (!base) throw new Error('Nyalakan Akses dari HP / Browser (Pengaturan → Umum) agar PPK bisa membuka tautan.');
+    const ppk = contacts.data?.[0];
+    return `Yth. ${ppk?.name ?? 'Bapak/Ibu PPK'}, mohon persetujuan Surat Undangan "${d.form.judul}" (${d.number?.number_text ?? 'belum bernomor'}). Buka: ${base}/#/undangan/${id}`;
+  };
   const sendToPpk = async () => {
+    // Tab dibuka sebelum await agar tidak diblokir browser; wa:open tidak dipakai karena di mode browser membuka WA di komputer server.
+    const tab = window.open('', '_blank');
     try {
-      const base = isWeb() ? location.origin : (await api.web.status()).urls[0];
-      if (!base) throw new Error('Nyalakan Akses dari HP / Browser (Pengaturan → Umum) agar PPK bisa membuka tautan.');
-      const ppk = contacts.data?.[0];
-      const text = `Yth. ${ppk?.name ?? 'Bapak/Ibu PPK'}, mohon persetujuan Surat Undangan "${d.form.judul}" (${d.number?.number_text ?? 'belum bernomor'}). Buka: ${base}/#/undangan/${id}`;
-      const e164 = normalizeWaPhone(phone || ppk?.phone || '');
+      const e164 = normalizeWaPhone(phone || contacts.data?.[0]?.phone || '');
       if (!e164) throw new Error('Isi nomor WhatsApp PPK yang valid, mis. 0812-3456-7890 (atau simpan di Pengaturan PPK → Akun Staf).');
-      // wa.me dibuka di perangkat pengguna (WhatsApp Web / aplikasi HP); wa:open membuka di komputer server bila mode browser.
-      window.open(waLink(e164, text, 'web'), '_blank', 'noopener');
-    } catch (e) { toast(errMsg(e), 'error'); }
+      const url = waLink(e164, await ppkMessage(), /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'web');
+      if (tab) tab.location.href = url; else window.open(url, '_blank');
+    } catch (e) { tab?.close(); toast(errMsg(e), 'error'); }
+  };
+  const copyMessage = async () => {
+    try { await navigator.clipboard.writeText(await ppkMessage()); toast('Pesan disalin. Tempel di chat WhatsApp PPK.', 'success'); }
+    catch (e) { toast(errMsg(e), 'error'); }
   };
   return (
     <Card className="mb-4 space-y-3 p-4 text-sm">
@@ -408,6 +416,7 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
         {review && <div className="flex flex-wrap items-center gap-2">
           {!contacts.data?.[0]?.phone && <Input className="h-8 w-40 text-xs" placeholder="No. WA PPK" value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Nomor WhatsApp PPK" />}
           <Button size="sm" variant="outline" onClick={sendToPpk}><MessageCircle size={14} />Kirim tautan ke PPK</Button>
+          <Button size="sm" variant="ghost" onClick={copyMessage}><Copy size={14} />Salin pesan</Button>
         </div>}
       </div>
       <ul className="space-y-1">
