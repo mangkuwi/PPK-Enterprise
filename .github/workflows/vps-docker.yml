@@ -29,4 +29,7 @@ jobs:
       - name: Gateway WhatsApp ikut ter-build
         run: docker compose --profile whatsapp build gateway
       - if: always()
-        run: docker compose logs --tail=100
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=60 app
+          docker compose logs --tail=20 caddy

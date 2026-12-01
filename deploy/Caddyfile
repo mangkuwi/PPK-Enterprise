@@ -9,9 +9,9 @@
 		max_size 60MB
 	}
 	handle /webhook {
-		reverse_proxy localhost:8081
+		reverse_proxy 127.0.0.1:8081
 	}
 	handle {
-		reverse_proxy localhost:8080
+		reverse_proxy 127.0.0.1:8080
 	}
 }
