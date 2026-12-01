@@ -1,0 +1,17 @@
+# HTTPS otomatis (Let's Encrypt) untuk {$DOMAIN}. Webhook WhatsApp ke Gateway, sisanya ke PPK Management.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode gzip
+	request_body {
+		max_size 60MB
+	}
+	handle /webhook {
+		reverse_proxy localhost:8081
+	}
+	handle {
+		reverse_proxy localhost:8080
+	}
+}

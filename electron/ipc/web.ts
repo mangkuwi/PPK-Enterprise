@@ -38,6 +38,9 @@ export const WEB_DENIED = new Set([
   'ppk:gateway:configure', 'web:status', 'web:set'
 ]);
 
+/** Di mode server (tanpa desktop) boleh dipakai administrator dari browser. */
+const SERVER_ADMIN = new Set(['settings:set', 'backup:create', 'ppk:gateway:configure']);
+
 /** Berkas milik satu panggilan dari browser: unggahan yang dibawa, unduhan dan tautan yang dihasilkan. */
 interface Call { upload: string | null; downloads: string[]; open: string | null }
 const callStore = new AsyncLocalStorage<Call>();
@@ -111,7 +114,6 @@ type Invoked = { result: Result; token: string | null; download?: { url: string;
 export async function invokeFromWeb(token: string | null, channel: unknown, payload: unknown, ip = '', upload: string | null = null): Promise<Invoked> {
   if (typeof channel !== 'string' || !handlers.has(channel)) return { result: { ok: false, error: 'Perintah tidak dikenal.' }, token };
   if (channel === 'export:print') return { result: { ok: false, error: 'Cetak langsung hanya ada di aplikasi desktop. Dari browser: ekspor PDF, buka berkasnya, lalu cetak.' }, token };
-  if (WEB_DENIED.has(channel)) return { result: { ok: false, error: 'Fitur ini hanya bisa dipakai di aplikasi desktop pada komputer server.' }, token };
   const login = LOGIN_CHANNELS.has(channel);
   if (login && loginBlocked(ip)) return { result: { ok: false, error: LOGIN_BLOCKED_MSG }, token };
   const now = Date.now();
@@ -121,7 +123,11 @@ export async function invokeFromWeb(token: string | null, channel: unknown, payl
   const ctx: WebCtx = s?.ctx ?? { actor: null, server: null };
   if (s) s.seen = now;
   // Banyak handler modul naskah dinas tidak memeriksa pengguna sendiri; dari browser semuanya wajib masuk (akun aktif).
-  if (!webAllowed(channel, !!ctx.server || !!webStore.run(ctx, () => peekActor(getDb())))) return { result: { ok: false, error: 'Masuk dengan akun Anda terlebih dahulu.' }, token };
+  const me = webStore.run(ctx, () => peekActor(getDb()));
+  if (!webAllowed(channel, !!ctx.server || !!me)) return { result: { ok: false, error: 'Masuk dengan akun Anda terlebih dahulu.' }, token };
+  // Mode server (VPS) tidak punya aplikasi desktop: pengaturan yang biasanya hanya di desktop dibuka untuk administrator.
+  const adminHere = !!serverOpts && SERVER_ADMIN.has(channel) && me?.role === 'admin';
+  if (WEB_DENIED.has(channel) && !adminHere) return { result: { ok: false, error: 'Fitur ini hanya bisa dipakai di aplikasi desktop pada komputer server.' }, token };
   const call: Call = { upload, downloads: [], open: null };
   const result = await webStore.run(ctx, () => callStore.run(call, () => handlers.get(channel)!(payload)));
   if (login) {

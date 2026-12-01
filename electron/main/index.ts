@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, shell } from 'electron';
+import { app, BrowserWindow, Menu, dialog, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { defaultBackupDir, getDb, initDatabase } from './database';
@@ -9,6 +9,8 @@ import { log } from './logger';
 import { createMainWindow, getMainWindow } from './window';
 import { registerIpc } from '../ipc';
 import { startServerMode } from '../ipc/web';
+import { currentActor, needsSetup } from './numbering/session';
+import { setPin } from './numbering/users';
 
 /** `--server`: tanpa jendela, hanya melayani browser (uji coba di laptop, nanti VPS). `--port=8080`, `--host=0.0.0.0`. */
 const SERVER = process.argv.includes('--server');
@@ -61,12 +63,22 @@ async function serve() {
   const port = Number(arg('port') ?? process.env.PPK_PORT ?? 8080);
   const host = arg('host') ?? process.env.PPK_HOST ?? '0.0.0.0';
   try {
+    // Linux tanpa keyring (VPS/Docker, --password-store=basic): token/kunci API tetap bisa disimpan.
+    // shortcut: rahasia hanya dikaburkan, dilindungi izin folder data; ganti dengan berkas kunci bila VPS dipakai bersama pihak lain.
+    if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') safeStorage.setUsePlainTextEncryption(true);
+    // VPS tidak punya aplikasi desktop untuk membuat kata sandi administrator pertama: ambil dari PPK_ADMIN_PASSWORD sekali.
+    const pw = process.env.PPK_ADMIN_PASSWORD;
+    if (pw && needsSetup(getDb())) {
+      const admin = currentActor(getDb());
+      setPin(getDb(), admin, admin.id, pw);
+      console.log(`Kata sandi administrator "${admin.name}" dibuat dari PPK_ADMIN_PASSWORD. Hapus variabel itu dari .env.`);
+    }
     const urls = await startServerMode({ port, host });
     const [local, ...lan] = urls;
     console.log(`\nPPK Management (mode server) berjalan. Data: ${app.getPath('userData')}\n` +
       `Di laptop ini saja: ${local}\n` +
       (lan.length ? `Bagikan ke rekan kerja (Wi-Fi/LAN kantor yang sama):\n${lan.map((u) => `  ${u}`).join('\n')}\n`
-        : host === '0.0.0.0' ? 'Laptop ini belum tersambung ke Wi-Fi/LAN, rekan kerja belum bisa membuka.\n' : `Hanya bisa dibuka dari laptop ini (--host=${host}).\n`) +
+        : host === '0.0.0.0' ? 'Laptop ini belum tersambung ke Wi-Fi/LAN, rekan kerja belum bisa membuka.\n' : `Hanya bisa dibuka dari komputer ini atau lewat reverse proxy HTTPS (--host=${host}).\n`) +
       'Jangan bagikan alamat "localhost": di perangkat lain alamat itu menunjuk ke perangkat itu sendiri.\nTekan Ctrl+C untuk berhenti.\n');
   } catch (e) {
     console.error(`\nServer tidak bisa dinyalakan: ${e instanceof Error ? e.message : e}\n`);
