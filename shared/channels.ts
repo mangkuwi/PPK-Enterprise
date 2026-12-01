@@ -35,6 +35,8 @@ export const CHANNELS = [
   'wa:preparePdf', 'wa:openPdf', 'wa:open', 'wa:recipients', 'wa:saveRecipients', 'wa:delivered', 'wa:cloudStatus', 'wa:cloudConfigure', 'wa:cloudForget', 'wa:cloudSend',
   'ppk:agendas:list', 'ppk:agendas:get', 'ppk:agendas:create', 'ppk:agendas:update', 'ppk:agendas:setStatus', 'ppk:agendas:people', 'ppk:agendas:home', 'ppk:invitations:list', 'ppk:agendas:archive', 'ppk:agendas:delete', 'ppk:agendas:restore', 'ppk:agendas:conflicts', 'ppk:agendas:history',
   'ppk:invitations:upload', 'ppk:invitations:files', 'ppk:files:open', 'ppk:invitations:counts', 'ppk:invitations:get', 'ppk:invitations:mark', 'ppk:files:preview', 'ppk:agendas:reports', 'ppk:agendas:uploadReport', 'ppk:agendas:assignment', 'ppk:gateway:status', 'ppk:gateway:configure', 'ppk:gateway:sync',
+  'undangan:list', 'undangan:get', 'undangan:save', 'undangan:setStatus', 'undangan:cancel', 'undangan:duplicate', 'undangan:clearAll', 'undangan:preview', 'undangan:importExcel',
+  'undangan:paraf', 'undangan:approve', 'undangan:ppkContacts', 'tandatangan:mine', 'tandatangan:upload', 'tandatangan:revoke', 'tandatangan:all',
   'zoom:status', 'zoom:configure', 'zoom:forget', 'zoom:test', 'zoom:create',
   'ai:run', 'web:status', 'web:set'
 ] as const;

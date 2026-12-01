@@ -1,0 +1,106 @@
+import { dialog } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { handle } from './handle';
+import * as S from './schemas';
+import { defaultBackupDir, getDb } from '../main/database';
+import { addBackupHistory, getSettings } from '../main/repo';
+import { backupFileName, createBackup } from '../main/backup';
+import { getMainWindow } from '../main/window';
+import { currentActor } from '../main/numbering/session';
+import { findSoffice, docxToPdf } from '../main/soffice';
+import { readXlsx } from '../main/numbering/xlsx';
+import { getDocumentDocx } from '../main/importer-service';
+import * as inv from '../main/invitation/service';
+import * as sig from '../main/invitation/specimens';
+import { agendasFromInvitation, cancelInvitationAgendas } from '../main/invitation/agenda';
+import { ppkStore } from '../main/ppk/server';
+import { ppkAccess } from '../main/ppk/access';
+import { log } from '../main/logger';
+import type { Actor } from '@shared/numbering';
+import { groupsFromRows } from '@shared/invitation';
+
+const t = (n: number) => z.string().max(n);
+const form = z.object({
+  tempat_surat: t(100), klasifikasi: t(100), perihal: t(300), judul: t(500), pembuka: t(3000),
+  metode: z.enum(['luring', 'daring', 'hybrid']), zona: z.enum(['WIB', 'WITA', 'WIT']), lokasi: t(1000), tautan: t(1000), tautan_pendek: t(200).optional(),
+  jadwal: z.array(z.object({ tanggal: t(10), mulai: t(10), selesai: t(10), agenda: t(1000) })).max(60),
+  agenda: z.array(t(1000)).max(30),
+  penerima: z.array(z.object({ nama: t(500), butir: z.array(t(500)).max(300) })).max(100),
+  penerima_di: z.enum(['lampiran', 'badan']), judul_daftar: t(500),
+  penanda_jabatan: t(300), penanda_nama: t(200),
+  paraf: z.array(z.object({ nama: t(200), jabatan: t(300), user_id: S.id.nullish() })).max(10),
+  salinan_konsep: z.boolean(), salinan_bersih: z.boolean(), lampiran_jadwal: z.boolean()
+});
+
+/** Paraf/tanda tangan hanya dari akun yang sudah berkata sandi (tanpa kata sandi siapa pun di depan komputer bisa memakainya). */
+async function signer(a: Actor) {
+  const acc = await ppkAccess(ppkStore(getDb()), a);
+  if (!acc.has_pin) throw new Error('Akun Anda belum punya kata sandi. Atur kata sandi dulu sebelum memakai paraf/tanda tangan.');
+  return acc;
+}
+/** Agenda di modul PPK (bisa server PostgreSQL): kegagalan tidak membatalkan surat, dilaporkan sebagai peringatan. */
+async function agendaStep(fn: () => Promise<number>, what: string): Promise<string | null> {
+  try { await fn(); return null; } catch (e) { log('error', `Agenda surat undangan: ${what}`, e); return `Surat tersimpan, tetapi agenda gagal ${what}: ${e instanceof Error ? e.message : String(e)}`; }
+}
+
+export function registerInvitationHandlers() {
+  const db = () => getDb();
+  const actor = () => currentActor(db());
+  handle('undangan:list', S.empty, async () => {
+    const a = actor(); const acc = await ppkAccess(ppkStore(db()), a).catch(() => null);
+    return inv.listInvitations(db(), { id: a.id, isPpk: acc?.role === 'ppk' });
+  });
+  handle('undangan:paraf', z.object({ id: S.id }), async ({ id }) => { const a = actor(); await signer(a); return inv.parafInvitation(db(), a, id); });
+  handle('undangan:approve', z.object({ id: S.id, mode: z.enum(['tersimpan', 'basah']) }), async ({ id, mode }) => {
+    const a = actor(); const acc = await signer(a);
+    const d = inv.approveInvitation(db(), a, id, mode, acc.role === 'ppk');
+    const warning = await agendaStep(() => agendasFromInvitation(ppkStore(db()), a, d), 'dibuat');
+    return { ...d, warning };
+  });
+  handle('undangan:ppkContacts', S.empty, () => ppkStore(db()).all<{ id: string; name: string; phone: string | null }>(
+    "SELECT u.id, u.name, p.phone FROM app_users u JOIN ppk_user_roles r ON r.user_id = u.id AND r.role = 'ppk' LEFT JOIN ppk_user_phones p ON p.user_id = u.id WHERE u.is_active = 1 ORDER BY u.name", []));
+  handle('tandatangan:mine', S.empty, () => sig.mySpecimens(db(), actor()));
+  handle('tandatangan:upload', z.object({ kind: z.enum(['paraf', 'ttd']), data_url: z.string().max(1_500_000) }), async (i) => { const a = actor(); await signer(a); return sig.uploadSpecimen(db(), a, i.kind, i.data_url); });
+  handle('tandatangan:revoke', z.object({ id: S.id, reason: t(500) }), ({ id, reason }) => { sig.revokeSpecimen(db(), actor(), id, reason); return true; });
+  handle('tandatangan:all', S.empty, () => sig.allSpecimens(db(), actor()));
+  handle('undangan:get', z.object({ id: S.id }), ({ id }) => inv.getInvitation(db(), id));
+  handle('undangan:save', z.object({ id: S.id.nullish(), form, number_record_id: S.id.nullable() }), (i) => inv.saveInvitation(db(), actor(), { id: i.id, form: i.form, number_record_id: i.number_record_id }));
+  handle('undangan:setStatus', z.object({ id: S.id, status: z.enum(['draft', 'review', 'final']), reason: t(1000).optional() }), async (i) => {
+    const a = actor(); const was = inv.getInvitation(db(), i.id).document.status;
+    const d = inv.setInvitationStatus(db(), a, i.id, i.status, i.reason);
+    const warning = was === 'final' ? await agendaStep(() => cancelInvitationAgendas(ppkStore(db()), a, i.id, `Surat dibuka kembali: ${i.reason ?? ''}`), 'dibatalkan') : null;
+    return { ...d, warning };
+  });
+  handle('undangan:cancel', z.object({ id: S.id, reason: t(1000) }), async (i) => {
+    const a = actor(); const d = inv.noteCancellation(db(), a, i.id, i.reason);
+    return { ...d, warning: await agendaStep(() => cancelInvitationAgendas(ppkStore(db()), a, i.id, `Surat dibatalkan: ${i.reason}`), 'dibatalkan') };
+  });
+  handle('undangan:duplicate', z.object({ id: S.id }), ({ id }) => inv.duplicateInvitation(db(), actor(), id));
+  handle('undangan:clearAll', z.object({ confirm: z.literal('HAPUS', { errorMap: () => ({ message: 'Ketik HAPUS untuk konfirmasi' }) }) }), async () => {
+    const a = actor();
+    if (a.role !== 'admin') throw new Error('Hanya administrator yang dapat menghapus data surat undangan.');
+    // Backup penuh dulu; bila backup gagal, tidak ada yang dihapus.
+    const s = getSettings(db());
+    const dir = s.backup_dir && fs.existsSync(s.backup_dir) ? s.backup_dir : defaultBackupDir();
+    const dest = path.join(dir, backupFileName('full'));
+    const { size } = await createBackup(db(), 'full', dest);
+    addBackupHistory(db(), { path: dest, size_bytes: size, type: 'full', note: 'Sebelum hapus data surat undangan' });
+    return { ...inv.clearInvitations(db(), a), backup: dest };
+  });
+  handle('undangan:preview', z.object({ id: S.id }), async ({ id }) => {
+    if (!findSoffice()) throw new Error('Pratinjau PDF membutuhkan LibreOffice. Instal LibreOffice, atau unduh DOCX lalu buka di Word.');
+    const d = getDocumentDocx(db(), id);
+    if (!d.buf) throw new Error('Surat undangan belum memiliki berkas Word.');
+    return (await docxToPdf(d.buf)).toString('base64');
+  });
+  handle('undangan:importExcel', S.empty, async () => {
+    const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
+    if (res.canceled || !res.filePaths[0]) return null;
+    if (fs.statSync(res.filePaths[0]).size > 10 * 1024 * 1024) throw new Error('Berkas terlalu besar (maks. 10 MB).');
+    const sheet = readXlsx(fs.readFileSync(res.filePaths[0]))[0];
+    if (!sheet) throw new Error('Berkas Excel tidak memiliki lembar kerja.');
+    return groupsFromRows(sheet.rows.map((r) => r.map((c) => (c == null ? '' : String(c)))));
+  });
+}

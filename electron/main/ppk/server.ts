@@ -150,7 +150,9 @@ export const READER_DENIED = new Set([
   'documents:save', 'documents:delete', 'documents:duplicate', 'documents:setStatus', 'documents:restoreVersion',
   'importer:upload', 'importer:saveReview', 'importer:reanalyze', 'importer:saveTemplate', 'importer:restoreSource', 'importer:delete',
   'importer:saveOriginal', 'importer:generate', 'importer:regenerate', 'importer:restoreVersion', 'importer:variantDecision', 'importer:aiDraft',
-  'wa:saveRecipients', 'wa:open', 'wa:cloudSend', 'ai:run'
+  'wa:saveRecipients', 'wa:open', 'wa:cloudSend', 'ai:run',
+  'undangan:save', 'undangan:setStatus', 'undangan:cancel', 'undangan:duplicate', 'undangan:clearAll',
+  'undangan:paraf', 'undangan:approve', 'tandatangan:upload', 'tandatangan:revoke'
 ]);
 
 /** Akun Pembaca PPK hanya melihat: perintah di READER_DENIED ditolak. */
