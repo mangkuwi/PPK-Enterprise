@@ -189,7 +189,7 @@ function ZoomCard() {
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (st.data) setF((x) => ({ ...x, enabled: st.data!.enabled, account_id: st.data!.account_id, client_id: st.data!.client_id, host_email: st.data!.host_email })); }, [st.data]);
   const run = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); try { await fn(); toast(ok, 'success'); setF((x) => ({ ...x, client_secret: '' })); st.reload(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
-  const test = async () => { setBusy(true); try { const r = await api.zoom.test(); toast(`Terhubung ke Zoom. Host: ${r.host}${r.type === 1 ? ' (akun Basic: meeting dibatasi 40 menit)' : ''}.`, r.type === 1 ? 'info' : 'success'); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
+  const test = async () => { setBusy(true); try { await api.zoom.configure(f); setF((x) => ({ ...x, client_secret: '' })); st.reload(); const r = await api.zoom.test(); toast(`Terhubung ke Zoom. Host: ${r.host}${r.type === 1 ? ' (akun Basic: meeting dibatasi 40 menit)' : ''}.`, r.type === 1 ? 'info' : 'success'); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
   return (
     <Card className="space-y-3 p-4 xl:col-span-2">
       <h2 className="font-semibold text-navy-900">Zoom (opsional)</h2>
@@ -204,7 +204,7 @@ function ZoomCard() {
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={busy} onClick={() => run(() => api.zoom.configure(f), 'Pengaturan Zoom disimpan.')}>Simpan</Button>
-        {st.data?.secret_set && <Button variant="outline" disabled={busy} onClick={test}>Uji koneksi</Button>}
+        {(st.data?.secret_set || f.client_secret) && <Button variant="outline" disabled={busy} onClick={test}>Simpan &amp; uji koneksi</Button>}
         {st.data?.secret_set && <Button variant="ghost" disabled={busy} onClick={() => run(() => api.zoom.forget(), 'Client Secret dihapus dan Zoom dinonaktifkan.')}>Hapus secret</Button>}
       </div>
     </Card>
@@ -215,25 +215,24 @@ function ZoomCard() {
 function SidCard() {
   const { toast } = useFeedback();
   const st = useAsync(() => api.sid.status(), []);
-  const [f, setF] = useState({ enabled: false, auth_id: '', auth_key: '' });
+  const [f, setF] = useState({ enabled: false, api_key: '' });
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (st.data) setF((x) => ({ ...x, enabled: st.data!.enabled, auth_id: st.data!.auth_id })); }, [st.data]);
-  const run = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); try { await fn(); toast(ok, 'success'); setF((x) => ({ ...x, auth_key: '' })); st.reload(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
-  const test = async () => { setBusy(true); try { const r = await api.sid.test(); toast(`Terhubung ke s.id sebagai ${r.user}.`, 'success'); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
+  useEffect(() => { if (st.data) setF((x) => ({ ...x, enabled: st.data!.enabled })); }, [st.data]);
+  const run = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); try { await fn(); toast(ok, 'success'); setF((x) => ({ ...x, api_key: '' })); st.reload(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
+  const test = async () => { setBusy(true); try { await api.sid.configure(f); setF((x) => ({ ...x, api_key: '' })); st.reload(); await api.sid.test(); toast('Terhubung ke s.id. API key valid.', 'success'); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
   return (
     <Card className="space-y-3 p-4 xl:col-span-2">
       <h2 className="font-semibold text-navy-900">s.id (opsional)</h2>
-      <p className="text-xs text-slate-500">Hubungkan akun s.id agar tombol "Buat s.id" di surat undangan langsung membuat tautan pendek (mis. s.id/Surat_Undangan_Monev). Kredensial diambil dari home.s.id/dashboard/api → Generate New API Credentials. Tanpa ini, tautan pendek tetap bisa dibuat manual. Hanya administrator.</p>
+      <p className="text-xs text-slate-500">Hubungkan akun s.id agar tombol "Buat s.id" di surat undangan langsung membuat tautan pendek (mis. s.id/Surat_Undangan_Monev). API key dibuat di dasbor s.id → Developer → API Keys → Create API Key, dengan scope links:read dan links:write (key hanya tampil sekali). Tanpa ini, tautan pendek tetap bisa dibuat manual. Hanya administrator.</p>
       <Switch checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Aktifkan tautan pendek otomatis" />
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Field label="X-Auth-Id"><Input value={f.auth_id} onChange={(e) => setF({ ...f, auth_id: e.target.value.trim() })} /></Field>
-        <Field label="X-Auth-Key" hint={st.data?.key_set ? 'Tersimpan terenkripsi. Isi untuk mengganti.' : 'Disimpan terenkripsi oleh sistem operasi; tidak pernah ditampilkan kembali.'}>
-          <Input type="password" autoComplete="off" value={f.auth_key} onChange={(e) => setF({ ...f, auth_key: e.target.value })} placeholder={st.data?.key_set ? '••••••••' : ''} /></Field>
+        <Field label="API key" hint={st.data?.key_set ? 'Tersimpan terenkripsi. Isi untuk mengganti.' : 'Diawali sk_live_. Disimpan terenkripsi oleh sistem operasi; tidak pernah ditampilkan kembali.'}>
+          <Input type="password" autoComplete="off" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} placeholder={st.data?.key_set ? '••••••••' : 'sk_live_…'} /></Field>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={busy} onClick={() => run(() => api.sid.configure(f), 'Pengaturan s.id disimpan.')}>Simpan</Button>
-        {st.data?.key_set && <Button variant="outline" disabled={busy} onClick={test}>Uji koneksi</Button>}
-        {st.data?.key_set && <Button variant="ghost" disabled={busy} onClick={() => run(() => api.sid.forget(), 'X-Auth-Key dihapus dan s.id dinonaktifkan.')}>Hapus kunci</Button>}
+        {(st.data?.key_set || f.api_key) && <Button variant="outline" disabled={busy} onClick={test}>Simpan &amp; uji koneksi</Button>}
+        {st.data?.key_set && <Button variant="ghost" disabled={busy} onClick={() => run(() => api.sid.forget(), 'API key dihapus dan s.id dinonaktifkan.')}>Hapus kunci</Button>}
       </div>
     </Card>
   );
