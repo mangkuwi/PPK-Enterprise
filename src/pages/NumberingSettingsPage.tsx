@@ -168,20 +168,20 @@ function UsersTab({ admin }: { admin: boolean }) {
               <td className="px-3 py-2"><Select disabled={!admin} value={u.role} onChange={(e) => run(() => api.numbering.updateUser({ id: u.id, role: e.target.value as Role }), 'Peran diperbarui.')}><option value="operator">Operator</option><option value="admin">Administrator</option></Select></td>
               <td className="px-3 py-2">{u.has_pin ? <Badge tone="green">PIN aktif</Badge> : <Badge>tanpa PIN</Badge>}</td>
               <td className="px-3 py-2"><Switch checked={u.is_active} onChange={(x) => admin && run(() => api.numbering.updateUser({ id: u.id, is_active: x }), 'Status diperbarui.')} label={u.is_active ? 'Aktif' : 'Nonaktif'} /></td>
-              <td className="px-3 py-2 text-right">{admin && <Button size="sm" variant="outline" onClick={() => { setPin(''); setPinFor({ id: u.id, name: u.name }); }}>Atur PIN</Button>}</td></tr>))}
+              <td className="px-3 py-2 text-right">{admin && <Button size="sm" variant="outline" onClick={() => { setPin(''); setPinFor({ id: u.id, name: u.name }); }}>Atur kata sandi</Button>}</td></tr>))}
           </tbody></table>
       </Card>
       <Dialog open={!!pinFor} onOpenChange={(o) => { if (!o) setPinFor(null); }}>
-        {pinFor && <DialogContent title={`Atur PIN — ${pinFor.name}`} description="4–12 digit angka. Kosongkan lalu simpan untuk menghapus PIN."
-          footer={<><Button variant="outline" onClick={() => setPinFor(null)}>Batal</Button><Button onClick={() => run(async () => { await api.numbering.setPin(pinFor.id, pin.trim() || null); setPinFor(null); }, 'PIN diperbarui.')}>Simpan</Button></>}>
-          <Field label="PIN baru"><Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus /></Field>
+        {pinFor && <DialogContent title={`Atur kata sandi — ${pinFor.name}`} description="Kata sandi minimal 8 karakter. Kosongkan lalu simpan untuk menghapus kata sandi."
+          footer={<><Button variant="outline" onClick={() => setPinFor(null)}>Batal</Button><Button onClick={() => run(async () => { await api.numbering.setPin(pinFor.id, pin.trim() || null); setPinFor(null); }, 'Kata sandi diperbarui.')}>Simpan</Button></>}>
+          <Field label="Kata sandi baru"><Input type="password" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus /></Field>
         </DialogContent>}
       </Dialog>
       {admin && <Card className="p-4"><h2 className="mb-3 font-semibold text-navy-900">Tambah pengguna</h2>
         <div className="grid items-end gap-3 md:grid-cols-4">
           <Field label="Nama"><Input value={n.name} onChange={(e) => setN({ ...n, name: e.target.value })} /></Field>
           <Field label="Peran"><Select value={n.role} onChange={(e) => setN({ ...n, role: e.target.value as Role })}><option value="operator">Operator</option><option value="admin">Administrator</option></Select></Field>
-          <Field label="PIN (opsional)"><Input type="password" inputMode="numeric" value={n.pin} onChange={(e) => setN({ ...n, pin: e.target.value })} /></Field>
+          <Field label="Kata sandi (opsional, min. 8 karakter)"><Input type="password" value={n.pin} onChange={(e) => setN({ ...n, pin: e.target.value })} /></Field>
           <Button onClick={() => run(async () => { await api.numbering.createUser({ name: n.name, role: n.role, pin: n.pin || null }); setN({ name: '', role: 'operator', pin: '' }); }, 'Pengguna ditambahkan.')}>Tambah</Button>
         </div>
         <p className="mt-2 text-xs text-slate-500">Operator dapat memesan, menerbitkan, dan membatalkan nomor miliknya. Administrator mengelola konfigurasi, impor, nomor awal, dan pelepasan reservasi kedaluwarsa. Aplikasi ini lokal/offline; PIN melindungi dari salah pakai, bukan pengganti keamanan komputer.</p>

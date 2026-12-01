@@ -3,6 +3,8 @@ import { ZodError, type z } from 'zod';
 import type { Channel } from '@shared/channels';
 import { log } from '../main/logger';
 import { isTrustedUrl } from '../main/window';
+import { getDb } from '../main/database';
+import { READER_DENIED, denyReader } from '../main/ppk/server';
 
 export type Result<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -27,6 +29,7 @@ export function handle<S extends z.ZodTypeAny>(
     try {
       if (event && !isTrustedUrl(event.senderFrame?.url)) throw new Error('Pengirim IPC tidak dipercaya.');
       const input = schema.parse(raw ?? {});
+      if (READER_DENIED.has(channel)) await denyReader(getDb());
       return { ok: true, data: await fn(input, event as IpcMainInvokeEvent) };
     } catch (err) {
       log('error', `IPC ${channel} gagal`, err);

@@ -1,13 +1,14 @@
 import { dialog } from 'electron';
 import fs from 'node:fs';
 import { z } from 'zod';
-import { validSecret } from '@shared/numbering';
+import { PASSWORD_RULE, validSecret } from '@shared/numbering';
 import { handle } from './handle';
 import * as S from './schemas';
 import { defaultBackupDir, getDb } from '../main/database';
 import { getSettings } from '../main/repo';
 import { getMainWindow } from '../main/window';
 import { requirePpk } from '../main/ppk/access';
+import { webCtx } from '../main/webContext';
 import {
   copyIntoServer, createServerUser, initFreshServer, installPgSchema, listServerUsers, pgStatus, pgStore, serverLogin, setServerUserActive, setServerUserPin,
   sqliteSource, PG_SCHEMA_VERSION, type PgStatus
@@ -19,7 +20,7 @@ import {
 
 const conf = z.object({ host: z.string().trim().min(1).max(200), port: z.number().int().min(1).max(65535), database: z.string().trim().min(1).max(63),
   user: z.string().trim().min(1).max(63), password: z.string().max(200) });
-const pin = z.string().max(64).refine(validSecret, 'Kata sandi minimal 8 karakter, atau PIN 4–12 digit angka.');
+const pin = z.string().max(64).refine(validSecret, PASSWORD_RULE);
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Server berisi skema: perbarui bila dibuat versi aplikasi lama (migrasi hanya menambah), lalu cek versinya sama. */
@@ -38,9 +39,11 @@ export function registerPpkServerHandlers() {
     const c = serverConf(db());
     let server: PgStatus | null = null; let error: string | null = null;
     if (c) try { server = await pgStatus(serverPool(db())); } catch (e) { error = errText(e); }
-    return { mode: dbMode(db()), conf: c, server, error, app_schema: PG_SCHEMA_VERSION, session: serverSession() };
+    // Browser yang belum masuk tidak perlu tahu alamat dan nama pengguna database.
+    const hide = !!webCtx() && !serverSession();
+    return { mode: dbMode(db()), conf: hide ? null : c, server, error, app_schema: PG_SCHEMA_VERSION, session: serverSession() };
   });
-  handle('ppk:server:test', conf, (c) => testServer(db(), c));
+  handle('ppk:server:test', conf, async (c) => { await requireLocalAdmin(db()); return testServer(db(), c); });
   handle('ppk:server:configure', conf, async (c) => {
     await requireLocalAdmin(db());
     if (dbMode(db()) === 'server') throw new Error('Kembali ke data lokal dulu sebelum mengganti server.');

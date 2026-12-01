@@ -9,7 +9,6 @@ import { addBackupHistory, getSettings } from '../main/repo';
 import { backupFileName, createBackup } from '../main/backup';
 import { getMainWindow } from '../main/window';
 import { currentActor } from '../main/numbering/session';
-import { denyReader } from '../main/ppk/server';
 import { findSoffice, docxToPdf } from '../main/soffice';
 import { readXlsx } from '../main/numbering/xlsx';
 import { getDocumentDocx } from '../main/importer-service';
@@ -34,16 +33,10 @@ export function registerInvitationHandlers() {
   const actor = () => currentActor(db());
   handle('undangan:list', S.empty, () => inv.listInvitations(db()));
   handle('undangan:get', z.object({ id: S.id }), ({ id }) => inv.getInvitation(db(), id));
-  handle('undangan:save', z.object({ id: S.id.nullish(), form, number_record_id: S.id.nullable() }), async (i) => {
-    await denyReader(db());
-    return inv.saveInvitation(db(), actor(), { id: i.id, form: i.form, number_record_id: i.number_record_id });
-  });
-  handle('undangan:setStatus', z.object({ id: S.id, status: z.enum(['draft', 'review', 'final']), reason: t(1000).optional() }), async (i) => {
-    await denyReader(db());
-    return inv.setInvitationStatus(db(), actor(), i.id, i.status, i.reason);
-  });
-  handle('undangan:cancel', z.object({ id: S.id, reason: t(1000) }), async (i) => { await denyReader(db()); return inv.noteCancellation(db(), actor(), i.id, i.reason); });
-  handle('undangan:duplicate', z.object({ id: S.id }), async ({ id }) => { await denyReader(db()); return inv.duplicateInvitation(db(), actor(), id); });
+  handle('undangan:save', z.object({ id: S.id.nullish(), form, number_record_id: S.id.nullable() }), (i) => inv.saveInvitation(db(), actor(), { id: i.id, form: i.form, number_record_id: i.number_record_id }));
+  handle('undangan:setStatus', z.object({ id: S.id, status: z.enum(['draft', 'review', 'final']), reason: t(1000).optional() }), (i) => inv.setInvitationStatus(db(), actor(), i.id, i.status, i.reason));
+  handle('undangan:cancel', z.object({ id: S.id, reason: t(1000) }), (i) => inv.noteCancellation(db(), actor(), i.id, i.reason));
+  handle('undangan:duplicate', z.object({ id: S.id }), ({ id }) => inv.duplicateInvitation(db(), actor(), id));
   handle('undangan:clearAll', z.object({ confirm: z.literal('HAPUS', { errorMap: () => ({ message: 'Ketik HAPUS untuk konfirmasi' }) }) }), async () => {
     const a = actor();
     if (a.role !== 'admin') throw new Error('Hanya administrator yang dapat menghapus data surat undangan.');

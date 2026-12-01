@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 import type pg from 'pg';
 import type { Actor } from '@shared/numbering';
 import type { DB } from '../db';
-import { getRawSetting, setSettings } from '../repo';
+import { deleteSetting, getRawSetting, setSettings } from '../repo';
 import { currentActor } from '../numbering/session';
 import { webCtx } from '../webContext';
 import { sqliteStore, type PpkStore } from './store';
@@ -49,6 +49,9 @@ export function saveServerConf(db: DB, c: PgConfig) {
   if (c.password) {
     if (!safeStorage.isEncryptionAvailable()) throw new PpkError('INVALID', 'Penyimpanan aman sistem operasi tidak tersedia; kata sandi server tidak disimpan.');
     values[PW] = safeStorage.encryptString(c.password).toString('base64');
+  } else {
+    const o = serverConf(db);
+    if (!o || o.host !== c.host || o.port !== c.port || o.database !== c.database || o.user !== c.user) deleteSetting(db, PW); // server lain: kata sandi lama tidak ikut
   }
   setSettings(db, values);
   session = null;
@@ -56,7 +59,10 @@ export function saveServerConf(db: DB, c: PgConfig) {
 
 /** Uji koneksi dengan isian form (kata sandi kosong = kata sandi tersimpan) tanpa menyimpan. */
 export async function testServer(db: DB, c: PgConfig): Promise<PgStatus> {
-  const password = c.password || (hasPassword(db) ? fullConf(db).password : '');
+  const saved = serverConf(db);
+  // Kata sandi tersimpan hanya dipakai untuk server yang sama; alamat lain wajib diisi kata sandinya.
+  const same = !!saved && saved.host === c.host && saved.port === c.port && saved.database === c.database && saved.user === c.user;
+  const password = c.password || (same && hasPassword(db) ? fullConf(db).password : '');
   const p = createPool({ ...c, password });
   try { return await pgStatus(p); } finally { await p.end().catch(() => undefined); }
 }
@@ -115,7 +121,9 @@ export async function writeServerBackup(p: pg.Pool, dir: string, now = new Date(
 
 export function readServerBackup(file: string): ServerBackup {
   let b: ServerBackup;
-  try { b = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8')); } catch { throw new PpkError('INVALID', 'Berkas bukan backup server PPK yang valid.'); }
+  // JSON.stringify menulis BYTEA (lampiran) sebagai {"type":"Buffer","data":[...]}; kembalikan ke Buffer agar file tidak rusak saat dipulihkan.
+  const revive = (_k: string, v: unknown) => (v && typeof v === 'object' && (v as { type?: unknown }).type === 'Buffer' && Array.isArray((v as { data?: unknown }).data) ? Buffer.from((v as { data: number[] }).data) : v);
+  try { b = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'), revive); } catch { throw new PpkError('INVALID', 'Berkas bukan backup server PPK yang valid.'); }
   if (b?.format !== 'ppk-server-backup' || typeof b.tables !== 'object') throw new PpkError('INVALID', 'Berkas bukan backup server PPK yang valid.');
   // Backup versi lama boleh: tabel yang belum ada saat itu dipulihkan kosong.
   if (!(b.schema <= PG_SCHEMA_VERSION)) throw new PpkError('INVALID', `Backup dari aplikasi versi lebih baru (data ${b.schema}); aplikasi ini versi ${PG_SCHEMA_VERSION}.`);
@@ -133,8 +141,21 @@ export async function autoServerBackup(db: DB, dir: string, keep: number, now = 
   return r;
 }
 
-/** Akun Pembaca PPK hanya melihat: hapus naskah, template, dan impor di modul naskah dinas ditolak. */
+/**
+ * Perintah yang mengubah naskah, template, impor, atau mengirim keluar (WhatsApp/AI). Akun Pembaca PPK ditolak
+ * (dicek di handle()). Bank Nomor sengaja tidak termasuk: terbuka untuk semua staf (keputusan pemilik 2026-11-27).
+ */
+export const READER_DENIED = new Set([
+  'templates:save', 'templates:delete', 'templates:duplicate', 'templates:favorite', 'templates:import', 'templates:importDocx',
+  'documents:save', 'documents:delete', 'documents:duplicate', 'documents:setStatus', 'documents:restoreVersion',
+  'importer:upload', 'importer:saveReview', 'importer:reanalyze', 'importer:saveTemplate', 'importer:restoreSource', 'importer:delete',
+  'importer:saveOriginal', 'importer:generate', 'importer:regenerate', 'importer:restoreVersion', 'importer:variantDecision', 'importer:aiDraft',
+  'wa:saveRecipients', 'wa:open', 'wa:cloudSend', 'ai:run',
+  'undangan:save', 'undangan:setStatus', 'undangan:cancel', 'undangan:duplicate', 'undangan:clearAll'
+]);
+
+/** Akun Pembaca PPK hanya melihat: perintah di READER_DENIED ditolak. */
 export async function denyReader(db: DB) {
   const a = peekPpkActor(db);
-  if (a && (await ppkAccess(ppkStore(db), a).catch(() => null))?.role === 'pembaca') throw new PpkError('FORBIDDEN', 'Peran Pembaca hanya dapat melihat, tidak dapat menghapus.');
+  if (a && (await ppkAccess(ppkStore(db), a).catch(() => null))?.role === 'pembaca') throw new PpkError('FORBIDDEN', 'Peran Pembaca hanya dapat melihat, tidak dapat mengubah atau mengirim.');
 }

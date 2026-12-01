@@ -4,18 +4,19 @@ import type pg from 'pg';
 
 export const MAX_FILE = 20 * 1024 * 1024;
 const MAX_ATTEMPTS = 3;
+const FETCH_MS = 60_000; // Graph API yang menggantung tidak boleh menahan antrean selamanya
 export type WorkerConf = { accessToken: string; graphVersion: string; fetch?: typeof fetch };
 
 /** Unduh satu media: GET /{media-id} memberi URL sementara, lalu GET URL itu dengan token yang sama. */
 export async function downloadMedia(c: WorkerConf, mediaId: string): Promise<Buffer> {
   const f = c.fetch ?? fetch;
   const auth = { Authorization: `Bearer ${c.accessToken}` };
-  const meta = await f(`https://graph.facebook.com/${c.graphVersion}/${encodeURIComponent(mediaId)}`, { headers: auth });
+  const meta = await f(`https://graph.facebook.com/${c.graphVersion}/${encodeURIComponent(mediaId)}`, { headers: auth, signal: AbortSignal.timeout(FETCH_MS) });
   if (!meta.ok) throw new Error(`Info media gagal (HTTP ${meta.status}).`);
   const info = await meta.json() as { url?: string; file_size?: number };
   if (!info.url) throw new Error('Info media tanpa URL.');
   if ((info.file_size ?? 0) > MAX_FILE) throw new Error('Lampiran lebih dari 20 MB.');
-  const res = await f(info.url, { headers: auth });
+  const res = await f(info.url, { headers: auth, signal: AbortSignal.timeout(FETCH_MS) });
   if (!res.ok) throw new Error(`Unduh media gagal (HTTP ${res.status}).`);
   const buf = Buffer.from(await res.arrayBuffer());
   if (!buf.length) throw new Error('Lampiran kosong.');
@@ -26,7 +27,8 @@ export async function downloadMedia(c: WorkerConf, mediaId: string): Promise<Buf
 /** Ambil dan jalankan satu pekerjaan. true = ada pekerjaan yang dijalankan. */
 export async function runOnce(pool: pg.Pool, c: WorkerConf): Promise<boolean> {
   const job = (await pool.query<{ id: string; message_id: string; attempts: number }>(`UPDATE gw_jobs SET status = 'jalan', attempts = attempts + 1, updated_at = now()
-    WHERE id = (SELECT id FROM gw_jobs WHERE status = 'antre' AND run_after <= now() ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
+    WHERE id = (SELECT id FROM gw_jobs WHERE (status = 'antre' AND run_after <= now()) OR (status = 'jalan' AND updated_at < now() - interval '10 minutes')
+      ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
     RETURNING id, message_id, attempts`)).rows[0];
   if (!job) return false;
   const m = (await pool.query<{ media_id: string; media_mime: string; media_filename: string; media_sha256: string }>(

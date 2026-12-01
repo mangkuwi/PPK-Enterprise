@@ -11,7 +11,6 @@ import { importDocxBuffer } from '../main/docx-import-file';
 import { currentActor } from '../main/numbering/session';
 import { bindDocument, contextForTemplate, onDocumentDeleting, onDocumentStatus } from '../main/numbering/integration';
 import { recordForDocument } from '../main/numbering/records';
-import { denyReader } from '../main/ppk/server';
 import { assertEditable } from '../main/invitation/service';
 import { jakartaToday } from '@shared/date';
 
@@ -33,7 +32,7 @@ export function registerDataHandlers() {
     const id = repo.saveTemplate(getDb(), input);
     return repo.getTemplate(getDb(), id);
   });
-  handle('templates:delete', z.object({ id: S.id }), async ({ id }) => { await denyReader(getDb()); repo.deleteTemplate(getDb(), id); return true; });
+  handle('templates:delete', z.object({ id: S.id }), ({ id }) => { repo.deleteTemplate(getDb(), id); return true; });
   handle('templates:duplicate', z.object({ id: S.id }), ({ id }) => repo.getTemplate(getDb(), repo.duplicateTemplate(getDb(), id)));
   handle('templates:favorite', z.object({ id: S.id, value: z.boolean() }), ({ id, value }) => { repo.setTemplateFavorite(getDb(), id, value); return true; });
 
@@ -100,7 +99,6 @@ export function registerDataHandlers() {
   });
   handle('documents:delete', z.object({ id: S.id }), async ({ id }) => {
     const db = getDb();
-    await denyReader(db);
     db.transaction(() => { if (recordForDocument(db, id)) onDocumentDeleting(db, currentActor(db), id); repo.deleteDocument(db, id); })();
     return true;
   });

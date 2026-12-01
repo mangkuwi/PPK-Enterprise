@@ -16,7 +16,6 @@ import { aiComplete } from './settings';
 import { currentActor } from '../main/numbering/session';
 import { applyToValues, bindDocument, contextForTemplate, forcedValuesForDocument } from '../main/numbering/integration';
 import { recordForDocument } from '../main/numbering/records';
-import { denyReader } from '../main/ppk/server';
 import { assertEditable } from '../main/invitation/service';
 
 const fieldType = z.enum(['text', 'textarea', 'date', 'select', 'richtext', 'number']);
@@ -66,7 +65,7 @@ export function registerImporterHandlers() {
   handle('importer:restoreVersion', z.object({ id: S.id, versionId: S.id }), ({ id, versionId }) => ({ templateId: svc.restoreVersion(getDb(), id, versionId) }));
   handle('importer:compare', z.object({ id: S.id }), ({ id }) => svc.compare(getDb(), id));
   handle('importer:restoreSource', z.object({ id: S.id }), ({ id }) => { svc.restoreSource(getDb(), id); return svc.getReview(getDb(), id); });
-  handle('importer:delete', z.object({ id: S.id, withTemplate: z.boolean() }), async ({ id, withTemplate }) => { await denyReader(getDb()); svc.deleteImport(getDb(), id, withTemplate); return true; });
+  handle('importer:delete', z.object({ id: S.id, withTemplate: z.boolean() }), ({ id, withTemplate }) => { svc.deleteImport(getDb(), id, withTemplate); return true; });
   handle('importer:saveOriginal', z.object({ id: S.id }), async ({ id }) => {
     const o = svc.originalBuffer(getDb(), id);
     return saveBuffer(o.buf, o.name, 'docx');

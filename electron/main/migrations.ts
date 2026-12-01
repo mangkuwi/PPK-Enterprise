@@ -914,6 +914,17 @@ CREATE TABLE ppk_tasks (
 );
 CREATE INDEX idx_ppk_tasks_due ON ppk_tasks(status, due_date);
 CREATE TRIGGER trg_ppk_tasks_nodel BEFORE DELETE ON ppk_tasks BEGIN SELECT RAISE(ABORT, 'Tugas tidak boleh dihapus; arsipkan.'); END;`
+  },
+  {
+    version: 17,
+    name: 'ppk_indexes',
+    sql: `
+-- Hanya menambah indeks (audit 2026-12-01, P-07; disetujui pemilik): riwayat agenda, aktivitas terbaru, dan rujukan yang sering dicari.
+CREATE INDEX idx_audit_entity ON audit_log(entity, entity_id);
+CREATE INDEX idx_ppk_agenda_asg_user ON ppk_agenda_assignees(user_id);
+CREATE INDEX idx_ppk_tasks_assignee ON ppk_tasks(assignee_user_id);
+CREATE INDEX idx_ppk_contracts_program ON ppk_contracts(program_id);
+CREATE INDEX idx_ppk_bl_account ON ppk_budget_lines(budget_account_id);`
   }
 ];
 

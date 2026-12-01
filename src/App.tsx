@@ -1,37 +1,37 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
 import DashboardPage from './pages/DashboardPage';
-import TemplatesPage from './pages/TemplatesPage';
-import TemplateEditorPage from './pages/TemplateEditorPage';
-import GeneratorPage from './pages/GeneratorPage';
-import ArchivePage from './pages/ArchivePage';
-import DocumentPage from './pages/DocumentPage';
-import InvitationPage from './pages/InvitationPage';
-import SettingsPage from './pages/SettingsPage';
-import BankNomorPage from './pages/BankNomorPage';
-import ImporterUploadPage from './pages/ImporterUploadPage';
-import ImporterReviewPage from './pages/ImporterReviewPage';
-import ImportListPage from './pages/ImportListPage';
-import ImporterLatestPage from './pages/ImporterLatestPage';
-import NumberingDashboardPage from './pages/NumberingDashboardPage';
-import NumberingSettingsPage from './pages/NumberingSettingsPage';
-import RegisterPage from './pages/RegisterPage';
-import RegisterImportPage from './pages/RegisterImportPage';
-import VendorsPage from './pages/ppk/VendorsPage';
-import PpkSettingsPage from './pages/ppk/PpkSettingsPage';
-import BudgetPage from './pages/ppk/BudgetPage';
-import ContractsPage from './pages/ppk/ContractsPage';
-import BillsPage from './pages/ppk/BillsPage';
-import ImportPage from './pages/ppk/ImportPage';
-import ReportsPage from './pages/ppk/ReportsPage';
-import Sp2dPage from './pages/ppk/Sp2dPage';
-import ServerPage from './pages/ppk/ServerPage';
-import AgendaPage from './pages/ppk/AgendaPage';
-import InboxPage from './pages/ppk/InboxPage';
-import AgendaDetailPage from './pages/ppk/AgendaDetailPage';
-import InboxDetailPage from './pages/ppk/InboxDetailPage';
+const TemplatesPage = lazy(() => import('./pages/TemplatesPage'));
+const TemplateEditorPage = lazy(() => import('./pages/TemplateEditorPage'));
+const GeneratorPage = lazy(() => import('./pages/GeneratorPage'));
+const ArchivePage = lazy(() => import('./pages/ArchivePage'));
+const DocumentPage = lazy(() => import('./pages/DocumentPage'));
+const InvitationPage = lazy(() => import('./pages/InvitationPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const BankNomorPage = lazy(() => import('./pages/BankNomorPage'));
+const ImporterUploadPage = lazy(() => import('./pages/ImporterUploadPage'));
+const ImporterReviewPage = lazy(() => import('./pages/ImporterReviewPage'));
+const ImportListPage = lazy(() => import('./pages/ImportListPage'));
+const ImporterLatestPage = lazy(() => import('./pages/ImporterLatestPage'));
+const NumberingDashboardPage = lazy(() => import('./pages/NumberingDashboardPage'));
+const NumberingSettingsPage = lazy(() => import('./pages/NumberingSettingsPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const RegisterImportPage = lazy(() => import('./pages/RegisterImportPage'));
+const VendorsPage = lazy(() => import('./pages/ppk/VendorsPage'));
+const PpkSettingsPage = lazy(() => import('./pages/ppk/PpkSettingsPage'));
+const BudgetPage = lazy(() => import('./pages/ppk/BudgetPage'));
+const ContractsPage = lazy(() => import('./pages/ppk/ContractsPage'));
+const BillsPage = lazy(() => import('./pages/ppk/BillsPage'));
+const ImportPage = lazy(() => import('./pages/ppk/ImportPage'));
+const ReportsPage = lazy(() => import('./pages/ppk/ReportsPage'));
+const Sp2dPage = lazy(() => import('./pages/ppk/Sp2dPage'));
+const ServerPage = lazy(() => import('./pages/ppk/ServerPage'));
+const AgendaPage = lazy(() => import('./pages/ppk/AgendaPage'));
+const InboxPage = lazy(() => import('./pages/ppk/InboxPage'));
+const AgendaDetailPage = lazy(() => import('./pages/ppk/AgendaDetailPage'));
+const InboxDetailPage = lazy(() => import('./pages/ppk/InboxDetailPage'));
 
 export default function App() {
   const [menu, setMenu] = useState(false); // menu lipat di layar HP
@@ -41,6 +41,8 @@ export default function App() {
       <main className="flex min-w-0 flex-1 flex-col overflow-clip">
         <TopBar onMenu={() => setMenu(true)} />
         <div className="min-h-0 flex-1">
+        {/* Halaman dimuat saat dibuka agar pembukaan pertama (terutama di HP) tidak mengunduh seluruh aplikasi. */}
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">Memuat…</div>}>
         <Routes>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/generator" element={<GeneratorPage />} />
@@ -79,6 +81,7 @@ export default function App() {
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<DashboardPage />} />
         </Routes>
+        </Suspense>
         </div>
       </main>
     </div>

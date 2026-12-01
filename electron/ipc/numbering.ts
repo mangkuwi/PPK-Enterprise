@@ -10,6 +10,7 @@ import * as repo from '../main/repo';
 import { getMainWindow } from '../main/window';
 import { renderHtmlPdf } from '../main/pdf';
 import { currentActor, login, logout, needsSetup, peekActor } from '../main/numbering/session';
+import { webCtx } from '../main/webContext';
 import { createUser, listUsers, setPin, updateUser } from '../main/numbering/users';
 import { configHistory, ensureDefaultMappings, getRegister, listCategoryMap, listRegisters, setCategoryMap, setTemplateMap, updateRegister } from '../main/numbering/registers';
 import { setNextSequence, suggestNext } from '../main/numbering/engine';
@@ -57,7 +58,13 @@ export function registerNumberingHandlers() {
   try { ensureDefaultMappings(db()); } catch { /* DB belum siap pada start; dicoba lagi saat panggilan pertama */ }
 
   // ----- pengguna & sesi -----
-  handle('numbering:whoami', S.empty, () => { ensureDefaultMappings(db()); return { actor: peekActor(db()), users: listUsers(db()).filter((u) => u.is_active), setup: needsSetup(db()) }; });
+  handle('numbering:whoami', S.empty, () => {
+    ensureDefaultMappings(db());
+    const actor = peekActor(db());
+    const users = listUsers(db()).filter((u) => u.is_active);
+    // Browser yang belum masuk hanya melihat nama untuk layar masuk, bukan peran atau status kata sandi.
+    return { actor, users: webCtx() && !actor ? users.map((u) => ({ ...u, role: 'operator' as const, has_pin: true })) : users, setup: needsSetup(db()) };
+  });
   handle('numbering:login', z.object({ user_id: S.id, pin: z.string().max(64).optional() }), ({ user_id, pin }) => login(db(), user_id, pin));
   handle('numbering:logout', S.empty, () => { logout(); return true; });
   handle('numbering:users', S.empty, () => listUsers(db()));

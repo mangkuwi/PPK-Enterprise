@@ -1,10 +1,11 @@
+import { jakartaToday } from '@shared/date';
 /**
  * Modul PPK di PostgreSQL (Tahap 6, multiuser LAN). Hanya tabel PPK + pengguna + audit yang pindah ke server;
  * modul dokumen dan penomoran tetap di SQLite lokal tiap komputer (keputusan Fase 0, jalur A).
  */
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { validSecret, type Actor } from '@shared/numbering';
+import { PASSWORD_RULE, validSecret, type Actor } from '@shared/numbering';
 import { hash, verifySecret } from '../numbering/users';
 import { clearFails, lockedMinutes, lockMessage, recordFail } from '../numbering/lockout';
 import { MIGRATIONS } from '../migrations';
@@ -21,7 +22,7 @@ const types = {
 };
 
 export function createPool(c: PgConfig): pg.Pool {
-  const pool = new pg.Pool({ ...c, max: 5, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000, types, application_name: 'PPK Management' });
+  const pool = new pg.Pool({ ...c, max: 5, connectionTimeoutMillis: 5000, statement_timeout: 120_000, idleTimeoutMillis: 30000, types, application_name: 'PPK Management' });
   pool.on('error', () => { /* koneksi menganggur putus (server restart); pool membuat koneksi baru saat dipakai */ });
   return pool;
 }
@@ -106,7 +107,7 @@ export const PG_TABLES = ['app_users', 'audit_log', 'ppk_user_roles', 'ppk_fisca
   'ppk_user_phones', 'ppk_notifications', 'ppk_tasks'] as const;
 
 /** Migrasi SQLite yang berisi tabel PPK (v12 = tabel undangan modul dokumen, tetap lokal). */
-const PG_MIGRATIONS = [8, 9, 10, 11, 13, 14, 15, 16];
+const PG_MIGRATIONS = [8, 9, 10, 11, 13, 14, 15, 16, 17];
 export const PG_SCHEMA_VERSION = PG_MIGRATIONS[PG_MIGRATIONS.length - 1];
 
 /** Satu migrasi SQLite → PostgreSQL: INTEGER → BIGINT, trigger dan data awal SQLite dibuang (trigger ditulis ulang di PG_TRIGGERS). */
@@ -209,7 +210,8 @@ INSERT INTO ppk_funding_sources (id, code, name, payment_channel, created_at, up
  (md5(random()::text), 'BLU', 'Badan Layanan Umum', 'FO', $1, $1);
 INSERT INTO ppk_tax_rates (id, valid_from, ppn_bp, pph23_bp, note, created_at) VALUES (md5(random()::text), '2022-04-01', 1100, 200, 'PPN 11% (UU HPP), PPh 23 2%', $1);`;
 
-export interface PgStatus { schema: number | null; users: number; data_rows: number }
+/** owner = akun database yang dipakai adalah pemilik tabel (boleh mengubah skema dan menghapus trigger). Komputer staf memakai ppk_app. */
+export interface PgStatus { schema: number | null; users: number; data_rows: number; owner: boolean }
 
 /** Versi skema di server; null = database kosong (belum dipasang). */
 export async function pgStatus(pool: pg.Pool): Promise<PgStatus> {
@@ -217,12 +219,27 @@ export async function pgStatus(pool: pg.Pool): Promise<PgStatus> {
 }
 async function status(pool: pg.Pool): Promise<PgStatus> {
   const has = (await pool.query("SELECT to_regclass('public.ppk_schema_version') IS NOT NULL AS ok")).rows[0].ok as boolean;
-  if (!has) return { schema: null, users: 0, data_rows: 0 };
+  if (!has) return { schema: null, users: 0, data_rows: 0, owner: true };
   const v = (await pool.query('SELECT max(version) v FROM ppk_schema_version')).rows[0].v as number;
   const users = (await pool.query('SELECT count(*) n FROM app_users')).rows[0].n as number;
   const data = (await pool.query('SELECT (SELECT count(*) FROM ppk_budget_lines) + (SELECT count(*) FROM ppk_contracts) + (SELECT count(*) FROM ppk_vendors) n')).rows[0].n as number;
-  return { schema: v, users, data_rows: data };
+  return { schema: v, users, data_rows: data, owner: await isOwner(pool) };
 }
+
+const isOwner = async (q: Querier) => (await q.query("SELECT tableowner = current_user AS ok FROM pg_tables WHERE schemaname = 'public' AND tablename = 'ppk_schema_version'")).rows[0]?.ok === true;
+
+/**
+ * Hak akun aplikasi ppk_app (bila ada dan bukan pemilik): baca/tulis data saja. Tanpa hak pemilik, ppk_app tidak bisa
+ * menghapus trigger riwayat atau mengubah skema; log audit hanya bisa ditambah (audit 2026-12-01, F-02).
+ */
+const APP_GRANTS = `DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ppk_app') AND current_user <> 'ppk_app' THEN
+    GRANT USAGE ON SCHEMA public TO ppk_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ppk_app;
+    REVOKE UPDATE, DELETE, TRUNCATE ON audit_log, ppk_schema_version FROM ppk_app;
+    REVOKE INSERT ON ppk_schema_version FROM ppk_app;
+  END IF;
+END $$`;
 
 /** Pasang skema di database kosong, atau perbarui server lama. Kunci advisory mencegah dua komputer memasang bersamaan. */
 export async function installPgSchema(pool: pg.Pool) {
@@ -240,11 +257,17 @@ export async function installPgSchema(pool: pg.Pool) {
       // Server dari versi aplikasi lama: terapkan migrasi PPK yang belum ada (hanya menambah tabel), satu transaksi.
       const cur = Number((await c.query('SELECT max(version) v FROM ppk_schema_version')).rows[0].v);
       if (cur > PG_SCHEMA_VERSION) throw new PpkError('INVALID', `Server dibuat aplikasi versi lebih baru (data ${cur}). Perbarui aplikasi di komputer ini.`);
+      if (!(await isOwner(c))) {
+        if (cur < PG_SCHEMA_VERSION) throw new PpkError('INVALID', `Data server perlu diperbarui ke versi ${PG_SCHEMA_VERSION}. Minta administrator membuka aplikasi versi ini dengan akun pemilik database (ppk_admin); lihat docs/LAN-SERVER.md.`);
+        await c.query('COMMIT');
+        return; // akun aplikasi biasa: tidak ada yang perlu dipasang
+      }
       for (const v of PG_MIGRATIONS.filter((x) => x > cur)) {
         await c.query(convert(v) + (PG_TRIGGERS[v] ?? ''));
         await c.query('INSERT INTO ppk_schema_version VALUES ($1, $2)', [v, at]);
       }
     }
+    await c.query(APP_GRANTS);
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK').catch(() => undefined); throw e; } finally { c.release(); }
 }
@@ -255,7 +278,7 @@ const validPin = validSecret;
 
 /** Server baru tanpa data lama: administrator pertama + data awal. PIN wajib karena server dipakai bersama. */
 export async function initFreshServer(pool: pg.Pool, admin: { id: string; name: string }, pin: string) {
-  if (!validPin(pin)) throw new PpkError('INVALID', 'Kata sandi minimal 8 karakter, atau PIN 4–12 digit angka.');
+  if (!validPin(pin)) throw new PpkError('INVALID', PASSWORD_RULE);
   const st = await pgStatus(pool);
   if (st.users > 0) throw new PpkError('CONFLICT', 'Server sudah berisi pengguna. Masuk dengan pengguna yang ada.');
   const now = new Date().toISOString(); const salt = randomBytes(16).toString('hex');
@@ -263,7 +286,7 @@ export async function initFreshServer(pool: pg.Pool, admin: { id: string; name: 
   try {
     await c.query('BEGIN');
     for (const stmt of SEED.split(';').map((x) => x.trim()).filter(Boolean)) await c.query(stmt, [now]);
-    await c.query('INSERT INTO ppk_fiscal_years (id, year, created_at, updated_at) VALUES (md5(random()::text), $1, $2, $2)', [new Date().getFullYear(), now]);
+    await c.query('INSERT INTO ppk_fiscal_years (id, year, created_at, updated_at) VALUES (md5(random()::text), $1, $2, $2)', [Number(jakartaToday().slice(0, 4)), now]);
     await c.query("INSERT INTO app_users (id, name, role, pin_hash, pin_salt, is_active, created_at) VALUES ($1,$2,'admin',$3,$4,1,$5)", [admin.id, admin.name, hash(pin, salt), salt, now]);
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK').catch(() => undefined); throw e; } finally { c.release(); }
@@ -291,7 +314,7 @@ export async function serverLogin(s: PpkStore, userId: string, pin: string): Pro
 export async function createServerUser(s: PpkStore, actor: Actor, i: { name: string; pin: string }) {
   const name = i.name.trim();
   if (!name || name.length > 80) throw new PpkError('INVALID', 'Nama pengguna wajib diisi (maks. 80 karakter).');
-  if (!validPin(i.pin)) throw new PpkError('INVALID', 'Kata sandi minimal 8 karakter, atau PIN 4–12 digit angka.');
+  if (!validPin(i.pin)) throw new PpkError('INVALID', PASSWORD_RULE);
   return s.tx(async (t) => {
     await requirePpk(t, actor, 'roles');
     if (await t.get('SELECT 1 FROM app_users WHERE lower(name) = lower(?)', [name])) throw new PpkError('DUPLICATE', `Nama pengguna "${name}" sudah dipakai.`);
@@ -303,7 +326,7 @@ export async function createServerUser(s: PpkStore, actor: Actor, i: { name: str
 }
 
 export async function setServerUserPin(s: PpkStore, actor: Actor, userId: string, pin: string) {
-  if (!validPin(pin)) throw new PpkError('INVALID', 'Kata sandi minimal 8 karakter, atau PIN 4–12 digit angka.');
+  if (!validPin(pin)) throw new PpkError('INVALID', PASSWORD_RULE);
   await s.tx(async (t) => {
     if (actor.id !== userId) await requirePpk(t, actor, 'roles');
     const salt = randomBytes(16).toString('hex');

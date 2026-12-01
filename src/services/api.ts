@@ -23,7 +23,7 @@ import type { DeliveryLog, Recipient } from '@shared/whatsapp';
 import type { InvitationForm, PenerimaGroup, UndanganDetail, UndanganSummary } from '@shared/invitation';
 
 export interface PpkServerConf { host: string; port: number; database: string; user: string; password: string }
-export interface PpkServerState { schema: number | null; users: number; data_rows: number }
+export interface PpkServerState { schema: number | null; users: number; data_rows: number; owner: boolean }
 export interface PpkServerStatus {
   mode: 'lokal' | 'server'; conf: Omit<PpkServerConf, 'password'> | null; server: PpkServerState | null; error: string | null; app_schema: number;
   session: { id: string; name: string; role: string } | null;
