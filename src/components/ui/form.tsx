@@ -23,11 +23,16 @@ export function Label({ className, ...p }: React.LabelHTMLAttributes<HTMLLabelEl
 }
 
 export function Field({ label, hint, required, children, className }: { label: string; hint?: string; required?: boolean; children: React.ReactNode; className?: string }) {
+  // Label dan petunjuk dihubungkan ke satu-satunya isian di dalamnya agar dibacakan pembaca layar dan klik label memfokuskan isian.
+  const auto = React.useId();
+  const one = React.Children.count(children) === 1 && React.isValidElement<{ id?: string; 'aria-describedby'?: string }>(children) ? children : null;
+  const id = one?.props.id ?? auto;
+  const hintId = hint ? `${id}-hint` : undefined;
   return (
     <div className={className}>
-      <Label>{label}{required && <span className="ml-0.5 text-red-600">*</span>}</Label>
-      {children}
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+      <Label htmlFor={one ? id : undefined}>{label}{required && <span className="ml-0.5 text-red-600">*</span>}</Label>
+      {one ? React.cloneElement(one, { id, 'aria-describedby': one.props['aria-describedby'] ?? hintId }) : children}
+      {hint && <p id={hintId} className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
   );
 }
