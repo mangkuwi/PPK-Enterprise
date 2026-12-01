@@ -148,6 +148,7 @@ export default function SettingsPage() {
         </Card>
 
         <WhatsAppApiCard />
+        <ZoomCard />
       </div>
     </Page>
   );
@@ -174,6 +175,36 @@ function WhatsAppApiCard() {
       <div className="flex gap-2">
         <Button variant="outline" onClick={() => run(() => api.whatsapp.cloudConfigure(f), 'Pengaturan WhatsApp API disimpan.')}>Simpan</Button>
         {st.data?.token_set && <Button variant="ghost" onClick={() => run(() => api.whatsapp.cloudForget(), 'Token dihapus dan API dinonaktifkan.')}>Hapus token</Button>}
+      </div>
+    </Card>
+  );
+}
+
+/** Zoom kantor (Server-to-Server OAuth): setelah aktif, tombol "Buat Zoom" muncul di formulir agenda/undangan. Hanya administrator. */
+function ZoomCard() {
+  const { toast } = useFeedback();
+  const st = useAsync(() => api.zoom.status(), []);
+  const [f, setF] = useState({ enabled: false, account_id: '', client_id: '', host_email: '', client_secret: '' });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (st.data) setF((x) => ({ ...x, enabled: st.data!.enabled, account_id: st.data!.account_id, client_id: st.data!.client_id, host_email: st.data!.host_email })); }, [st.data]);
+  const run = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); try { await fn(); toast(ok, 'success'); setF((x) => ({ ...x, client_secret: '' })); st.reload(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
+  const test = async () => { setBusy(true); try { const r = await api.zoom.test(); toast(`Terhubung ke Zoom. Host: ${r.host}${r.type === 1 ? ' (akun Basic: meeting dibatasi 40 menit)' : ''}.`, r.type === 1 ? 'info' : 'success'); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
+  return (
+    <Card className="space-y-3 p-4 xl:col-span-2">
+      <h2 className="font-semibold text-navy-900">Zoom (opsional)</h2>
+      <p className="text-xs text-slate-500">Hubungkan akun Zoom kantor agar tombol "Buat Zoom" di formulir agenda dan undangan langsung membuat meeting dan mengisi link-nya. Butuh akun Zoom berbayar (Pro ke atas) dan aplikasi "Server-to-Server OAuth" yang dibuat admin Zoom di marketplace.zoom.us dengan scope membuat meeting dan membaca user. Hanya administrator. Panduan: docs/ZOOM.md.</p>
+      <Switch checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Aktifkan pembuatan Zoom otomatis" />
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <Field label="Account ID"><Input value={f.account_id} onChange={(e) => setF({ ...f, account_id: e.target.value.trim() })} /></Field>
+        <Field label="Client ID"><Input value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value.trim() })} /></Field>
+        <Field label="Client Secret" hint={st.data?.secret_set ? 'Tersimpan terenkripsi. Isi untuk mengganti.' : 'Disimpan terenkripsi oleh sistem operasi; tidak pernah ditampilkan kembali.'}>
+          <Input type="password" autoComplete="off" value={f.client_secret} onChange={(e) => setF({ ...f, client_secret: e.target.value })} placeholder={st.data?.secret_set ? '••••••••' : ''} /></Field>
+        <Field label="Email host Zoom" hint="Akun berlisensi yang menjadi host semua meeting"><Input type="email" value={f.host_email} onChange={(e) => setF({ ...f, host_email: e.target.value.trim() })} placeholder="zoom@kantor.go.id" /></Field>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={busy} onClick={() => run(() => api.zoom.configure(f), 'Pengaturan Zoom disimpan.')}>Simpan</Button>
+        {st.data?.secret_set && <Button variant="outline" disabled={busy} onClick={test}>Uji koneksi</Button>}
+        {st.data?.secret_set && <Button variant="ghost" disabled={busy} onClick={() => run(() => api.zoom.forget(), 'Client Secret dihapus dan Zoom dinonaktifkan.')}>Hapus secret</Button>}
       </div>
     </Card>
   );
