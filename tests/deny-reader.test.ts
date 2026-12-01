@@ -24,3 +24,18 @@ describe('hapus di modul naskah dinas', () => {
     login(db, baca.id, 'rahasia-baca'); await expect(denyReader(db)).rejects.toThrow(/Pembaca/);
   });
 });
+
+describe('browser di mode server PPK', () => {
+  it('tidak dipetakan ke akun lokal tanpa kata sandi (administrator); bekerja sebagai operator atas nama akun server', async () => {
+    const { webStore } = await import('../electron/main/webContext');
+    const { currentActor } = await import('../electron/main/numbering/session');
+    const { setSettings } = await import('../electron/main/repo');
+    resetSessionForTests();
+    const db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db);
+    setSettings(db, { ppk_db_mode: 'server' }); // administrator lokal bawaan belum punya kata sandi
+    const server: Actor = { id: 'srv-baca', name: 'Baca Server', role: 'admin' };
+    const a = webStore.run({ actor: null, server }, () => currentActor(db));
+    expect(a).toEqual({ id: 'srv-baca', name: 'Baca Server', role: 'operator' });
+    expect(() => webStore.run({ actor: null, server: null }, () => currentActor(db))).toThrow(/Masuk/);
+  });
+});

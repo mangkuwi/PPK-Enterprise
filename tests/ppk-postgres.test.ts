@@ -61,7 +61,7 @@ describe.skipIf(!URL_)('PostgreSQL', () => {
     root = createPool(cfg(new URL(URL_!).pathname.slice(1) || 'postgres'));
     db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db); lite = sqliteStore(db);
     admin = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
-    setPin(db, admin, admin.id, '123456');
+    setPin(db, admin, admin.id, '12345678');
     fy = (db.prepare('SELECT id FROM ppk_fiscal_years WHERE year = 2026').get() as { id: string }).id;
     const prog = String((await saveMaster(lite, admin, 'programs', { code: 'SATRIA', name: 'SATRIA-1', is_active: true })).id);
     await runPpkImport(lite, admin, [summary, detail()], { fiscal_year_id: fy, program_id: prog, file_name: 'rekap.xlsx' }, true);
@@ -155,11 +155,11 @@ describe.skipIf(!URL_)('PostgreSQL', () => {
 
   it('masuk server wajib PIN dan tercatat di audit', async () => {
     expect((await listServerUsers(srv)).map((u) => u.id)).toContain(admin.id);
-    await expect(serverLogin(srv, admin.id, '000000')).rejects.toThrow(/Kata sandi salah/);
-    expect(await serverLogin(srv, admin.id, '123456')).toEqual(admin);
-    const op = await createServerUser(srv, admin, { name: 'Operator Satu', pin: '4321' });
-    await expect(createServerUser(srv, admin, { name: 'operator satu', pin: '4321' })).rejects.toThrow(/sudah dipakai/);
-    expect(await serverLogin(srv, op.id, '4321')).toMatchObject({ name: 'Operator Satu', role: 'operator' });
+    await expect(serverLogin(srv, admin.id, '00000000')).rejects.toThrow(/Kata sandi salah/);
+    expect(await serverLogin(srv, admin.id, '12345678')).toEqual(admin);
+    const op = await createServerUser(srv, admin, { name: 'Operator Satu', pin: '43218765' });
+    await expect(createServerUser(srv, admin, { name: 'operator satu', pin: '43218765' })).rejects.toThrow(/sudah dipakai/);
+    expect(await serverLogin(srv, op.id, '43218765')).toMatchObject({ name: 'Operator Satu', role: 'operator' });
     const acts = (await pool.query("SELECT action FROM audit_log WHERE action LIKE 'ppk.server.%' ORDER BY at")).rows.map((r) => r.action);
     expect(acts).toEqual(['ppk.server.login_failed', 'ppk.server.login', 'ppk.server.user_create', 'ppk.server.login']);
   });
@@ -174,9 +174,9 @@ describe.skipIf(!URL_)('PostgreSQL', () => {
   it('server baru: impor spreadsheet langsung di server (pratinjau dibatalkan, savepoint per item)', async () => {
     const p = await freshPool(); const s = pgStore(p);
     await expect(initFreshServer(p, { id: 'adm', name: 'Admin Server' }, '12')).rejects.toThrow(/PIN/);
-    await initFreshServer(p, { id: 'adm', name: 'Admin Server' }, '123456');
-    await expect(initFreshServer(p, { id: 'x', name: 'X' }, '123456')).rejects.toThrow(/sudah berisi/);
-    const a = await serverLogin(s, 'adm', '123456');
+    await initFreshServer(p, { id: 'adm', name: 'Admin Server' }, '12345678');
+    await expect(initFreshServer(p, { id: 'x', name: 'X' }, '12345678')).rejects.toThrow(/sudah berisi/);
+    const a = await serverLogin(s, 'adm', '12345678');
     await s.run('UPDATE ppk_fiscal_years SET year = 2026');
     const year = (await listMaster(s, a, 'fiscal_years'))[0].id;
     const prog = String((await saveMaster(s, a, 'programs', { code: 'SATRIA', name: 'SATRIA-1', is_active: true })).id);
@@ -196,10 +196,10 @@ describe.skipIf(!URL_)('PostgreSQL', () => {
     const p = createPool(cfg(name)); pools.push(p);
     await p.query(pgSchemaSql(11));
     await p.query("CREATE TABLE ppk_schema_version (version BIGINT PRIMARY KEY, applied_at TEXT NOT NULL); INSERT INTO ppk_schema_version VALUES (11, 'lama')");
-    await initFreshServer(p, { id: 'adm', name: 'Admin' }, '123456');
+    await initFreshServer(p, { id: 'adm', name: 'Admin' }, '12345678');
     await Promise.all([installPgSchema(p), installPgSchema(p)]); // dua komputer bersamaan
     expect((await pgStatus(p)).schema).toBe(PG_SCHEMA_VERSION);
-    const s = pgStore(p); const a = await serverLogin(s, 'adm', '123456');
+    const s = pgStore(p); const a = await serverLogin(s, 'adm', '12345678');
     const made_ = await createAgenda(s, a, { ...agenda, pic_user_id: 'adm' });
     expect(made_.pic?.name).toBe('Admin');
     const pdf = Buffer.from('%PDF-1.4 uji');

@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { DB } from '../db';
-import { validSecret, type Actor, type AppUser, type Role } from '@shared/numbering';
+import { PASSWORD_RULE, validSecret, type Actor, type AppUser, type Role } from '@shared/numbering';
 import { NumberingError } from './errors';
 import { audit } from './audit';
 import { clearFails, lockedMinutes, lockMessage, recordFail } from './lockout';
@@ -24,7 +24,6 @@ export function requireAdmin(a: Actor) {
 }
 
 const validPin = validSecret;
-const PIN_RULE = 'Kata sandi minimal 8 karakter, atau PIN 4–12 digit angka.';
 const adminCount = (db: DB, exceptId?: string) =>
   (db.prepare("SELECT COUNT(*) n FROM app_users WHERE role='admin' AND is_active=1 AND id != ?").get(exceptId ?? '') as { n: number }).n;
 
@@ -32,7 +31,7 @@ export function createUser(db: DB, actor: Actor, i: { name: string; role: Role; 
   requireAdmin(actor);
   const name = i.name.trim();
   if (!name || name.length > 80) throw new NumberingError('INVALID', 'Nama pengguna wajib diisi (maks. 80 karakter).');
-  if (i.pin && !validPin(i.pin)) throw new NumberingError('INVALID', PIN_RULE);
+  if (i.pin && !validPin(i.pin)) throw new NumberingError('INVALID', PASSWORD_RULE);
   const id = randomUUID();
   const salt = i.pin ? randomBytes(16).toString('hex') : null;
   try {
@@ -62,7 +61,7 @@ export function updateUser(db: DB, actor: Actor, id: string, p: { name?: string;
 /** Admin boleh mengatur PIN siapa pun; pengguna lain hanya PIN sendiri. pin=null menghapus PIN. */
 export function setPin(db: DB, actor: Actor, id: string, pin: string | null) {
   if (actor.role !== 'admin' && actor.id !== id) throw new NumberingError('FORBIDDEN', 'Anda hanya dapat mengubah PIN sendiri.');
-  if (pin !== null && !validPin(pin)) throw new NumberingError('INVALID', PIN_RULE);
+  if (pin !== null && !validPin(pin)) throw new NumberingError('INVALID', PASSWORD_RULE);
   const salt = pin ? randomBytes(16).toString('hex') : null;
   const r = db.prepare('UPDATE app_users SET pin_hash=?, pin_salt=? WHERE id=?').run(pin && salt ? hash(pin, salt) : null, salt, id);
   if (!r.changes) throw new NumberingError('NOT_FOUND', 'Pengguna tidak ditemukan.');

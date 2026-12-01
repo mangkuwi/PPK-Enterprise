@@ -4,7 +4,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { validSecret, type Actor } from '@shared/numbering';
+import { PASSWORD_RULE, validSecret, type Actor } from '@shared/numbering';
 import { hash, verifySecret } from '../numbering/users';
 import { clearFails, lockedMinutes, lockMessage, recordFail } from '../numbering/lockout';
 import { MIGRATIONS } from '../migrations';
@@ -255,7 +255,7 @@ const validPin = validSecret;
 
 /** Server baru tanpa data lama: administrator pertama + data awal. PIN wajib karena server dipakai bersama. */
 export async function initFreshServer(pool: pg.Pool, admin: { id: string; name: string }, pin: string) {
-  if (!validPin(pin)) throw new PpkError('INVALID', 'Kata sandi minimal 8 karakter, atau PIN 4–12 digit angka.');
+  if (!validPin(pin)) throw new PpkError('INVALID', PASSWORD_RULE);
   const st = await pgStatus(pool);
   if (st.users > 0) throw new PpkError('CONFLICT', 'Server sudah berisi pengguna. Masuk dengan pengguna yang ada.');
   const now = new Date().toISOString(); const salt = randomBytes(16).toString('hex');
@@ -291,7 +291,7 @@ export async function serverLogin(s: PpkStore, userId: string, pin: string): Pro
 export async function createServerUser(s: PpkStore, actor: Actor, i: { name: string; pin: string }) {
   const name = i.name.trim();
   if (!name || name.length > 80) throw new PpkError('INVALID', 'Nama pengguna wajib diisi (maks. 80 karakter).');
-  if (!validPin(i.pin)) throw new PpkError('INVALID', 'Kata sandi minimal 8 karakter, atau PIN 4–12 digit angka.');
+  if (!validPin(i.pin)) throw new PpkError('INVALID', PASSWORD_RULE);
   return s.tx(async (t) => {
     await requirePpk(t, actor, 'roles');
     if (await t.get('SELECT 1 FROM app_users WHERE lower(name) = lower(?)', [name])) throw new PpkError('DUPLICATE', `Nama pengguna "${name}" sudah dipakai.`);
@@ -303,7 +303,7 @@ export async function createServerUser(s: PpkStore, actor: Actor, i: { name: str
 }
 
 export async function setServerUserPin(s: PpkStore, actor: Actor, userId: string, pin: string) {
-  if (!validPin(pin)) throw new PpkError('INVALID', 'Kata sandi minimal 8 karakter, atau PIN 4–12 digit angka.');
+  if (!validPin(pin)) throw new PpkError('INVALID', PASSWORD_RULE);
   await s.tx(async (t) => {
     if (actor.id !== userId) await requirePpk(t, actor, 'roles');
     const salt = randomBytes(16).toString('hex');

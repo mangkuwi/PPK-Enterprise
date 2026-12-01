@@ -284,11 +284,11 @@ describe('otorisasi', () => {
   });
   it('minimal satu admin aktif; PIN diverifikasi', () => {
     expect(err(() => updateUser(db, admin, admin.id, { is_active: false }))).toContain('minimal satu administrator');
-    setPin(db, admin, op.id, '1234');
+    setPin(db, admin, op.id, '12345678');
     expect(err(() => authenticate(db, op.id, '0000'))).toContain('Kata sandi salah');
-    expect(authenticate(db, op.id, '1234').id).toBe(op.id);
-    expect(err(() => setPin(db, op2, op.id, '9999'))).toContain('FORBIDDEN');
-    expect(err(() => setPin(db, admin, op.id, '12'))).toContain('4–12');
+    expect(authenticate(db, op.id, '12345678').id).toBe(op.id);
+    expect(err(() => setPin(db, op2, op.id, '99999999'))).toContain('FORBIDDEN');
+    expect(err(() => setPin(db, admin, op.id, '12'))).toContain('minimal 8');
   });
   it('operator mengubah metadata sendiri; nomor tetap', () => {
     const r = res('BERITA_ACARA', '2026-04-01');

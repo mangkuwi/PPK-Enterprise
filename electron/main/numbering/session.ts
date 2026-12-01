@@ -23,8 +23,12 @@ export function currentActor(db: DB): Actor {
     if (r && r.is_active) return keep(toActor(r))!;
     keep(null);
   }
-  // Browser tidak pernah masuk otomatis, kecuali mode server setelah masuk ke akun server PPK (sama seperti desktop).
-  if (w && !(getRawSetting(db, 'ppk_db_mode') === 'server' && w.server)) throw new NumberingError('LOGIN_REQUIRED', 'Masuk dengan akun Anda terlebih dahulu.');
+  // Browser tidak pernah masuk otomatis ke akun lokal. Di mode server, browser yang sudah masuk ke akun server PPK
+  // bekerja atas nama akun itu dengan peran operator (bukan akun lokal tanpa kata sandi, yang bisa administrator).
+  if (w) {
+    if (getRawSetting(db, 'ppk_db_mode') === 'server' && w.server) return { id: w.server.id, name: w.server.name, role: 'operator' };
+    throw new NumberingError('LOGIN_REQUIRED', 'Masuk dengan akun Anda terlebih dahulu.');
+  }
   if (!autoAllowed(db)) throw new NumberingError('LOGIN_REQUIRED', 'Masuk dengan akun Anda terlebih dahulu.');
   const last = getRawSetting(db, 'active_user_id');
   // Saat pertama kali, selalu administrator agar dialah yang membuat kata sandi pertama.

@@ -16,7 +16,7 @@ let db: DB; let s: PpkStore; let admin: Actor; let docId: string;
 beforeEach(() => {
   db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db); s = sqliteStore(db);
   admin = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
-  setPin(db, admin, admin.id, '123456');
+  setPin(db, admin, admin.id, '12345678');
   const tpl = db.prepare('SELECT id, name, content_json, layout_json FROM templates LIMIT 1').get() as { id: string; name: string; content_json: string; layout_json: string };
   docId = saveDocument(db, { template_id: null, template_name: tpl.name, category_id: null, title: 'Undangan Rapat', letter_number: 'UND-1', recipient: 'Kepala Dinas',
     subject: 'Rapat', doc_date: '2026-11-26', status: 'draft', content: JSON.parse(tpl.content_json), layout: JSON.parse(tpl.layout_json), header_text: '', footer_text: '',
@@ -112,10 +112,10 @@ describe('agenda PPK', () => {
   });
 
   it('penanggung jawab utama + pendukung, kunci versi, batal wajib alasan, tidak bisa dihapus', async () => {
-    const andi = createUser(db, admin, { name: 'Andi Pratama', role: 'operator', pin: '1111' });
-    const budi = createUser(db, admin, { name: 'Budi Santoso', role: 'operator', pin: '2222' });
+    const andi = createUser(db, admin, { name: 'Andi Pratama', role: 'operator', pin: '11111111' });
+    const budi = createUser(db, admin, { name: 'Budi Santoso', role: 'operator', pin: '22222222' });
     await setPpkRole(s, admin, andi.id, 'ppk'); await setPpkRole(s, admin, budi.id, 'staf');
-    createUser(db, admin, { name: 'Citra Tanpa Peran', role: 'operator', pin: '3333' });
+    createUser(db, admin, { name: 'Citra Tanpa Peran', role: 'operator', pin: '33333333' });
     expect((await agendaPeople(s, admin)).map((p) => p.name)).toEqual(['Administrator', 'Andi Pratama', 'Budi Santoso', 'Citra Tanpa Peran']);
     const a = await createAgenda(s, admin, input({ pic_user_id: andi.id, support_user_ids: [budi.id, andi.id] }));
     expect(a.pic?.name).toBe('Andi Pratama');
@@ -132,7 +132,7 @@ describe('agenda PPK', () => {
     expect(await listAgendas(s, admin, { include_cancelled: true })).toHaveLength(1);
     expect(() => db.prepare('DELETE FROM ppk_agendas').run()).toThrow(/tidak boleh dihapus/);
     // Pembaca tidak boleh membuat agenda.
-    const c = createUser(db, admin, { name: 'Citra', role: 'operator', pin: '3333' }); await setPpkRole(s, admin, c.id, 'pembaca');
+    const c = createUser(db, admin, { name: 'Citra', role: 'operator', pin: '33333333' }); await setPpkRole(s, admin, c.id, 'pembaca');
     await expect(createAgenda(s, { id: c.id, name: c.name, role: 'operator' }, input())).rejects.toThrow(/Peran Anda/);
     expect(db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action LIKE 'ppk.agenda.%'").get()).toEqual({ n: 3 });
   });
