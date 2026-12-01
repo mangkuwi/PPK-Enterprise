@@ -12,6 +12,7 @@ import { useSettings } from '@/hooks/useSettings';
 import { useActor } from '@/features/numbering/NumberingContext';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { ZoomButton } from '@/features/zoom/ZoomButton';
+import { cn } from '@/lib/utils';
 import { api, isWeb } from '@/services/api';
 import { renderPages } from '@/features/importer/ReportDialog';
 import { jakartaToday, formatDateID } from '@shared/date';
@@ -261,18 +262,18 @@ function Workspace({ id }: { id: string | null }) {
               </Field>
             </div>}
             <div>
-              <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold uppercase text-slate-600">Jadwal ({f.jadwal.length} hari)</span>
+              <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold uppercase text-slate-600">Jadwal kegiatan ({f.jadwal.length} hari){f.lampiran_jadwal ? ' · isi tabel Lampiran II' : ''}</span>
                 <Button size="sm" variant="ghost" onClick={() => set({ jadwal: [...f.jadwal, { ...f.jadwal[f.jadwal.length - 1] ?? { tanggal: jakartaToday(), mulai: '10.00', selesai: '', agenda: '' } }] })}><Plus size={14} />Tambah hari</Button></div>
               {f.jadwal.map((j, i) => {
                 const up = (p: Partial<JadwalRow>) => set({ jadwal: f.jadwal.map((x, k) => (k === i ? { ...x, ...p } : x)) });
                 return (
-                  <div key={i} className="mb-2 grid grid-cols-[8.5rem_3.5rem_4.5rem_4.5rem_1fr_auto] items-center gap-1 text-sm">
+                  <div key={i} className="mb-2 grid grid-cols-[8.5rem_3.5rem_4.5rem_4.5rem_1fr_auto] rounded border border-slate-200 p-2 items-center gap-1 text-sm">
                     <Input type="date" value={j.tanggal} onChange={(e) => up({ tanggal: e.target.value })} aria-label="Tanggal" />
                     <span className="text-slate-500">{dayName(j.tanggal)}</span>
                     <Input value={j.mulai} onChange={(e) => up({ mulai: e.target.value })} placeholder="10.00" aria-label="Mulai" />
                     <Input value={j.selesai} onChange={(e) => up({ selesai: e.target.value })} placeholder="Selesai" aria-label="Selesai" />
-                    <Input value={j.agenda} onChange={(e) => up({ agenda: e.target.value })} placeholder="Agenda hari ini" aria-label="Agenda" />
-                    <Button variant="ghost" size="icon" disabled={f.jadwal.length < 2} onClick={() => set({ jadwal: f.jadwal.filter((_, k) => k !== i) })} aria-label="Hapus hari"><Trash2 size={14} /></Button>
+                    <span /><Button variant="ghost" size="icon" disabled={f.jadwal.length < 2} onClick={() => set({ jadwal: f.jadwal.filter((_, k) => k !== i) })} aria-label="Hapus hari"><Trash2 size={14} /></Button>
+                    <Input className="col-span-full" value={j.agenda} onChange={(e) => up({ agenda: e.target.value })} placeholder={`Agenda hari ke-${i + 1} (kolom AGENDA di Lampiran II)`} aria-label="Agenda" />
                   </div>);
               })}
               <p className="text-xs text-slate-500">Di surat: Hari/ Tanggal: <b>{hariTanggal(f.jadwal.map((j) => j.tanggal)) || '-'}</b> · Waktu: <b>{v.WAKTU || waktu('', '', f.zona)}</b></p>
@@ -280,6 +281,15 @@ function Workspace({ id }: { id: string | null }) {
             <Field label="Agenda di surat" hint="Kosongkan untuk memakai agenda jadwal. Satu agenda per baris; lebih dari satu otomatis bernomor.">
               <Textarea rows={2} value={f.agenda.join('\n')} onChange={(e) => set({ agenda: lines(e.target.value) })} /></Field>
             <Switch checked={f.lampiran_jadwal} onChange={(x) => set({ lampiran_jadwal: x })} label="Lampiran II: tabel jadwal kegiatan" />
+            {f.lampiran_jadwal && <div className="overflow-x-auto">
+              <p className="mb-1 text-xs text-slate-500">Isi tabel Lampiran II diambil dari Jadwal kegiatan di atas (satu baris per hari). Tambah hari atau ubah agenda di sana.</p>
+              <table className="w-full border-collapse text-xs">
+                <thead><tr className="bg-slate-100">{['HARI, TANGGAL', 'WAKTU PELAKSANAAN', 'AGENDA'].map((h) => <th key={h} className="border px-2 py-1 text-left">{h}</th>)}</tr></thead>
+                <tbody>{(JSON.parse(v['@JADWAL'] || '[]') as Array<Record<string, string>>).map((r, i) => (
+                  <tr key={i}><td className="border px-2 py-1">{r.HARI_TANGGAL}</td><td className="border px-2 py-1">{r.WAKTU}</td>
+                    <td className={cn('border px-2 py-1', !r.AGENDA && 'bg-red-50 text-red-700')}>{r.AGENDA || 'Agenda belum diisi'}</td></tr>))}</tbody>
+              </table>
+            </div>}
           </Card>}
 
           {tab === 'C' && <Card className="space-y-3 p-4">
