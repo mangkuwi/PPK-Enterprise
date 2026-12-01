@@ -12,6 +12,7 @@ import { currentActor } from '../main/numbering/session';
 import { bindDocument, contextForTemplate, onDocumentDeleting, onDocumentStatus } from '../main/numbering/integration';
 import { recordForDocument } from '../main/numbering/records';
 import { denyReader } from '../main/ppk/server';
+import { assertEditable } from '../main/invitation/service';
 import { jakartaToday } from '@shared/date';
 
 export function registerDataHandlers() {
@@ -80,6 +81,7 @@ export function registerDataHandlers() {
   handle('documents:save', S.documentInput.extend({ number_record_id: S.id.nullish(), number_refs: S.numberRefs.optional() }), (input) => {
     const { number_record_id, number_refs, ...doc } = input;
     const db = getDb();
+    assertEditable(db, currentActor(db), doc.id);
     return db.transaction(() => {
       if (!doc.id && doc.template_id && !number_record_id && contextForTemplate(db, doc.template_id).register) {
         throw new Error('Template ini terhubung ke register penomoran, tetapi nomor belum dipilih. Pilih nomor yang tersedia dari Bank Nomor.');
@@ -105,6 +107,7 @@ export function registerDataHandlers() {
   handle('documents:duplicate', z.object({ id: S.id }), ({ id }) => repo.duplicateDocument(getDb(), id));
   handle('documents:setStatus', z.object({ id: S.id, status: z.enum(['draft', 'review', 'final']) }), ({ id, status }) => {
     const db = getDb();
+    if (status !== 'final') assertEditable(db, currentActor(db), id); // membuka kembali dokumen Final: administrator saja
     db.transaction(() => { repo.setDocumentStatus(db, id, status); if (recordForDocument(db, id)) onDocumentStatus(db, currentActor(db), id, status); })();
     return true;
   });
@@ -114,5 +117,9 @@ export function registerDataHandlers() {
     if (!v) throw new Error('Versi tidak ditemukan.');
     return v;
   });
-  handle('documents:restoreVersion', z.object({ id: S.id }), ({ id }) => repo.restoreVersion(getDb(), id));
+  handle('documents:restoreVersion', z.object({ id: S.id }), ({ id }) => {
+    const v = repo.getVersion(getDb(), id);
+    if (v) assertEditable(getDb(), currentActor(getDb()), v.document_id);
+    return repo.restoreVersion(getDb(), id);
+  });
 }

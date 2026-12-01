@@ -17,6 +17,7 @@ import { currentActor } from '../main/numbering/session';
 import { applyToValues, bindDocument, contextForTemplate, forcedValuesForDocument } from '../main/numbering/integration';
 import { recordForDocument } from '../main/numbering/records';
 import { denyReader } from '../main/ppk/server';
+import { assertEditable } from '../main/invitation/service';
 
 const fieldType = z.enum(['text', 'textarea', 'date', 'select', 'richtext', 'number']);
 const status = z.enum(['auto', 'confirm', 'confirmed', 'manual', 'rejected']);
@@ -94,6 +95,7 @@ export function registerImporterHandlers() {
   });
   handle('importer:regenerate', z.object({ id: S.id, values: z.record(z.string().max(100_000)) }), ({ id, values }) => {
     const db = getDb();
+    assertEditable(db, currentActor(db), id);
     const tid = (db.prepare('SELECT template_id t FROM documents WHERE id=?').get(id) as { t: string | null } | undefined)?.t;
     // Dokumen bernomor: nomor, tanggal, dan rujukan tertaut dipaksa ulang sehingga tidak dapat berubah lewat formulir.
     const forced = tid && recordForDocument(db, id) ? forcedValuesForDocument(db, id, tid, values) : values;

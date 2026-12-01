@@ -20,6 +20,7 @@ import type { Task, TaskInput } from '@shared/ppk/tasks';
 import type { ActivityItem } from '@shared/ppk/activity';
 import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryRow, AgendaHome, AgendaInput, InboxCategory, InvitationDetail, InvitationFile, InvitationRow, InvitationStatus } from '@shared/ppk/agenda';
 import type { DeliveryLog, Recipient } from '@shared/whatsapp';
+import type { InvitationForm, PenerimaGroup, UndanganDetail, UndanganSummary } from '@shared/invitation';
 
 export interface PpkServerConf { host: string; port: number; database: string; user: string; password: string }
 export interface PpkServerState { schema: number | null; users: number; data_rows: number }
@@ -52,7 +53,8 @@ const PICK: Record<string, { accept: string; canceled: unknown }> = {
   'numbering:importPick': { accept: '.xlsx', canceled: { canceled: true } },
   'ppk:import:pick': { accept: '.xlsx', canceled: { canceled: true } },
   'ppk:invitations:upload': { accept: DOC, canceled: null },
-  'ppk:agendas:uploadReport': { accept: DOC, canceled: null }
+  'ppk:agendas:uploadReport': { accept: DOC, canceled: null },
+  'undangan:importExcel': { accept: '.xlsx', canceled: null }
 };
 
 function pickFile(accept: string): Promise<File | null> {
@@ -147,6 +149,17 @@ export const api = {
     set: (v: Record<string, string>) => call<Settings>('settings:set', v),
     chooseDir: (purpose: 'export' | 'backup') => call<{ canceled: boolean; path?: string }>('settings:chooseDir', { purpose }),
     setAiKey: (key: string) => call<Settings>('settings:setAiKey', { key })
+  },
+  undangan: {
+    list: () => call<UndanganSummary[]>('undangan:list'),
+    get: (id: string) => call<UndanganDetail>('undangan:get', { id }),
+    save: (id: string | null, form: InvitationForm, number_record_id: string | null) => call<UndanganDetail>('undangan:save', { id, form, number_record_id }),
+    setStatus: (id: string, status: DocStatus, reason?: string) => call<UndanganDetail>('undangan:setStatus', { id, status, reason }),
+    cancel: (id: string, reason: string) => call<UndanganDetail>('undangan:cancel', { id, reason }),
+    duplicate: (id: string) => call<UndanganDetail>('undangan:duplicate', { id }),
+    clearAll: () => call<{ documents: number; backup: string }>('undangan:clearAll', { confirm: 'HAPUS' }),
+    preview: (id: string) => call<string>('undangan:preview', { id }),
+    importExcel: () => call<PenerimaGroup[] | null>('undangan:importExcel')
   },
   numbering: {
     whoami: () => call<{ actor: Actor | null; users: AppUser[]; setup: boolean }>('numbering:whoami'),

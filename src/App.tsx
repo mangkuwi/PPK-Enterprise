@@ -8,6 +8,7 @@ import TemplateEditorPage from './pages/TemplateEditorPage';
 import GeneratorPage from './pages/GeneratorPage';
 import ArchivePage from './pages/ArchivePage';
 import DocumentPage from './pages/DocumentPage';
+import InvitationPage from './pages/InvitationPage';
 import SettingsPage from './pages/SettingsPage';
 import BankNomorPage from './pages/BankNomorPage';
 import ImporterUploadPage from './pages/ImporterUploadPage';
@@ -48,6 +49,8 @@ export default function App() {
           <Route path="/templates/:id" element={<TemplateEditorPage />} />
           <Route path="/archive" element={<ArchivePage />} />
           <Route path="/documents/:id" element={<DocumentPage />} />
+          <Route path="/undangan" element={<InvitationPage />} />
+          <Route path="/undangan/:id" element={<InvitationPage />} />
           <Route path="/importer" element={<ImporterUploadPage />} />
           <Route path="/importer/analyze" element={<ImporterUploadPage pendingOnly />} />
           <Route path="/importer/review" element={<ImporterLatestPage />} />

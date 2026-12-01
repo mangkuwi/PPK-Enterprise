@@ -1,6 +1,7 @@
 import { registerDataHandlers } from './data';
 import { registerFileHandlers } from './files';
 import { registerImporterHandlers } from './importer';
+import { registerInvitationHandlers } from './invitation';
 import { registerNumberingHandlers } from './numbering';
 import { registerPpkHandlers } from './ppk';
 import { registerSettingsHandlers } from './settings';
@@ -12,6 +13,7 @@ export function registerIpc() {
   registerFileHandlers();
   registerSettingsHandlers();
   registerImporterHandlers();
+  registerInvitationHandlers();
   registerNumberingHandlers();
   registerPpkHandlers();
   registerWhatsAppHandlers();
