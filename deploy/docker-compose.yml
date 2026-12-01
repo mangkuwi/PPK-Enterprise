@@ -20,6 +20,7 @@ services:
     restart: unless-stopped
     network_mode: service:caddy
     depends_on: [caddy]
+    init: true # xvfb-run dan proses anak Electron butuh init yang meneruskan sinyal dan membersihkan proses
     environment:
       PPK_ADMIN_PASSWORD: ${PPK_ADMIN_PASSWORD:-}
     volumes:
