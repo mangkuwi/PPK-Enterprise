@@ -386,6 +386,13 @@ export const api = {
     test: () => call<{ host: string; type: number }>('zoom:test'),
     create: (i: ZoomMeetingInput) => call<ZoomMeeting>('zoom:create', i)
   },
+  sid: {
+    status: () => call<{ enabled: boolean; auth_id: string; key_set: boolean }>('sid:status'),
+    configure: (c: { enabled: boolean; auth_id: string; auth_key: string }) => call<boolean>('sid:configure', c),
+    forget: () => call<boolean>('sid:forget'),
+    test: () => call<{ user: string }>('sid:test'),
+    shorten: (long_url: string, alias?: string) => call<{ short_url: string; alias_applied: boolean }>('sid:shorten', { long_url, alias })
+  },
   ai: {
     run: (action: AiAction, text: string) => call<{ text: string; warnings: string[] }>('ai:run', { action, text, consent: true })
   }

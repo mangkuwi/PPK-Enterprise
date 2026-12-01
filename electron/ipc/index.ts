@@ -7,6 +7,7 @@ import { registerPpkHandlers } from './ppk';
 import { registerSettingsHandlers } from './settings';
 import { registerWhatsAppHandlers } from './whatsapp';
 import { registerZoomHandlers } from './zoom';
+import { registerSidHandlers } from './sid';
 import { registerWebHandlers } from './web';
 
 export function registerIpc() {
@@ -19,5 +20,6 @@ export function registerIpc() {
   registerPpkHandlers();
   registerWhatsAppHandlers();
   registerZoomHandlers();
+  registerSidHandlers();
   registerWebHandlers(); // terakhir: memakai semua handler yang sudah terdaftar
 }
