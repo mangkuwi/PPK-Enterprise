@@ -19,6 +19,7 @@ import {
   agendaTime, dayName, emptyInvitation, icsFor, parafRows, shortAlias, hariTanggal, outputs, tokenValues, validateInvitation, waktu,
   type UndanganDetail, type InvitationForm, type JadwalRow, type PenerimaGroup, type ParafRow
 } from '@shared/invitation';
+import { normalizeWaPhone, waLink } from '@shared/whatsapp';
 
 export default function InvitationPage() {
   const { id } = useParams();
@@ -372,7 +373,10 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
       if (!base) throw new Error('Nyalakan Akses dari HP / Browser (Pengaturan → Umum) agar PPK bisa membuka tautan.');
       const ppk = contacts.data?.[0];
       const text = `Yth. ${ppk?.name ?? 'Bapak/Ibu PPK'}, mohon persetujuan Surat Undangan "${d.form.judul}" (${d.number?.number_text ?? 'belum bernomor'}). Buka: ${base}/#/undangan/${id}`;
-      await api.whatsapp.open({ phone: phone || ppk?.phone || '', text, target: isWeb() ? 'web' : 'desktop', recipient: ppk?.name ?? 'PPK', document_id: id, pdf_sha256: null });
+      const e164 = normalizeWaPhone(phone || ppk?.phone || '');
+      if (!e164) throw new Error('Isi nomor WhatsApp PPK yang valid, mis. 0812-3456-7890 (atau simpan di Pengaturan PPK → Akun Staf).');
+      // wa.me dibuka di perangkat pengguna (WhatsApp Web / aplikasi HP); wa:open membuka di komputer server bila mode browser.
+      window.open(waLink(e164, text, 'web'), '_blank', 'noopener');
     } catch (e) { toast(errMsg(e), 'error'); }
   };
   return (
