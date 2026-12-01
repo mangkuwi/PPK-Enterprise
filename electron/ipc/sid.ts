@@ -36,7 +36,7 @@ export function registerSidHandlers() {
 
   handle('sid:configure', z.object({ enabled: z.boolean(), auth_id: z.string().trim().max(200).regex(/^[A-Za-z0-9_.-]*$/, 'X-Auth-Id hanya huruf, angka, ., - atau _.'), auth_key: z.string().max(500) }), (i) => {
     const a = currentActor(db()); requireAdmin(a);
-    const key = i.auth_key.trim();
+    const key = i.auth_key.replace(/\s+/g, ''); // salinan dari dasbor kadang membawa spasi/baris baru
     if (key) {
       if (!safeStorage.isEncryptionAvailable()) throw new Error('Penyimpanan aman sistem operasi tidak tersedia; X-Auth-Key tidak disimpan.');
       setSettings(db(), { [KEY]: safeStorage.encryptString(key).toString('base64') });

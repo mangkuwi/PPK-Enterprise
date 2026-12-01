@@ -13,7 +13,9 @@ async function call(c: SidConfig, f: Fetch, method: string, path: string, body: 
 }
 
 function fail(status: number, j: Record<string, unknown>, what: string): never {
-  if (status === 401 || status === 403) throw new Error('s.id menolak kredensial. Periksa X-Auth-Id dan X-Auth-Key di Pengaturan → s.id.');
+  // Sertakan jawaban asli s.id agar penyebab (kunci salah, akses API v1 belum aktif, diblokir) bisa dibedakan.
+  const said = String(j.message ?? j.error ?? '').slice(0, 200);
+  if (status === 401 || status === 403) throw new Error(`s.id menolak kredensial (${status}${said ? `: ${said}` : ''}). Pastikan akses API v1 sudah diaktifkan di akun s.id, lalu salin ulang X-Auth-Id dan X-Auth-Key dari home.s.id/dashboard/api (keduanya tidak tertukar).`);
   if (status === 429) throw new Error('Batas permintaan s.id tercapai. Coba lagi sebentar lagi.');
   throw new Error(`s.id menolak ${what} (${status}): ${String(j.message ?? 'tanpa keterangan')}`);
 }

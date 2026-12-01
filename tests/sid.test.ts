@@ -32,7 +32,8 @@ describe('s.id', () => {
   it('validasi masukan, kredensial salah, dan timeout', async () => {
     await expect(sidShorten(conf, fake().f, { long_url: 'zoom.us/j/1' })).rejects.toThrow(/https:\/\//);
     await expect(sidShorten(conf, fake().f, { long_url: zoomUrl, alias: 'ada spasi' })).rejects.toThrow(/huruf, angka/);
-    await expect(sidTest(conf, fake(json(401, {})).f)).rejects.toThrow(/menolak kredensial/);
+    await expect(sidTest(conf, fake(json(401, {})).f)).rejects.toThrow(/menolak kredensial \(401\)/);
+    await expect(sidTest(conf, fake(json(403, { message: 'API access disabled' })).f)).rejects.toThrow(/\(403: API access disabled\).*API v1/);
     const hang: Fetch = (_u, init) => new Promise((_, rej) => init.signal!.addEventListener('abort', () => rej(init.signal!.reason)));
     await expect(sidTest(conf, hang, 50)).rejects.toThrow(/s.id tidak merespons/);
   });

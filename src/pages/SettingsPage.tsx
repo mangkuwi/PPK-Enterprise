@@ -189,7 +189,7 @@ function ZoomCard() {
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (st.data) setF((x) => ({ ...x, enabled: st.data!.enabled, account_id: st.data!.account_id, client_id: st.data!.client_id, host_email: st.data!.host_email })); }, [st.data]);
   const run = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); try { await fn(); toast(ok, 'success'); setF((x) => ({ ...x, client_secret: '' })); st.reload(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
-  const test = async () => { setBusy(true); try { const r = await api.zoom.test(); toast(`Terhubung ke Zoom. Host: ${r.host}${r.type === 1 ? ' (akun Basic: meeting dibatasi 40 menit)' : ''}.`, r.type === 1 ? 'info' : 'success'); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
+  const test = async () => { setBusy(true); try { await api.zoom.configure(f); setF((x) => ({ ...x, client_secret: '' })); st.reload(); const r = await api.zoom.test(); toast(`Terhubung ke Zoom. Host: ${r.host}${r.type === 1 ? ' (akun Basic: meeting dibatasi 40 menit)' : ''}.`, r.type === 1 ? 'info' : 'success'); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
   return (
     <Card className="space-y-3 p-4 xl:col-span-2">
       <h2 className="font-semibold text-navy-900">Zoom (opsional)</h2>
@@ -204,7 +204,7 @@ function ZoomCard() {
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={busy} onClick={() => run(() => api.zoom.configure(f), 'Pengaturan Zoom disimpan.')}>Simpan</Button>
-        {st.data?.secret_set && <Button variant="outline" disabled={busy} onClick={test}>Uji koneksi</Button>}
+        {(st.data?.secret_set || f.client_secret) && <Button variant="outline" disabled={busy} onClick={test}>Simpan &amp; uji koneksi</Button>}
         {st.data?.secret_set && <Button variant="ghost" disabled={busy} onClick={() => run(() => api.zoom.forget(), 'Client Secret dihapus dan Zoom dinonaktifkan.')}>Hapus secret</Button>}
       </div>
     </Card>
@@ -219,7 +219,7 @@ function SidCard() {
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (st.data) setF((x) => ({ ...x, enabled: st.data!.enabled, auth_id: st.data!.auth_id })); }, [st.data]);
   const run = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); try { await fn(); toast(ok, 'success'); setF((x) => ({ ...x, auth_key: '' })); st.reload(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
-  const test = async () => { setBusy(true); try { const r = await api.sid.test(); toast(`Terhubung ke s.id sebagai ${r.user}.`, 'success'); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
+  const test = async () => { setBusy(true); try { await api.sid.configure(f); setF((x) => ({ ...x, auth_key: '' })); st.reload(); const r = await api.sid.test(); toast(`Terhubung ke s.id sebagai ${r.user}.`, 'success'); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); } };
   return (
     <Card className="space-y-3 p-4 xl:col-span-2">
       <h2 className="font-semibold text-navy-900">s.id (opsional)</h2>
@@ -232,7 +232,7 @@ function SidCard() {
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={busy} onClick={() => run(() => api.sid.configure(f), 'Pengaturan s.id disimpan.')}>Simpan</Button>
-        {st.data?.key_set && <Button variant="outline" disabled={busy} onClick={test}>Uji koneksi</Button>}
+        {(st.data?.key_set || f.auth_key) && <Button variant="outline" disabled={busy} onClick={test}>Simpan &amp; uji koneksi</Button>}
         {st.data?.key_set && <Button variant="ghost" disabled={busy} onClick={() => run(() => api.sid.forget(), 'X-Auth-Key dihapus dan s.id dinonaktifkan.')}>Hapus kunci</Button>}
       </div>
     </Card>
