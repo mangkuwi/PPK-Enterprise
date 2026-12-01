@@ -1,3 +1,4 @@
+import { jakartaToday } from '@shared/date';
 import { randomUUID } from 'node:crypto';
 import type { DB } from '../db';
 import type { Actor, AvailableQuery, BatchPreview, MigrationReview, NextInfo, NumberBatch, NumberEvent, NumberRecord, RecordPage, RecordQuery, Register, RegisterSummary, NumberStatus } from '@shared/numbering';
@@ -333,7 +334,8 @@ export function listAvailable(db: DB, q: AvailableQuery): NumberRecord[] {
 }
 
 /** Tanggal acuan 'berikutnya': hari ini bila tahun berjalan, selain itu 1 Januari tahun tsb. */
-const todayIso = (year: number) => { const d = clock.now(); return d.getFullYear() === year ? `${year}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : `${year}-01-01`; };
+// WIB, bukan zona waktu komputer server (VPS biasanya UTC).
+const todayIso = (year: number) => { const t = jakartaToday(clock.now()); return t.startsWith(`${year}-`) ? t : `${year}-01-01`; };
 
 export function summaries(db: DB, year: number): RegisterSummary[] {
   return listRegisters(db).map((register) => {

@@ -1,3 +1,4 @@
+import { jakartaToday } from '@shared/date';
 /**
  * Modul PPK di PostgreSQL (Tahap 6, multiuser LAN). Hanya tabel PPK + pengguna + audit yang pindah ke server;
  * modul dokumen dan penomoran tetap di SQLite lokal tiap komputer (keputusan Fase 0, jalur A).
@@ -21,7 +22,7 @@ const types = {
 };
 
 export function createPool(c: PgConfig): pg.Pool {
-  const pool = new pg.Pool({ ...c, max: 5, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000, types, application_name: 'PPK Management' });
+  const pool = new pg.Pool({ ...c, max: 5, connectionTimeoutMillis: 5000, statement_timeout: 120_000, idleTimeoutMillis: 30000, types, application_name: 'PPK Management' });
   pool.on('error', () => { /* koneksi menganggur putus (server restart); pool membuat koneksi baru saat dipakai */ });
   return pool;
 }
@@ -263,7 +264,7 @@ export async function initFreshServer(pool: pg.Pool, admin: { id: string; name: 
   try {
     await c.query('BEGIN');
     for (const stmt of SEED.split(';').map((x) => x.trim()).filter(Boolean)) await c.query(stmt, [now]);
-    await c.query('INSERT INTO ppk_fiscal_years (id, year, created_at, updated_at) VALUES (md5(random()::text), $1, $2, $2)', [new Date().getFullYear(), now]);
+    await c.query('INSERT INTO ppk_fiscal_years (id, year, created_at, updated_at) VALUES (md5(random()::text), $1, $2, $2)', [Number(jakartaToday().slice(0, 4)), now]);
     await c.query("INSERT INTO app_users (id, name, role, pin_hash, pin_salt, is_active, created_at) VALUES ($1,$2,'admin',$3,$4,1,$5)", [admin.id, admin.name, hash(pin, salt), salt, now]);
     await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK').catch(() => undefined); throw e; } finally { c.release(); }
