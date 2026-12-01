@@ -20,6 +20,7 @@ import type { Task, TaskInput } from '@shared/ppk/tasks';
 import type { ActivityItem } from '@shared/ppk/activity';
 import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryRow, AgendaHome, AgendaInput, InboxCategory, InvitationDetail, InvitationFile, InvitationRow, InvitationStatus } from '@shared/ppk/agenda';
 import type { DeliveryLog, Recipient } from '@shared/whatsapp';
+import type { ZoomMeeting, ZoomMeetingInput } from '@shared/zoom';
 
 export interface PpkServerConf { host: string; port: number; database: string; user: string; password: string }
 export interface PpkServerState { schema: number | null; users: number; data_rows: number; owner: boolean }
@@ -355,6 +356,13 @@ export const api = {
     cloudConfigure: (c: { enabled: boolean; phone_number_id: string; api_version: string; token: string }) => call<boolean>('wa:cloudConfigure', c),
     cloudForget: () => call<boolean>('wa:cloudForget'),
     cloudSend: (i: { document_id: string; phone: string; recipient: string; caption: string; pdf_path: string }) => call<DeliveryLog>('wa:cloudSend', i)
+  },
+  zoom: {
+    status: () => call<{ enabled: boolean; account_id: string; client_id: string; host_email: string; secret_set: boolean }>('zoom:status'),
+    configure: (c: { enabled: boolean; account_id: string; client_id: string; host_email: string; client_secret: string }) => call<boolean>('zoom:configure', c),
+    forget: () => call<boolean>('zoom:forget'),
+    test: () => call<{ host: string; type: number }>('zoom:test'),
+    create: (i: ZoomMeetingInput) => call<ZoomMeeting>('zoom:create', i)
   },
   ai: {
     run: (action: AiAction, text: string) => call<{ text: string; warnings: string[] }>('ai:run', { action, text, consent: true })
