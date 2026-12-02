@@ -15,6 +15,7 @@ import { dataImportTemplate, runDataImport } from '../main/ppk/dataImport';
 import { ppkReport, reportSheets } from '../main/ppk/reports';
 import { addSp2d, sp2dReport, voidSp2d } from '../main/ppk/sp2d';
 import { agendaConflicts, agendaHistory, agendaPeople, createAgenda, deleteAgenda, getAgenda, restoreAgenda, listAgendas, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda, verifyAgenda } from '../main/ppk/agenda';
+import { MAX_PACKAGE, readBillPackage } from '../main/ppk/billPackage';
 import { MAX_FILE, agendaReports, fileContent, getInvitation, invitationFiles, markInvitation, readInvitationPdf, uploadInvitation, uploadReport } from '../main/ppk/inbox';
 import { relatedDocuments } from '../main/ppk/documents';
 import { archiveTask, listTasks, saveTask, setTaskDone } from '../main/ppk/tasks';
@@ -133,6 +134,13 @@ export function registerPpkHandlers() {
   handle('ppk:bills:setStatus', z.object({ id: S.id, status: z.enum(['diverifikasi', 'dibatalkan']), reason: text(500) }), ({ id, status, reason }) => setBillStatus(st(), actor(), id, status, reason));
   handle('ppk:bills:addPayment', z.object({ bill_funding_id: S.id, payment: z.object({ channel: z.enum(PAYMENT_CHANNELS), reference_number: text(100), payment_date: day, amount: money, notes: text(1000) }) }),
     ({ bill_funding_id, payment }) => addPayment(st(), actor(), bill_funding_id, payment));
+  handle('ppk:bills:readPackage', z.object({ fiscal_year_id: S.id }), async ({ fiscal_year_id }) => {
+    const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'Paket tagihan', extensions: ['zip', 'pdf'] }] });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const f = res.filePaths[0];
+    if (fs.statSync(f).size > MAX_PACKAGE) throw new Error('Ukuran file maksimal 50 MB.');
+    return readBillPackage(st(), actor(), fiscal_year_id, { filename: path.basename(f), content: fs.readFileSync(f) });
+  });
   handle('ppk:bills:payments', z.object({ fiscal_year_id: S.id }), ({ fiscal_year_id }) => listPayments(st(), actor(), fiscal_year_id));
 
   // Ekspor Excel memakai filter yang sama dengan halaman, jadi isi berkas = yang tampil di layar.

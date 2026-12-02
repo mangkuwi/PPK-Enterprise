@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Ban, CheckCircle2, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
+import { Ban, CheckCircle2, FileArchive, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ import { budgetLabel } from '@shared/ppk/budget';
 import { activePpk } from '@shared/ppk/master';
 import { proposeTax, type FakturCode } from '@shared/ppk/tax';
 import { jakartaToday } from '@shared/date';
+import type { BillPackageResult, CheckStatus } from '@shared/ppk/billPackage';
 import {
   BILL_STATUS_LABEL, PAYMENT_CHANNELS, billStage, fundingOrder, splitByRemaining,
   type Bill, type BillFundingRow, type BillFundingView, type BillInput, type BillStatus, type PaymentChannel, type PaymentInput
@@ -158,6 +159,31 @@ export default function BillsPage() {
   );
 }
 
+const CHECK_TONE: Record<CheckStatus, { mark: string; cls: string }> = {
+  ok: { mark: '✓', cls: 'text-green-700' }, beda: { mark: '!', cls: 'text-red-700' }, kosong: { mark: '–', cls: 'text-amber-700' }
+};
+
+/** Hasil baca paket: dokumen yang dikenali dan cek silang. Semua isian tetap wajib diperiksa staf. */
+function PackageReport({ r }: { r: BillPackageResult }) {
+  return (
+    <div className="mt-3 space-y-2 text-sm">
+      <p className="font-medium text-amber-800">Perlu verifikasi: isian terbaca otomatis dari teks dokumen.</p>
+      {!!r.docs.length && <p className="text-slate-600">Dokumen dikenali ({r.docs.length}): {r.docs.map((d, i) =>
+        <span key={i} title={`${d.file}, hal. ${d.pages.join(', ')}`}>{i ? ', ' : ''}{d.label}</span>)}.</p>}
+      {!!r.unread.length && <p className="text-amber-800">Tidak terbaca: {r.unread.join('; ')}.</p>}
+      <ul className="space-y-1">
+        {r.checks.map((c, i) => (
+          <li key={i} className="flex gap-2">
+            <span aria-hidden className={cn('w-4 shrink-0 text-center font-bold', CHECK_TONE[c.status].cls)}>{CHECK_TONE[c.status].mark}</span>
+            <span><span className={cn('font-medium', c.status === 'beda' && 'text-red-700')}>{c.label}</span>
+              <span className="sr-only"> ({c.status === 'ok' ? 'sesuai' : c.status === 'beda' ? 'perlu dicek' : 'tidak ada data'})</span>: <span className="text-slate-600">{c.detail}</span></span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: string; bill: Bill | null; onClose: () => void; onSaved: (b: Bill) => void }) {
   const { toast } = useFeedback(); const warn = useWarnings();
   const contracts = useAsync(() => api.ppk.contracts.list({ fiscal_year_id: fiscalYearId }), [fiscalYearId]);
@@ -185,6 +211,19 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
   const rows = funding ?? own.data?.funding.map(({ budget_line_id, amount }) => ({ budget_line_id, amount })) ?? [];
   const [manualTax, setManualTax] = useState(!!bill);
   const [busy, setBusy] = useState(false);
+  const [pkg, setPkg] = useState<BillPackageResult | null>(null);
+  const readPackage = async () => {
+    setBusy(true);
+    try {
+      const r = await api.ppk.bills.readPackage(fiscalYearId);
+      if (!r) return;
+      setPkg(r);
+      setV((x) => ({ ...x, ...r.values, received_date: x.received_date ?? today(), ppn: null, pph23: null }));
+      setManualTax(false);
+      if (r.values.contract_id && r.values.contract_id !== v.contract_id) setFunding([]);
+      toast(r.docs.length ? 'Paket terbaca. Periksa isian dan hasil cek sebelum menyimpan.' : 'Tidak ada dokumen tagihan yang dikenali; isi manual.', r.docs.length ? 'success' : 'error');
+    } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+  };
   const set = <K extends keyof BillInput>(k: K, val: BillInput[K]) => setV((x) => ({ ...x, [k]: val }));
   const d = (k: 'bill_date' | 'received_date' | 'period_start' | 'period_end' | 'ba_date') => ({ value: v[k] ?? '', onChange: (e: { target: { value: string } }) => set(k, (e.target.value || null) as never) });
 
@@ -220,6 +259,15 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent wide title={bill ? `Ubah Tagihan — ${bill.bill_number}` : 'Tambah Tagihan'} description="Tagihan tersimpan sebagai draf. Setelah diverifikasi, isinya terkunci."
         footer={<><Button variant="outline" onClick={onClose}>Batal</Button><Button disabled={busy || !ready} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan'}</Button></>}>
+        {!bill && (
+          <div className="mb-4 rounded-md border border-slate-200 bg-slate-50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-slate-600">Punya paket tagihan dari penyedia (ZIP atau PDF)? Isian di bawah bisa dibaca dari teks dokumennya.</p>
+              <Button size="sm" variant="outline" disabled={busy} onClick={readPackage}><FileArchive size={14} />Baca paket tagihan</Button>
+            </div>
+            {pkg && <PackageReport r={pkg} />}
+          </div>
+        )}
         <div className="grid gap-3 md:grid-cols-3">
           <Field label="Kontrak" required className="md:col-span-2">
             <Select value={v.contract_id} onChange={(e) => { set('contract_id', e.target.value); setFunding([]); }} disabled={!!bill}>
