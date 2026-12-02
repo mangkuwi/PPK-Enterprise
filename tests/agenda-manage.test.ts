@@ -179,6 +179,13 @@ describe('agenda otomatis dari PDF undangan', () => {
     await expect(verifyAgenda(s, budi, a.id)).rejects.toThrow(/tidak perlu/);
     expect((await agendaHistory(s, admin, a.id)).map((h) => h.action)).toEqual(['agenda.auto', 'agenda.verify']);
   });
+  it('PDF yang sama diunggah ulang: agenda tetap dibuat bila unggahan pertama belum punya agenda', async () => {
+    const pdf = fs.readFileSync('tests/fixtures/undangan-dinas-contoh.pdf');
+    const u = await uploadInvitation(s, budi, { filename: 'a.pdf', content: pdf });
+    await deleteAgenda(s, admin, u.agenda_id!, 'uji unggah ulang');
+    const again = await uploadInvitation(s, budi, { filename: 'b.pdf', content: pdf });
+    expect([again.duplicate_of, !!again.agenda_id]).toEqual([u.id, true]);
+  });
 });
 
 describe('hapus agenda (bisa dikembalikan)', () => {
