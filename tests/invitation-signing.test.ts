@@ -12,7 +12,7 @@ import { setPpkRole } from '../electron/main/ppk/access';
 import { listAgendas } from '../electron/main/ppk/agenda';
 import { getDocumentDocx } from '../electron/main/importer-service';
 import { Zip } from '../electron/main/ooxml/zip';
-import { approveInvitation, getInvitation, listInvitations, noteCancellation, parafInvitation, saveInvitation, setInvitationStatus } from '../electron/main/invitation/service';
+import { approveInvitation, getInvitation, listInvitations, noteCancellation, parafInvitation, previewInvitationDocx, saveInvitation, setInvitationStatus } from '../electron/main/invitation/service';
 import { allSpecimens, mySpecimens, revokeSpecimen, uploadSpecimen } from '../electron/main/invitation/specimens';
 import { agendasFromInvitation, cancelInvitationAgendas } from '../electron/main/invitation/agenda';
 import { emptyInvitation, icsFor, nameMatches, type InvitationForm } from '../shared/invitation';
@@ -74,6 +74,10 @@ describe('paraf & tanda tangan elektronik', () => {
     parafInvitation(db, budi, id);
     expect(err(() => parafInvitation(db, budi, id))).toMatch(/sudah membubuhkan/);
     expect(media(id)).toEqual(['word/media/sig-p0.png']);
+    const pv = (f: InvitationForm) => Zip.read(previewInvitationDocx(db, id, f, n.id)).names().filter((x) => x.startsWith('word/media/sig-'));
+    expect(pv(getInvitation(db, id).form)).toEqual(['word/media/sig-p0.png']); // pratinjau isian sama: paraf ikut
+    expect(pv({ ...getInvitation(db, id).form, judul: 'Diubah' })).toEqual([]); // isian diketik berubah: paraf tidak ikut
+    expect(Zip.read(previewInvitationDocx(db, null, form({ paraf: [{ nama: 'Erwin', jabatan: 'Staf' }] }), null)).text('word/document.xml')).toContain('Erwin');
     expect(listInvitations(db, { id: budi.id, isPpk: false })[0].menunggu).toBeNull();
 
     // isian diubah → paraf gugur, gambar hilang, harus diparaf ulang

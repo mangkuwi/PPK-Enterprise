@@ -89,9 +89,12 @@ export function registerInvitationHandlers() {
     addBackupHistory(db(), { path: dest, size_bytes: size, type: 'full', note: 'Sebelum hapus data surat undangan' });
     return { ...inv.clearInvitations(db(), a), backup: dest };
   });
-  handle('undangan:preview', z.object({ id: S.id }), async ({ id }) => {
+  // Dengan form: pratinjau isian yang sedang diketik (belum disimpan). Tanpa form: berkas tersimpan.
+  handle('undangan:preview', z.object({ id: S.id.nullish(), form: form.optional(), number_record_id: S.id.nullish() }), async (i) => {
     if (!findSoffice()) throw new Error('Pratinjau PDF membutuhkan LibreOffice. Instal LibreOffice, atau unduh DOCX lalu buka di Word.');
-    const d = getDocumentDocx(db(), id);
+    if (i.form) return (await docxToPdf(inv.previewInvitationDocx(db(), i.id ?? null, i.form, i.number_record_id ?? null))).toString('base64');
+    if (!i.id) throw new Error('Surat undangan tidak ditemukan.');
+    const d = getDocumentDocx(db(), i.id);
     if (!d.buf) throw new Error('Surat undangan belum memiliki berkas Word.');
     return (await docxToPdf(d.buf)).toString('base64');
   });
