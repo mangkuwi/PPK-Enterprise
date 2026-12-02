@@ -1,3 +1,4 @@
+import { formatWaPhone } from '@shared/whatsapp';
 import { useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
@@ -158,6 +159,7 @@ function AccountsTab({ canAdmin }: { canAdmin: boolean }) {
   const users = useAsync(() => api.ppk.users(), []);
   const [name, setName] = useState(''); const [pw, setPw] = useState(''); const [role, setRole] = useState<PpkRole>('staf');
   const [resetFor, setResetFor] = useState<string | null>(null); const [newPw, setNewPw] = useState('');
+  const [phoneFor, setPhoneFor] = useState<string | null>(null); const [phone, setPhone] = useState('');
   const roles = PPK_ROLES.filter((r) => canAdmin || r !== 'admin');
   const act = async (f: () => Promise<unknown>, ok: string) => { try { await f(); toast(ok, 'success'); users.reload(); return true; } catch (e) { toast(errMsg(e), 'error'); return false; } };
   const create = async (e: React.FormEvent) => {
@@ -183,7 +185,7 @@ function AccountsTab({ canAdmin }: { canAdmin: boolean }) {
       {!!users.data?.length && (
         <Card className="overflow-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Pengguna</th><th className="px-3 py-2 text-left">Peran PPK</th><th className="px-3 py-2 text-left">Kata sandi</th><th className="px-3 py-2 text-left">Status</th><th className="px-3 py-2 text-right">Tindakan</th></tr></thead>
+            <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Pengguna</th><th className="px-3 py-2 text-left">Peran PPK</th><th className="px-3 py-2 text-left">WhatsApp</th><th className="px-3 py-2 text-left">Kata sandi</th><th className="px-3 py-2 text-left">Status</th><th className="px-3 py-2 text-right">Tindakan</th></tr></thead>
             <tbody>{users.data.map((u) => {
               const self = u.id === access?.user_id;
               const locked = !canAdmin && (u.app_role === 'admin' || u.ppk_role === 'admin');
@@ -193,6 +195,12 @@ function AccountsTab({ canAdmin }: { canAdmin: boolean }) {
                   <td className="px-3 py-2">{u.app_role === 'admin' ? <span>{PPK_ROLE_LABEL.admin} <span className="text-xs text-slate-500">(administrator aplikasi)</span></span> : locked || self ? (u.ppk_role ? PPK_ROLE_LABEL[u.ppk_role] : 'Tanpa akses') : (
                     <Select className="w-40" value={u.ppk_role ?? ''} onChange={(e) => void act(() => api.ppk.setRole(u.id, (e.target.value || null) as PpkRole | null), 'Peran diperbarui.')} aria-label={`Peran PPK ${u.name}`}>
                       <option value="">Tanpa akses</option>{roles.map((r) => <option key={r} value={r}>{PPK_ROLE_LABEL[r]}</option>)}</Select>)}</td>
+                  <td className="px-3 py-2">{phoneFor === u.id ? <div className="flex items-center gap-1">
+                      <Input className="w-36" inputMode="tel" placeholder="0812-3456-7890" aria-label={`Nomor WhatsApp ${u.name}`} value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus />
+                      <Button size="sm" onClick={() => void act(() => api.ppk.accounts.setPhone(u.id, phone), phone.trim() ? 'Nomor WhatsApp disimpan.' : 'Nomor WhatsApp dihapus.').then((ok) => ok && setPhoneFor(null))}>Simpan</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setPhoneFor(null)}>Batal</Button></div>
+                    : <button type="button" className="text-left underline decoration-dotted disabled:no-underline" disabled={locked} title={locked ? undefined : 'Ubah nomor WhatsApp'} onClick={() => { setPhoneFor(u.id); setPhone(u.phone ? formatWaPhone(u.phone) : ''); }}>
+                      {u.phone ? formatWaPhone(u.phone) : <span className="text-slate-400">{locked ? '–' : 'Isi nomor'}</span>}</button>}</td>
                   <td className="px-3 py-2">{u.has_pin ? <Badge tone="green">Ada</Badge> : <Badge tone="amber">Belum, tidak bisa masuk</Badge>}</td>
                   <td className="px-3 py-2">{u.is_active ? 'Aktif' : <Badge>Nonaktif</Badge>}</td>
                   <td className="px-3 py-2 text-right">{!locked && !self && <div className="flex flex-wrap items-center justify-end gap-2">
@@ -209,7 +217,8 @@ function AccountsTab({ canAdmin }: { canAdmin: boolean }) {
           </table>
         </Card>
       )}
-      <p className="text-xs text-slate-500">Admin PPK: semua termasuk akun administrator. Pejabat PPK: data, master, dan akun staf. Staf Input: data. Pembaca: lihat saja. Akun nonaktif tidak bisa masuk; riwayatnya tetap tersimpan. Semua perubahan akun tercatat di log audit.</p>
+      <p className="text-xs text-slate-500">Admin PPK: semua termasuk akun administrator. Pejabat PPK: data, master, dan akun staf. Staf Input: data. Pembaca: lihat saja. Akun nonaktif tidak bisa masuk; riwayatnya tetap tersimpan. Semua perubahan akun tercatat di log audit.
+        Untuk Pejabat PPK: buat akun dengan peran Pejabat PPK, isi nomor WhatsApp-nya (dipakai tombol "Kirim tautan ke PPK" di surat undangan), lalu Pejabat PPK masuk dengan akunnya dan mengunggah tanda tangan di Pengaturan → Paraf &amp; Tanda Tangan. Nama akun harus sama dengan nama penanda tangan di surat.</p>
     </div>
   );
 }

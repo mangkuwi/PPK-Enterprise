@@ -6,7 +6,8 @@ import { authenticate, createUser, setPin } from '../electron/main/numbering/use
 import { currentActor, login, needsSetup, resetSessionForTests } from '../electron/main/numbering/session';
 import { sqliteStore, type PpkStore } from '../electron/main/ppk/store';
 import { setPpkRole } from '../electron/main/ppk/access';
-import { changeOwnPassword, createAccount, resetAccountPassword, setAccountActive } from '../electron/main/ppk/accounts';
+import { changeOwnPassword, createAccount, resetAccountPassword, setAccountActive, setAccountPhone } from '../electron/main/ppk/accounts';
+import { listPpkUsers } from '../electron/main/ppk/access';
 import type { Actor } from '@shared/numbering';
 
 let db: DB; let s: PpkStore; let admin: Actor; let ppk: Actor;
@@ -99,5 +100,20 @@ describe('sesi browser (mode web)', () => {
     webStore.run(hp, () => logout());
     expect(() => webStore.run(hp, () => currentActor(db))).toThrow(/Masuk/);
     expect(currentActor(db).id).toBe(admin.id);
+  });
+});
+
+describe('nomor WhatsApp akun', () => {
+  it('pengelola akun mengisi nomor Pejabat PPK; nomor dinormalkan, unik, bisa dihapus', async () => {
+    await asPpk();
+    const staf = await createAccount(s, ppk, { name: 'Staf A', password: 'rahasia-staf', ppk_role: 'staf' });
+    const stafActor: Actor = { id: staf.id, name: staf.name, role: 'operator' };
+    expect(await err(setAccountPhone(s, stafActor, ppk.id, '0812-3456-7890'))).toMatch(/.+/);
+    expect(await err(setAccountPhone(s, ppk, ppk.id, '12'))).toMatch(/tidak valid/);
+    await setAccountPhone(s, ppk, ppk.id, '0812-3456-7890');
+    expect((await listPpkUsers(s, ppk)).find((u) => u.id === ppk.id)?.phone).toBe('6281234567890');
+    expect(await err(setAccountPhone(s, ppk, staf.id, '+62 812 3456 7890'))).toMatch(/sudah dipakai/);
+    await setAccountPhone(s, ppk, ppk.id, '');
+    expect((await listPpkUsers(s, ppk)).find((u) => u.id === ppk.id)?.phone).toBeNull();
   });
 });
