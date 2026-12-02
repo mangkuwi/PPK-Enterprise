@@ -37,7 +37,7 @@ import type {
   AvailableQuery, BatchPreview, MigrationReview, NumberBatch, NumberEvent, NumberRecord, NumberRef, NumberingContext, RecordPage, RecordQuery, Register, RegisterSummary, Role, TemplateMapRow
 } from '@shared/numbering';
 
-export type WebStatus = { enabled: boolean; running: boolean; port: number; urls: string[]; error: string | null; sessions: number; needs_password: boolean };
+export type WebStatus = { enabled: boolean; running: boolean; port: number; urls: string[]; https: boolean; tls_dir: string; error: string | null; sessions: number; needs_password: boolean };
 export type GatewaySync = { at: string; ok: boolean; added: number; error: string };
 export type GatewayState = { url: string; has_key: boolean; last: GatewaySync | null };
 
@@ -98,6 +98,8 @@ if (typeof window !== 'undefined' && !window.api && location.protocol.startsWith
 
 /** true bila halaman dibuka dari browser (HP/laptop lain), bukan dari aplikasi desktop. */
 export const isWeb = () => location.protocol.startsWith('http') && !import.meta.env.DEV;
+/** Browser rekan kerja tersambung lewat HTTP polos: kata sandi bisa disadap di Wi-Fi bersama. */
+export const insecureWeb = () => isWeb() && location.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(location.hostname);
 
 async function call<T>(channel: Channel, payload?: unknown): Promise<T> {
   if (!window.api) throw new Error('Jembatan IPC tidak tersedia. Jalankan aplikasi melalui Electron.');

@@ -1,5 +1,6 @@
 import { dialog, shell } from 'electron';
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import zlib from 'node:zlib';
 import { z } from 'zod';
 import { handle, handlers, type Result } from './handle';
 import * as S from './schemas';
-import { getDb } from '../main/database';
+import { dataDir, getDb } from '../main/database';
 import { getRawSetting, setSettings } from '../main/repo';
 import { currentActor, needsSetup, peekActor } from '../main/numbering/session';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -22,7 +23,8 @@ import { log } from '../main/logger';
  * diteruskan ke handler IPC yang sama, dengan sesi login per browser (webContext).
  * Berkas: browser mengunggah berkas bersama perintahnya (/api/invoke-file) dan dialog "pilih berkas" di server
  * mengembalikan berkas itu; dialog "simpan" menulis ke folder sementara lalu browser mengunduhnya (/api/download).
- * HTTPS: dipasang di depan oleh reverse proxy (Caddy/Nginx) di komputer yang sama; lihat webGuard.clientInfo.
+ * HTTPS: langsung bila <folder data>/web-tls/cert.pem + key.pem ada (sertifikat dari IT kantor atau mkcert),
+ * atau lewat reverse proxy (Caddy/Nginx) di komputer yang sama (VPS); lihat webGuard.clientInfo.
  */
 
 const DEFAULT_PORT = 8080;
@@ -61,7 +63,9 @@ function pruneDownloads(now = Date.now()) {
 let serverOpts: { port: number; host: string } | null = null;
 
 const sessions = new Map<string, { ctx: WebCtx; seen: number }>();
-let server: http.Server | null = null;
+let server: http.Server | https.Server | null = null;
+let tls = false; // server ini sendiri melayani HTTPS
+export const tlsDir = () => path.join(dataDir(), 'web-tls');
 let lastError: string | null = null;
 
 const staticDir = () => path.join(__dirname, '..', 'dist');
@@ -77,7 +81,7 @@ export function lanUrls(p = port(), ifaces: NodeJS.Dict<os.NetworkInterfaceInfo[
     .flatMap(([name, list]) => (list ?? []).map((i) => ({ name, i })))
     .filter(({ name, i }) => i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.') && !VIRTUAL.test(name))
     .sort((a, b) => rank(a.name) - rank(b.name))
-    .map(({ i }) => `http://${i.address}:${p}`);
+    .map(({ i }) => `${tls ? 'https' : 'http'}://${i.address}:${p}`);
 }
 
 const TYPES: Record<string, string> = {
@@ -190,12 +194,13 @@ function sendDownload(req: http.IncomingMessage, res: http.ServerResponse, id: s
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
 
 async function onRequest(req: http.IncomingMessage, res: http.ServerResponse) {
-  const { ip, https } = clientInfo(req.socket.remoteAddress, req.headers);
+  const info = clientInfo(req.socket.remoteAddress, req.headers);
+  const ip = info.ip; const secure = tls || info.https;
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Content-Security-Policy', CSP);
-  if (https) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   const url = (req.url ?? '').split('?')[0];
   if (url.startsWith('/api/download/') && req.method === 'GET') { sendDownload(req, res, url.slice('/api/download/'.length)); return; }
   if (url.startsWith('/api/')) {
@@ -213,7 +218,7 @@ async function onRequest(req: http.IncomingMessage, res: http.ServerResponse) {
       } else body = await readJson(req);
       const { result, token, download, open } = await invokeFromWeb(cookieToken(req), body.channel, body.payload, ip, upload);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
-        ...(token ? { 'Set-Cookie': `ppk_web=${token}; HttpOnly; SameSite=Strict; Path=/${https ? '; Secure' : ''}` } : {}) });
+        ...(token ? { 'Set-Cookie': `ppk_web=${token}; HttpOnly; SameSite=Strict; Path=/${secure ? '; Secure' : ''}` } : {}) });
       res.end(JSON.stringify({ ...result, download, open }));
     } catch (e) {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -234,7 +239,16 @@ function stop(): Promise<void> {
 function start(): Promise<void> {
   lastError = null;
   return new Promise((resolve) => {
-    const s = http.createServer((req, res) => { onRequest(req, res).catch((e) => { log('error', 'Mode web', e); if (!res.headersSent) res.writeHead(500); res.end(); }); });
+    const h = (req: http.IncomingMessage, res: http.ServerResponse) => { onRequest(req, res).catch((e) => { log('error', 'Mode web', e); if (!res.headersSent) res.writeHead(500); res.end(); }); };
+    const [cert, key] = ['cert.pem', 'key.pem'].map((f) => path.join(tlsDir(), f));
+    let s: http.Server | https.Server;
+    try {
+      tls = fs.existsSync(cert) && fs.existsSync(key);
+      s = tls ? https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, h) : http.createServer(h);
+    } catch (e) {
+      tls = false; lastError = `Sertifikat HTTPS di ${tlsDir()} tidak valid: ${e instanceof Error ? e.message : e}`;
+      log('error', 'Mode web: sertifikat HTTPS', e); resolve(); return;
+    }
     s.once('error', (e: NodeJS.ErrnoException) => {
       lastError = e.code === 'EADDRINUSE' ? `Port ${port()} sedang dipakai program lain. Ganti nomor port.` : e.message;
       log('error', 'Mode web gagal dinyalakan', e); server = null; resolve();
@@ -280,7 +294,7 @@ function webDialogs() {
 }
 
 function status() {
-  return { enabled: enabled(), running: !!server, port: port(), urls: server ? lanUrls() : [], error: lastError, sessions: sessions.size, needs_password: needsSetup(getDb()) };
+  return { enabled: enabled(), running: !!server, port: port(), urls: server ? lanUrls() : [], https: !!server && tls, tls_dir: tlsDir(), error: lastError, sessions: sessions.size, needs_password: needsSetup(getDb()) };
 }
 
 function requireAdmin() {

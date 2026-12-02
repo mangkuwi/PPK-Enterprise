@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync } from '@/hooks/useAsync';
-import { api } from '@/services/api';
+import { api, insecureWeb } from '@/services/api';
 import { notifyPpkSession } from './usePpkAccess';
 
 /** Masuk ke server PPK bersama. Semua pengguna server wajib ber-PIN. */
@@ -27,6 +27,7 @@ export function ServerLogin({ host }: { host: string }) {
           {users.data?.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>
       </Field>
       <Field label="Kata sandi" required><Input type="password" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} required /></Field>
+      {insecureWeb() && <p className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-800" role="note">Sambungan ini tidak terenkripsi (HTTP). Masuk hanya dari Wi-Fi/LAN internal kantor, bukan Wi-Fi tamu atau publik.</p>}
       <div className="flex items-center justify-between">
         <Link to="/ppk/server" className="text-xs text-slate-500 underline">Pengaturan server</Link>
         <Button type="submit" disabled={busy || !userId || !pin}>Masuk</Button>

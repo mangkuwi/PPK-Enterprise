@@ -53,8 +53,24 @@ Akses web menyala lagi otomatis setiap kali aplikasi dibuka, sampai Anda klik **
 - Ingin laptop server tanpa jendela aplikasi (semua orang lewat browser)? Lihat `docs/SERVER-LAPTOP.md` (`npm run server`).
 - Setiap browser punya sesi sendiri. Sesi berakhir bila tidak dipakai 12 jam, saat keluar, atau saat aplikasi di laptop server ditutup.
 - Salah kata sandi 5 kali mengunci akun itu 5 menit (sama seperti desktop). Semua login tercatat di log audit.
-- Sambungan memakai **HTTP biasa** (tanpa gembok). Aman untuk jaringan kantor yang tertutup, jangan dibuka ke internet
-  (jangan pasang port forwarding di router).
+- Bawaannya sambungan memakai **HTTP biasa** (tanpa gembok): kata sandi bisa disadap orang lain di Wi-Fi yang sama.
+  Pakai hanya di Wi-Fi/LAN internal kantor, jangan Wi-Fi tamu, dan jangan dibuka ke internet (jangan pasang port
+  forwarding di router). Layar masuk di browser menampilkan peringatan selama sambungan masih HTTP.
+
+## HTTPS (opsional, disarankan)
+
+Aplikasi melayani HTTPS sendiri bila folder `web-tls` di folder data berisi dua berkas: `cert.pem` (sertifikat) dan
+`key.pem` (kunci privat). Lokasi foldernya tertulis di kartu *Akses lewat browser*. Setelah berkas ditaruh, klik
+**Mulai ulang**; alamat di kotak biru berubah menjadi `https://...` dan kartu menulis "Sambungan HTTPS aktif".
+
+Cara mendapat sertifikat:
+- **Dari IT kantor** (paling mudah bila ada): minta sertifikat untuk alamat IP laptop server dalam format PEM.
+- **Sendiri dengan mkcert** (https://github.com/FiloSottile/mkcert): di laptop server jalankan `mkcert -install`, lalu
+  `mkcert -cert-file cert.pem -key-file key.pem 192.168.1.25` (ganti dengan IP laptop). Agar HP tidak menampilkan
+  peringatan, pasang berkas `rootCA.pem` (lihat `mkcert -CAROOT`) di setiap HP sebagai sertifikat tepercaya.
+  Laptop server sebaiknya memakai IP tetap; bila IP berubah, buat sertifikat baru.
+
+Jangan kirim `key.pem` ke siapa pun. Untuk akses dari internet, pakai VPS (`docs/VPS.md`) yang sudah memakai HTTPS otomatis.
 
 ## Jika tidak bisa dibuka
 
