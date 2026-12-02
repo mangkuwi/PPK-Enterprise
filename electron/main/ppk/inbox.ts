@@ -135,8 +135,9 @@ async function readPdf(s: PpkStore, invitationId: string): Promise<AgendaMessage
 
 /** Setelah undangan PDF masuk: bila judul dan tanggal terbaca, buat agenda "Perlu verifikasi". Gagal baca = tidak apa-apa, staf mengisi manual. */
 export async function autoAgendaFromPdf(s: PpkStore, actor: Actor, invitationId: string): Promise<string | null> {
-  // File sama persis pernah masuk: jangan buat agenda kedua.
-  if ((await s.get<{ duplicate_of: string | null }>('SELECT duplicate_of FROM ppk_invitations WHERE id = ?', [invitationId]))?.duplicate_of) return null;
+  // File sama persis pernah masuk dan sudah punya agenda: jangan buat agenda kedua.
+  const dup = (await s.get<{ duplicate_of: string | null }>('SELECT duplicate_of FROM ppk_invitations WHERE id = ?', [invitationId]))?.duplicate_of;
+  if (dup && await s.get('SELECT id FROM ppk_agendas WHERE invitation_id = ? AND deleted_at IS NULL', [dup])) return null;
   const m = await readPdf(s, invitationId);
   if (!m?.title || !m.agenda_date) return null;
   try {

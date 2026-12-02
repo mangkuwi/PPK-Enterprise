@@ -86,25 +86,42 @@ export function matchProgram(text: string, programs: Array<{ id: string; code?: 
   return hit.length === 1 ? hit[0].id : null;
 }
 
-/** Potongan teks PDF (posisi dari atas halaman) → baris teks, urut atas-bawah lalu kiri-kanan. */
+const LABEL_ROW = /^(?:\d+[.)]\s*)?[A-Za-z][A-Za-z ,/]{0,25}\s*:/;
+
+/**
+ * Potongan teks PDF (posisi dari atas halaman) → baris teks, urut atas-bawah lalu kiri-kanan.
+ * Baris lanjutan nilai label (mis. "Hal :" dua-tiga baris) yang menjorok sejajar nilainya disambung ke baris label.
+ */
 export function textLines(boxes: Array<{ str: string; x: number; y: number; w: number; page?: number }>): string[] {
   const rows: Array<{ page: number; y: number; items: typeof boxes }> = [];
   for (const b of [...boxes].sort((a, c) => (a.page ?? 0) - (c.page ?? 0) || a.y - c.y || a.x - c.x)) {
     const r = rows.find((x) => x.page === (b.page ?? 0) && Math.abs(x.y - b.y) <= 3);
     if (r) r.items.push(b); else rows.push({ page: b.page ?? 0, y: b.y, items: [b] });
   }
-  return rows.map((r) => r.items.sort((a, c) => a.x - c.x)
-    .reduce((acc, b, i, arr) => acc + (i && b.x - (arr[i - 1].x + arr[i - 1].w) > 1.5 ? ' ' : '') + b.str, '')
-    .replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const out: string[] = []; let vx: number | undefined; // x awal nilai pada baris label terakhir
+  for (const r of rows) {
+    const items = r.items.sort((a, c) => a.x - c.x);
+    const text = items.reduce((acc, b, i, arr) => acc + (i && b.x - (arr[i - 1].x + arr[i - 1].w) > 1.5 ? ' ' : '') + b.str, '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (LABEL_ROW.test(text)) {
+      const i = items.findIndex((b) => b.str.includes(':'));
+      vx = items[i].str.trim().endsWith(':') ? items[i + 1]?.x : items[i].x;
+      out.push(text);
+    } else if (vx !== undefined && items[0].x >= vx - 5 && out.length) out[out.length - 1] += ` ${text}`;
+    else { vx = undefined; out.push(text); }
+  }
+  return out;
 }
 
 const DATE_WORD = /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/; const DATE_NUM = /\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b/;
 const dateIn = (v: string) => { const m = DATE_WORD.exec(v) ?? DATE_NUM.exec(v); return m ? strictDate(m[0]) : null; };
 const URL_IN = /https?:\/\/[^\s]*(zoom\.us|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com)[^\s]*/i;
+// Nilai label Tautan boleh tanpa https:// (mis. "s.kemenkeu.go.id/Rapat"); hanya bentuk domain/jalur yang diterima.
+const linkOf = (v: string) => /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S+$/i.test(v) ? (/^https?:\/\//i.test(v) ? v : `https://${v}`) : URL_IN.exec(v)?.[0] ?? '';
 const LABEL = (names: string) => new RegExp(`^(?:\\d+[.)]\\s*|[a-z][.)]\\s*)?(?:${names})\\s*:\\s*(.*)$`, 'i');
 const L = {
   nomor: LABEL('Nomor'), hal: LABEL('Hal|Perihal'), tanggal: LABEL('Hari\\s*[/,]?\\s*(?:Tanggal|Tgl\\.?)|Tanggal'),
-  waktu: LABEL('Waktu|Pukul|Jam'), tempat: LABEL('Tempat|Lokasi'), acara: LABEL('Agenda|Acara'), link: LABEL('Tautan|Link|Zoom')
+  waktu: LABEL('Waktu|Pukul|Jam'), tempat: LABEL('Tempat|Lokasi|Media'), acara: LABEL('Agenda|Acara'), link: LABEL('Tautan|Link|Zoom')
 };
 
 /**
@@ -122,7 +139,7 @@ export function parseInvitationText(lines: string[], filename = ''): AgendaMessa
   const times = [...raw.waktu.matchAll(/(\d{1,2})[.:](\d{2})/g)].filter((m) => +m[1] <= 23 && +m[2] <= 59).map((m) => `${two(+m[1])}:${m[2]}`);
   if (raw.waktu && !times.length) invalid.push({ field: 'waktu', reason: 'Jam tidak terbaca.' });
   const start_time = times[0] ?? ''; const end_time = times[1] && times[1] > start_time ? times[1] : '';
-  const meeting_url = URL_IN.exec(raw.link)?.[0] ?? URL_IN.exec(lines.join(' '))?.[0] ?? '';
+  const meeting_url = linkOf(raw.link) || (URL_IN.exec(lines.join(' '))?.[0] ?? '');
   // Tanggal surat: baris "Jakarta, 28 November 2026", atau tanggal di ujung baris Nomor.
   const tail = /\d{1,2}\s+[A-Za-z]+\s+\d{4}\s*$/.exec(raw.nomor);
   const letter_date = (tail ? strictDate(tail[0]) : null) ?? dateIn(lines.find((l) => /^[A-Z][A-Za-z ]+,\s*\d{1,2}\s+[A-Za-z]+\s+\d{4}$/.test(l)) ?? '');

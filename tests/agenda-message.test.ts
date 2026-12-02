@@ -81,4 +81,22 @@ describe('pembaca surat undangan PDF (teks, tanpa AI/OCR)', () => {
     expect(textLines([{ str: 'Waktu', x: 70, y: 10, w: 25 }, { str: ':', x: 150, y: 10.5, w: 2 }, { str: '09.00', x: 160, y: 10, w: 20 },
       { str: 'Ha', x: 70, y: 0, w: 10 }, { str: 'l', x: 80, y: 0, w: 3 }])).toEqual(['Hal', 'Waktu : 09.00']);
   });
+  it('tata letak surat Kemenkeu: Hal dan Agenda beberapa baris, media + Meeting ID, tautan tanpa https', () => {
+    const row = (y: number, ...b: Array<[string, number]>) => b.map(([str, x]) => ({ str, x, y, w: str.length * 5 }));
+    const lines = textLines([
+      ...row(150, ['Nomor', 71], [':', 143], ['UND-1/AG.5/2026', 157], ['1 Desember 2026', 434]),
+      ...row(191, ['Hal', 71], [':', 143], ['Undangan Rapat Penelaahan Revisi', 157]), ...row(203, ['Anggaran Satker Uji TA 2026', 158]),
+      ...row(241, ['Yth.', 71], ['1.', 103], ['Kepala Biro Uji', 120]),
+      ...row(412, ['hari, tanggal', 77], [':', 158], ['Rabu, 2 Desember 2026', 169]), ...row(426, ['pukul', 77], [':', 165], ['13.30 WIB s.d. 15.00 WIB', 177]),
+      ...row(438, ['media', 77], [':', 165], ['Aplikasi Microsoft Teams', 179]), ...row(453, ['(Meeting ID: 123 456, Passcode: abc)', 179]),
+      ...row(467, ['tautan:', 179], ['s.kemenkeu.go.id/RapatUji', 216]),
+      ...row(482, ['Agenda', 77], [':', 165], ['Rapat Penelaahan Revisi', 177]), ...row(494, ['Anggaran Satker Uji', 179]),
+      ...row(520, ['Selanjutnya, dalam rangka menjaga integritas', 107])]);
+    const r = parseInvitationText(lines, 'u.pdf')!;
+    expect([r.title, r.agenda_date, r.start_time, r.end_time, r.location, r.meeting_url, r.letter_number, r.letter_date, r.agenda_text]).toEqual(
+      ['Rapat Penelaahan Revisi Anggaran Satker Uji TA 2026', '2026-12-02', '13:30', '15:00', 'Aplikasi Microsoft Teams (Meeting ID: 123 456, Passcode: abc)',
+        'https://s.kemenkeu.go.id/RapatUji', 'UND-1/AG.5/2026', '2026-12-01', 'Rapat Penelaahan Revisi Anggaran Satker Uji']);
+    expect(lines).toContain('Selanjutnya, dalam rangka menjaga integritas');
+    expect(parseInvitationText(['Hal : Rapat', 'Tanggal : 2 Desember 2026', 'Tautan : bukan tautan'])!.meeting_url).toBe('');
+  });
 });
