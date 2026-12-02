@@ -97,7 +97,9 @@ export function buildInvitationDocx(f: InvitationForm, nomor: { number_text: str
 
   const surat = keep(inner(doc, 'SURAT'), 'DAFTAR_BADAN', o.daftarDiBadan);
   const parts: Array<[string, string]> = [];
-  if (o.konsep) parts.push(['Surat (paraf)', keep(keep(surat, 'PARAF', true), 'TANPA_PARAF', false)]);
+  // Tabel paraf mengapung (teks membungkus di kanannya). Tanpa pemutus "clear", LibreOffice 7.4 (VPS) menaruh tanda tangan
+  // di samping tabel sehingga bergeser ke kiri dari nama penanda tangan; pemutus ini memulai tanda tangan di bawah tabel.
+  if (o.konsep) parts.push(['Surat (paraf)', keep(keep(surat, 'PARAF', true), 'TANPA_PARAF', false).replace(/<w:r>(?:(?!<\/w:r>)[\s\S])*?\{\{\?TTD_IMG\}\}/, (r) => `<w:r><w:br w:type="textWrapping" w:clear="all"/></w:r>${r}`)]);
   if (o.bersih) parts.push(['Surat bersih', keep(keep(surat, 'PARAF', false), 'TANPA_PARAF', true)]);
   if (o.lampiranI) parts.push(['Lampiran I', inner(doc, 'LAMPIRAN_I')]);
   if (o.lampiranII) parts.push(['Lampiran II', inner(doc, 'LAMPIRAN_II')]);

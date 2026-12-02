@@ -72,6 +72,7 @@ describe('paket DOCX dari template KOMDIGI', () => {
     expect(t).toContain('PT A & B');
     const xml = Zip.read(r.buf).text('word/document.xml')!;
     expect(xml.match(/<w:pageBreakBefore\/>/g)).toHaveLength(3);
+    expect(xml.match(/w:clear="all"/g)).toHaveLength(1); // tanda tangan di bawah tabel paraf yang mengapung, hanya di salinan konsep
     const ids = [...xml.matchAll(/<wp:docPr id="(\d+)"/g)].map((m) => m[1]);
     expect(new Set(ids).size).toBe(ids.length);
   });
