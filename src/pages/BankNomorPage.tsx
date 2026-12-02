@@ -13,7 +13,7 @@ import { api } from '@/services/api';
 import { todayISO } from '@shared/date';
 import { REGISTER_CODES, REGISTER_LABEL, REGISTER_PATH, STATUS_LABEL, STATUS_TONE, type BatchPreview, type NumberRecord, type NumberStatus, type RegisterCode } from '@shared/numbering';
 import { cn } from '@/lib/utils';
-import { DetailDialog } from './RegisterPage';
+import { DetailDialog, NumberSummary } from './RegisterPage';
 
 const LONG_MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const longDate = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return m >= 1 && m <= 12 ? `${d} ${LONG_MONTHS[m - 1]} ${y}` : iso; };
@@ -63,11 +63,7 @@ export default function BankNomorPage() {
         ))}
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        {([['Tersedia', sum?.available, 'navy'], ['Dipakai draf', sum?.assigned, 'amber'], ['Terbit', sum?.issued, 'green'], ['Void', sum?.void, 'red']] as const).map(([l, n, t]) => (
-          <Card key={l} className="p-3 text-center"><div className="text-2xl font-bold text-navy-900">{n ?? '—'}</div><Badge tone={t}>{l}</Badge></Card>
-        ))}
-      </div>
+      <NumberSummary sum={sum} />
 
       {reg && <GeneratePanel registerId={reg.id} registerName={reg.name} onDone={refreshAll} />}
 
@@ -84,14 +80,15 @@ export default function BankNomorPage() {
       <Card className="overflow-auto">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-xs text-slate-600"><tr>
-            {['Tanggal', 'Nomor', 'Kategori', 'Status', 'Dokumen terkait', 'Pembuat', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-semibold">{h}</th>)}
+            {['Tanggal', 'Nomor', 'Perihal', 'Tujuan / pihak', 'Status', 'Dokumen terkait', 'Pembuat', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-semibold">{h}</th>)}
           </tr></thead>
           <tbody>
             {(list.data?.rows ?? []).map((r) => (
               <tr key={r.id} className={cn('border-t border-slate-100 hover:bg-slate-50', r.status === 'void' && 'text-slate-400')}>
                 <td className="whitespace-nowrap px-3 py-2">{r.number_date}</td>
                 <td className="px-3 py-2 font-mono text-xs">{r.number_text}</td>
-                <td className="px-3 py-2">{REGISTER_LABEL[r.register_code]}</td>
+                <td className="max-w-[260px] px-3 py-2" title={r.notes || undefined}>{r.subject || '—'}</td>
+                <td className="px-3 py-2">{r.counterparty || '—'}</td>
                 <td className="px-3 py-2"><Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge>{r.legacy_review && <Badge className="ml-1" tone="amber">tinjau migrasi</Badge>}{r.released_count > 0 && <span className="ml-1 text-xs text-slate-500" title="Pernah dilepas dari draf">↺{r.released_count}</span>}</td>
                 <td className="px-3 py-2">{r.document_id ? <Link className="text-navy-700 hover:underline" to={`/documents/${r.document_id}`}>{r.document_title ?? 'Buka dokumen'} <ExternalLink className="inline" size={12} /></Link> : r.status === 'assigned' ? <span className="text-xs text-amber-700">draf belum disimpan ({r.assigned_by})</span> : '—'}</td>
                 <td className="px-3 py-2">{r.creator}</td>
@@ -131,6 +128,7 @@ export function GeneratePanel({ registerId, registerName, onDone }: { registerId
   const { toast } = useFeedback();
   const [date, setDate] = useState(todayISO());
   const [qty, setQty] = useState('1');
+  const [meta, setMeta] = useState({ subject: '', counterparty: '', notes: '' });
   const [pv, setPv] = useState<BatchPreview | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -144,9 +142,9 @@ export function GeneratePanel({ registerId, registerName, onDone }: { registerId
     if (!pv) return;
     setBusy(true);
     try {
-      const r = await api.numbering.generateBatch({ register_id: registerId, number_date: date, quantity: n, expect_first: pv.first, expect_last: pv.last });
+      const r = await api.numbering.generateBatch({ register_id: registerId, number_date: date, quantity: n, expect_first: pv.first, expect_last: pv.last, ...meta });
       toast(`${r.records.length} nomor terdaftar (${r.batch.first_number}–${r.batch.last_number}), status Tersedia.`, 'success');
-      setPv(null); onDone();
+      setPv(null); setMeta({ subject: '', counterparty: '', notes: '' }); onDone();
     } catch (e) { setError(errMsg(e)); setPv(null); } finally { setBusy(false); }
   };
   const ok = isIso(date) && Number.isInteger(n) && n >= 1 && n <= 500;
@@ -158,6 +156,9 @@ export function GeneratePanel({ registerId, registerName, onDone }: { registerId
         <Field label="Jumlah nomor" hint="1–500; maks. 99 per kategori per tanggal (format DDSS)."><Input type="number" min={1} max={500} value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
         <Button className="md:mt-5" variant={pv ? 'outline' : 'default'} onClick={preview} disabled={!ok || busy}><Plus size={15} /> Tambahkan Nomor</Button>
         {pv ? <Button className="md:mt-5" onClick={commit} disabled={busy}>Simpan ke Bank Nomor</Button> : <span />}
+        <Field label="Perihal"><Input value={meta.subject} maxLength={500} onChange={(e) => setMeta({ ...meta, subject: e.target.value })} placeholder="Contoh: Undangan rapat pembahasan kontrak" /></Field>
+        <Field label="Tujuan / pihak"><Input value={meta.counterparty} maxLength={300} onChange={(e) => setMeta({ ...meta, counterparty: e.target.value })} placeholder="Contoh: PT Telkom Indonesia" /></Field>
+        <Field label="Keterangan" className="md:col-span-2" hint={n > 1 ? 'Diisi sama ke semua nomor; bisa diubah per nomor di Register.' : 'Boleh kosong; bisa diubah nanti di Register.'}><Input value={meta.notes} maxLength={1000} onChange={(e) => setMeta({ ...meta, notes: e.target.value })} /></Field>
       </div>
       {error && <div className="mt-3 flex items-start gap-2 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{error}</div>}
       {pv && (

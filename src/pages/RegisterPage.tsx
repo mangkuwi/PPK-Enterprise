@@ -11,7 +11,7 @@ import { useActor } from '@/features/numbering/NumberingContext';
 import { useAsync, useDebounced } from '@/hooks/useAsync';
 import { api } from '@/services/api';
 import { todayISO } from '@shared/date';
-import { REGISTER_CODES, REGISTER_PATH, STATUS_LABEL as NUM_STATUS, STATUS_TONE, type NumberRecord, type RecordQuery, type RegisterCode } from '@shared/numbering';
+import { REGISTER_CODES, REGISTER_PATH, STATUS_LABEL as NUM_STATUS, STATUS_TONE, type NumberRecord, type RecordQuery, type RegisterCode, type RegisterSummary } from '@shared/numbering';
 import { cn } from '@/lib/utils';
 
 type SortKey = NonNullable<RecordQuery['sort']>;
@@ -24,11 +24,27 @@ export function registerCodeFromPath(p: string | undefined): RegisterCode | null
   return REGISTER_CODES.find((c) => REGISTER_PATH[c] === p) ?? null;
 }
 
+/** Ringkasan satu register (tahun berjalan untuk nomor terakhir): dipakai di Bank Nomor dan di atas tiap Register. */
+export function NumberSummary({ sum }: { sum: RegisterSummary | undefined }) {
+  const cards: Array<[string, React.ReactNode, 'navy' | 'amber' | 'green' | 'red' | 'slate']> = [
+    ['Tersedia', sum?.available, 'navy'], ['Dipakai draf', sum?.assigned, 'amber'], ['Terbit', sum?.issued, 'green'], ['Void', sum?.void, 'red'],
+    [`Nomor terakhir ${sum?.year ?? ''}`, sum?.year_last_number && <span className="font-mono text-sm">{sum.year_last_number}</span>, 'slate']
+  ];
+  return (
+    <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+      {cards.map(([l, n, t]) => (
+        <Card key={l} className="p-3 text-center"><div className="break-all text-2xl font-bold text-navy-900">{n ?? '—'}</div><Badge tone={t}>{l}</Badge></Card>
+      ))}
+    </div>
+  );
+}
+
 export default function RegisterPage() {
   const { slug } = useParams();
   const code = registerCodeFromPath(slug);
   const regs = useAsync(() => api.numbering.registers(), []);
   const reg = regs.data?.find((r) => r.code === code);
+  const sums = useAsync(() => api.numbering.summary(new Date().getFullYear()), []);
   const { toast } = useFeedback();
   const { actor, isAdmin } = useActor();
   const [f, setF] = useState({ search: '', year: '', status: '', date_from: '', date_to: '', subject: '', counterparty: '', creator: '' });
@@ -50,7 +66,7 @@ export default function RegisterPage() {
   const [edit, setEdit] = useState<NumberRecord | null>(null);
   const [release, setRelease] = useState<NumberRecord | null>(null);
 
-  const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast(ok, 'success'); list.reload(); } catch (e) { toast(errMsg(e), 'error'); } };
+  const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast(ok, 'success'); list.reload(); sums.reload(); } catch (e) { toast(errMsg(e), 'error'); } };
   const sortBy = (k: SortKey) => { if (k === sort) setDir(dir === 'asc' ? 'desc' : 'asc'); else { setSort(k); setDir('asc'); } };
   const exportQ = (): RecordQuery => ({ ...(query as RecordQuery), page: undefined, page_size: undefined });
   const doExport = async (kind: 'xlsx' | 'pdf') => {
@@ -71,6 +87,7 @@ export default function RegisterPage() {
           {isAdmin && <Link to={`/penomoran/impor?register=${code}`}><Button variant="outline" size="sm"><Upload size={14} /> Impor Excel</Button></Link>}
           <Button size="sm" onClick={() => setCreate(true)}><Plus size={14} /> Catat Nomor</Button>
         </>} />
+      <NumberSummary sum={sums.data?.find((x) => x.register.code === code)} />
       <Card className="mb-4 p-3">
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
           <div className="relative col-span-2"><Search size={14} className="absolute left-2 top-2.5 text-slate-400" /><Input className="pl-7" placeholder="Cari nomor, perihal, pihak…" value={f.search} onChange={(e) => setF({ ...f, search: e.target.value })} /></div>

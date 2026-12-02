@@ -101,7 +101,7 @@ function Detail({ a, reload }: { a: Agenda; reload: () => void }) {
   };
   const rows: Array<[string, React.ReactNode]> = [
     ['Tanggal & jam kegiatan', `${dayName(a.agenda_date)}, ${formatDateID(a.agenda_date)} · ${timeText(a)} WIB`],
-    ['Penyelenggara', a.organizer], ['Nomor surat', a.letter_number], ['Tanggal surat', a.letter_date && formatDateID(a.letter_date)],
+    ['Penyelenggara', a.organizer], ['Nomor surat', a.source_document_id ? <Link to={`/documents/${a.source_document_id}`} className="inline-flex items-center gap-1 text-navy-700 underline">{a.letter_number || 'Buka surat'}<ExternalLink size={12} /></Link> : a.letter_number], ['Tanggal surat', a.letter_date && formatDateID(a.letter_date)],
     ['Lokasi', a.location], ['Tautan rapat', a.meeting_url && <a href={a.meeting_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 break-all text-navy-700 underline">{a.meeting_url}<ExternalLink size={12} /></a>],
     ['Program', program && `${program.code ?? ''} ${program.name ?? ''}`],
     ['PIC', a.pic?.name ?? 'Belum ditentukan'], ['Staf yang ikut', a.support.map((x) => x.name).join(', ')],

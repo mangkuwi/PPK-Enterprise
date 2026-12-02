@@ -120,13 +120,14 @@ export function NumberedField({ field, value, onChange, n }: { field: TemplateFi
   return <FieldInput field={field} value={value} onChange={onChange} />;
 }
 
-function ReferencePicker({ open, onClose, registerId, registerName, onPick }: { open: boolean; onClose: () => void; registerId: string; registerName: string; onPick: (r: import('@shared/numbering').NumberRecord) => void }) {
+export function ReferencePicker({ open, onClose, registerId, registerName, onPick, children }: { open: boolean; onClose: () => void; registerId: string; registerName: string; onPick: (r: import('@shared/numbering').NumberRecord) => void; children?: React.ReactNode }) {
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
   const res = useAsync(() => (open ? api.numbering.search(registerId, dq) : Promise.resolve([])), [open, registerId, dq]);
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent title={`Pilih nomor ${registerName}`} description="Hanya nomor berstatus terbit atau dipakai draf yang dapat dirujuk." wide>
+        {children}
         <div className="relative mb-3"><Search size={14} className="absolute left-2 top-2.5 text-slate-400" /><Input className="pl-7" placeholder="Cari nomor, perihal, atau pihak…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
         <div className="max-h-[50dvh] overflow-auto rounded border border-slate-200">
           <table className="w-full text-sm">

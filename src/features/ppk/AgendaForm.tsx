@@ -7,6 +7,8 @@ import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync } from '@/hooks/useAsync';
 import { api } from '@/services/api';
 import { ZoomButton } from '@/features/zoom/ZoomButton';
+import { ReferencePicker } from '@/features/numbering/NumberedField';
+import { Link2, X } from 'lucide-react';
 import { formatDateID } from '@shared/date';
 import { dayName, type Agenda, type AgendaConflict, type AgendaInput } from '@shared/ppk/agenda';
 import { AGENDA_MESSAGE_LABEL, matchProgram, parseAgendaMessage, type AgendaMessage } from '@shared/ppk/agendaMessage';
@@ -34,6 +36,10 @@ export function AgendaForm({ initial, existing, parsed, onSaved }: { initial: Ag
       .then(setClash, () => setClash([])); }, 300);
     return () => clearTimeout(t);
   }, [v.agenda_date, v.start_time, v.end_time, staff, existing?.id]);
+  const registers = useAsync(() => api.numbering.registers(), []);
+  const [pick, setPick] = useState(false);
+  const [regId, setRegId] = useState('');
+  const reg = registers.data?.find((r) => r.id === regId) ?? registers.data?.find((r) => r.code === 'SURAT_KELUAR') ?? registers.data?.[0];
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof AgendaInput>(k: K) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
   const toggle = (id: string) => setV({ ...v, support_user_ids: v.support_user_ids.includes(id) ? v.support_user_ids.filter((x) => x !== id) : [...v.support_user_ids, id] });
@@ -46,6 +52,11 @@ export function AgendaForm({ initial, existing, parsed, onSaved }: { initial: Ag
     <DialogContent wide title={existing ? 'Ubah agenda' : 'Buat agenda'} description={v.invitation_id && !existing ? 'Dari undangan masuk. Buka file undangan dan cocokkan isinya; menyimpan berarti Anda memverifikasi undangan ini.' : 'Periksa sebelum menyimpan. Agenda tidak bergantung pada pengiriman WhatsApp.'}
       footer={<Button disabled={busy} onClick={save}>{existing ? 'Simpan perubahan' : 'Simpan agenda'}</Button>}>
       {people.error && <p className="mb-2 text-sm text-red-700" role="alert">{people.error}</p>}
+      {reg && <ReferencePicker open={pick} onClose={() => setPick(false)} registerId={reg.id} registerName={reg.name}
+        onPick={(r) => { setPick(false); setV((x) => ({ ...x, letter_number: r.number_text, letter_date: r.number_date, source_document_id: r.document_id, title: x.title.trim() ? x.title : r.subject })); }}>
+        {registers.data && registers.data.length > 1 && <label className="mb-2 flex items-center gap-2 text-sm">Register
+          <Select className="w-auto" value={reg.id} onChange={(e) => setRegId(e.target.value)}>{registers.data.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></label>}
+      </ReferencePicker>}
       {parsed && <ParsedBox m={parsed} programMatched={!!v.program_id} />}
       <div className="grid gap-3 text-sm md:grid-cols-2">
         <Field label="Judul kegiatan" required className="md:col-span-2"><Input value={v.title} onChange={set('title')} /></Field>
@@ -56,7 +67,12 @@ export function AgendaForm({ initial, existing, parsed, onSaved }: { initial: Ag
           <Field label="Jam selesai (WIB)"><Input type="time" value={v.end_time} onChange={set('end_time')} /></Field>
           <p className="text-sm font-medium text-navy-900 md:col-span-3" aria-live="polite">{v.agenda_date ? `${dayName(v.agenda_date)}, ${formatDateID(v.agenda_date)} · ${v.start_time ? `${v.start_time}${v.end_time ? `–${v.end_time}` : ''} WIB${duration(v.start_time, v.end_time)}` : 'sepanjang hari'}` : 'Isi tanggal kegiatan; hari terisi otomatis.'}</p>
         </fieldset>
-        <Field label="Nomor surat"><Input value={v.letter_number} onChange={set('letter_number')} /></Field>
+        <Field label="Nomor surat" hint={v.source_document_id ? 'Tertaut ke surat di aplikasi (lihat di detail agenda).' : 'Ketik nomor surat masuk, atau pilih nomor surat kita dari Bank Nomor.'}>
+          <div className="flex gap-2">
+            <Input value={v.letter_number} onChange={set('letter_number')} />
+            <Button type="button" variant="outline" onClick={() => setPick(true)}><Link2 size={14} /> Bank Nomor</Button>
+            {v.source_document_id && <Button type="button" variant="ghost" size="icon" title="Lepas tautan surat" aria-label="Lepas tautan surat" onClick={() => setV({ ...v, source_document_id: null })}><X size={14} /></Button>}
+          </div></Field>
         <Field label="Tanggal surat" hint="Tanggal pada surat, bukan tanggal kegiatan"><Input type="date" value={v.letter_date ?? ''} onChange={(e) => setV({ ...v, letter_date: e.target.value || null })} /></Field>
         <Field label="Lokasi"><Input value={v.location} onChange={set('location')} /></Field>
         <Field label="Tautan Zoom/Teams/Google Meet">

@@ -106,7 +106,7 @@ export function registerNumberingHandlers() {
 
   // ----- bank nomor -----
   handle('numbering:previewBatch', z.object({ register_id: S.id, number_date: date, quantity: z.number().int().min(1).max(500) }), (i) => previewBatch(db(), i.register_id, i.number_date, i.quantity));
-  handle('numbering:generateBatch', z.object({ register_id: S.id, number_date: date, quantity: z.number().int().min(1).max(500), expect_first: z.string().max(200).optional(), expect_last: z.string().max(200).optional(), note: z.string().max(300).optional() }), (i) => generateBatch(db(), actor(), i));
+  handle('numbering:generateBatch', z.object({ register_id: S.id, number_date: date, quantity: z.number().int().min(1).max(500), expect_first: z.string().max(200).optional(), expect_last: z.string().max(200).optional(), note: z.string().max(300).optional(), subject: z.string().max(500).optional(), counterparty: z.string().max(300).optional(), notes: z.string().max(1000).optional() }), (i) => generateBatch(db(), actor(), i));
   handle('numbering:batches', z.object({ register_id: S.id }), ({ register_id }) => listBatches(db(), register_id));
   handle('numbering:migrationReview', S.empty, () => migrationReview(db(), actor()));
   handle('numbering:resolveLegacy', z.object({ ids: z.array(S.id).min(1).max(1000), action: z.enum(['release', 'void']), reason: z.string().max(300) }), (i) => resolveLegacy(db(), actor(), i.ids, i.action, i.reason));
