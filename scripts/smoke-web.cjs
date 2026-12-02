@@ -101,6 +101,8 @@ const linux = process.platform === 'linux' ? ['--no-sandbox'] : [];
     // Keamanan: header, permintaan dari situs lain, batas login per IP.
     here = 'keamanan';
     const head = await fetch(BASE);
+    const mjs = fs.readdirSync('dist/assets').find((f) => f.endsWith('.mjs'));
+    check('Worker PDF (.mjs) dikirim sebagai JavaScript', !mjs || /javascript/.test((await fetch(`${BASE}/assets/${mjs}`)).headers.get('content-type')), mjs);
     check('Header CSP dan X-Frame-Options', !!head.headers.get('content-security-policy') && head.headers.get('x-frame-options') === 'DENY');
     const evil = await fetch(`${BASE}/api/invoke`, { method: 'POST', headers: { 'X-PPK': '1', 'Content-Type': 'application/json', Origin: 'https://jahat.example' }, body: JSON.stringify({ channel: 'numbering:whoami' }) });
     check('Permintaan dari situs lain ditolak', evil.status === 404);
