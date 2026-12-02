@@ -9,7 +9,8 @@ import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
 import type { ValidationReport, VisualCompareResult } from '@shared/importer';
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+// ?v=2: browser yang pernah menerima worker dengan tipe salah (server lama) menyimpannya setahun; alamat baru melewati cache itu.
+pdfjs.GlobalWorkerOptions.workerSrc = `${workerUrl}?v=2`;
 
 const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
