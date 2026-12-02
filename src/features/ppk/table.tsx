@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Upload } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
 import type { SaveResult } from '@/services/api';
@@ -31,6 +32,9 @@ export function ExportButton({ run, disabled }: { run: () => Promise<SaveResult>
   };
   return <Button variant="outline" onClick={go} disabled={disabled || busy}><Download size={16} />{busy ? 'Mengekspor…' : 'Ekspor Excel'}</Button>;
 }
+
+/** Tombol ke halaman Impor Excel (template data). Impor perlu peran Admin PPK. */
+export const ImportButton = () => <Link to="/ppk/impor"><Button variant="outline"><Upload size={16} />Impor Excel</Button></Link>;
 
 /** Nomor dokumen panjang dipatahkan setelah garis miring, bukan di tengah kata (tanpa menyisipkan karakter saat disalin). */
 export const SlashWrap = ({ text }: { text: string }) =>

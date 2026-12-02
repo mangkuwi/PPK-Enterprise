@@ -14,7 +14,7 @@ import { ReasonDialog, RupiahInput, rp, useFiscalYears, useWarnings } from '@/fe
 import { api } from '@/services/api';
 import { RelatedDocs } from '@/features/ppk/RelatedDocs';
 import { Num } from '@/features/ppk/Num';
-import { ExportButton, ProjectFilter, SlashWrap, TBL } from '@/features/ppk/table';
+import { ExportButton, ProjectFilter, SlashWrap, TBL, ImportButton } from '@/features/ppk/table';
 import { soleActiveUnit, type MasterRow } from '@shared/ppk/master';
 import { budgetLabel } from '@shared/ppk/budget';
 import {
@@ -53,6 +53,7 @@ export default function ContractsPage() {
         <PageHeader title="Database Kontrak" subtitle="Kontrak induk, addendum, jadwal nilai per bulan, dan pembebanan ke anggaran."
           actions={<>
             <ExportButton run={() => api.ppk.contracts.exportXlsx({ fiscal_year_id: fyId, status, search: q, project })} disabled={!shown?.length} />
+            {can('master') && <ImportButton />}
             {can('write') && <Button onClick={() => setForm('new')} disabled={!fyId}><Plus size={16} />Tambah Kontrak</Button>}
           </>} />
         <div className="mb-4 flex flex-wrap gap-3">

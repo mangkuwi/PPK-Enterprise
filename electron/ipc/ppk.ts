@@ -11,6 +11,7 @@ import { getDb } from '../main/database';
 import { readXlsx, writeXlsx, type Sheet } from '../main/numbering/xlsx';
 import { getMainWindow } from '../main/window';
 import { runPpkImport } from '../main/ppk/import';
+import { dataImportTemplate, runDataImport } from '../main/ppk/dataImport';
 import { ppkReport, reportSheets } from '../main/ppk/reports';
 import { addSp2d, sp2dReport, voidSp2d } from '../main/ppk/sp2d';
 import { agendaConflicts, agendaHistory, agendaPeople, createAgenda, deleteAgenda, getAgenda, restoreAgenda, listAgendas, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda } from '../main/ppk/agenda';
@@ -164,6 +165,16 @@ export function registerPpkHandlers() {
     const f = importFiles.get(token);
     if (!f) throw new Error('Berkas impor sudah tidak tersedia. Pilih ulang berkas Excel.');
     const r = await runPpkImport(st(), actor(), f.sheets, { fiscal_year_id, program_id, file_name: f.name }, commit);
+    if (commit) importFiles.delete(token);
+    return r;
+  });
+
+  // Impor template data (Penyedia, Anggaran, Kontrak, master): berkas dipilih lewat ppk:import:pick yang sama.
+  handle('ppk:import:template', S.empty, async () => saveFile(writeXlsx(await dataImportTemplate(st(), actor())), 'Template-Impor-Data-PPK.xlsx', 'xlsx'));
+  handle('ppk:import:data', z.object({ token: S.id, fiscal_year_id: S.id, program_id: S.id, commit: z.boolean() }), async ({ token, fiscal_year_id, program_id, commit }) => {
+    const f = importFiles.get(token);
+    if (!f) throw new Error('Berkas impor sudah tidak tersedia. Pilih ulang berkas Excel.');
+    const r = await runDataImport(st(), actor(), f.sheets, { fiscal_year_id, program_id, file_name: f.name }, commit);
     if (commit) importFiles.delete(token);
     return r;
   });
