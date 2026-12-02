@@ -14,6 +14,7 @@ import type { PpkReport } from '@shared/ppk/forecast';
 import type { RelatedDocument } from '@shared/ppk/documents';
 import type { ReconRow, Sp2dInput, Sp2dRecord } from '@shared/ppk/sp2d';
 import type { Bill, BillDetail, BillFilter, BillInput, PaymentInput, PaymentRow } from '@shared/ppk/bills';
+import type { BillPackageResult } from '@shared/ppk/billPackage';
 import type { BudgetAmountInput, BudgetLine, BudgetLineInput, BudgetVersion, PlanRow, Warned } from '@shared/ppk/budget';
 import type { AddendumInput, AllocationRow, Contract, ContractDetail, ContractFilter, ContractInput, ContractStatus, ScheduleRow, YearValueRow } from '@shared/ppk/contracts';
 import type { Vendor, VendorFilter, VendorInput, VendorStatus } from '@shared/ppk/vendors';
@@ -57,6 +58,7 @@ const PICK: Record<string, { accept: string; canceled: unknown }> = {
   'ppk:import:pick': { accept: '.xlsx', canceled: { canceled: true } },
   'ppk:invitations:upload': { accept: DOC, canceled: null },
   'ppk:agendas:uploadReport': { accept: DOC, canceled: null },
+  'ppk:bills:readPackage': { accept: '.zip,.pdf', canceled: null },
   'undangan:importExcel': { accept: '.xlsx', canceled: null }
 };
 
@@ -295,6 +297,8 @@ export const api = {
       addPayment: (bill_funding_id: string, payment: PaymentInput) => call<Warned<Bill>>('ppk:bills:addPayment', { bill_funding_id, payment }),
       voidPayment: (id: string, reason: string) => call<Bill>('ppk:bills:voidPayment', { id, reason }),
       payments: (fiscal_year_id: string) => call<PaymentRow[]>('ppk:bills:payments', { fiscal_year_id }),
+      /** Pilih ZIP/PDF paket tagihan lalu baca isinya (tanpa AI/OCR); null bila batal. */
+      readPackage: (fiscal_year_id: string) => call<BillPackageResult | null>('ppk:bills:readPackage', { fiscal_year_id }),
       exportXlsx: (f: BillFilter & { fiscal_year_id: string; project?: string }) => call<SaveResult>('ppk:bills:export', f)
     },
     import: {
