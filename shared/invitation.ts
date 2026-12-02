@@ -179,9 +179,15 @@ export function parseInvitation(json: unknown): InvitationForm | null {
 /** menunggu: tindakan yang menunggu pengguna yang sedang masuk (paraf / tanda tangan PPK). */
 export interface UndanganSummary { id: string; title: string; letter_number: string; doc_date: string; status: DocStatus; updated_at: string; judul: string; tanggal: string; menunggu: 'paraf' | 'ttd' | null }
 export type SignKind = 'paraf' | 'ttd' | 'ttd_basah';
-export interface Signoff { user_id: string; user_name: string; kind: SignKind; created_at: string }
+/** by: akun yang membubuhkan atas nama pemilik paraf (administrator); kosong bila dibubuhkan sendiri. */
+export interface Signoff { user_id: string; user_name: string; kind: SignKind; created_at: string; by?: string }
 export interface Specimen { id: string; user_id: string; user_name: string; kind: 'paraf' | 'ttd'; created_at: string; data_url?: string }
-export interface UndanganDetail { document: DocumentRecord; form: InvitationForm; number: { id: string; number_text: string; number_date: string; status: string; source?: string } | null; pages: string[]; signoffs: Signoff[] }
+export interface UndanganDetail { document: DocumentRecord; form: InvitationForm; number: { id: string; number_text: string; number_date: string; status: string; source?: string } | null; pages: string[]; signoffs: Signoff[]; paraf_ready?: string[] }
+
+/** Isian sama secara isi: urutan kunci dan nilai null/undefined diabaikan (isian lama bisa tersimpan dengan urutan kunci lain). */
+export const sameForm = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+const canon = (v: unknown): unknown => Array.isArray(v) ? v.map(canon)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x != null).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canon(x)])) : v;
 
 /** Baris paraf yang dicetak (nama terisi), urut seperti di surat. */
 export const parafRows = (f: InvitationForm) => f.paraf.filter((p) => p.nama.trim());

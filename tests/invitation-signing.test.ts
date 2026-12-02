@@ -61,6 +61,21 @@ describe('paraf & tanda tangan elektronik', () => {
     expect(mySpecimens(db, budi)).toHaveLength(0);
   });
 
+  it('administrator membubuhkan paraf tersimpan staf lain atas namanya; tercatat siapa pembubuhnya', () => {
+    const n = generateBatch(db, admin, { register_id: getRegister(db, 'SURAT_KELUAR').id, number_date: '2026-12-01', quantity: 1 }).records[0];
+    const id = saveInvitation(db, admin, { form: form(), number_record_id: n.id }).document.id;
+    setInvitationStatus(db, admin, id, 'review');
+    expect(err(() => parafInvitation(db, citra, id, budi.id, false))).toMatch(/Hanya administrator/);
+    expect(err(() => parafInvitation(db, admin, id, budi.id, true))).toMatch(/Budi belum menyimpan gambar paraf/);
+    expect(err(() => parafInvitation(db, admin, id, citra.id, true))).toMatch(/tidak ada di tabel paraf/);
+    uploadSpecimen(db, budi, 'paraf', png());
+    expect(getInvitation(db, id).paraf_ready).toEqual([budi.id]);
+    const d = parafInvitation(db, admin, id, budi.id, true);
+    expect(d.signoffs).toMatchObject([{ user_id: budi.id, user_name: 'Budi', kind: 'paraf', by: admin.name }]);
+    expect(media(id)).toEqual(['word/media/sig-p0.png']);
+    expect(err(() => parafInvitation(db, budi, id))).toMatch(/sudah membubuhkan/);
+  });
+
   it('alur: ajukan → paraf staf sendiri → PPK setujui dengan tanda tangan → final, gambar di DOCX; isian berubah = paraf gugur', async () => {
     const n = generateBatch(db, admin, { register_id: getRegister(db, 'SURAT_KELUAR').id, number_date: '2026-12-01', quantity: 1 }).records[0];
     const id = saveInvitation(db, budi, { form: form(), number_record_id: n.id }).document.id;
@@ -77,6 +92,7 @@ describe('paraf & tanda tangan elektronik', () => {
     const pv = (f: InvitationForm) => Zip.read(previewInvitationDocx(db, id, f, n.id)).names().filter((x) => x.startsWith('word/media/sig-'));
     expect(pv(getInvitation(db, id).form)).toEqual(['word/media/sig-p0.png']); // pratinjau isian sama: paraf ikut
     expect(pv({ ...getInvitation(db, id).form, judul: 'Diubah' })).toEqual([]); // isian diketik berubah: paraf tidak ikut
+    expect(pv(Object.fromEntries(Object.entries(getInvitation(db, id).form).reverse()) as unknown as InvitationForm)).toEqual(['word/media/sig-p0.png']); // urutan kunci lain: tetap ikut
     expect(Zip.read(previewInvitationDocx(db, null, form({ paraf: [{ nama: 'Erwin', jabatan: 'Staf' }] }), null)).text('word/document.xml')).toContain('Erwin');
     expect(listInvitations(db, { id: budi.id, isPpk: false })[0].menunggu).toBeNull();
 
