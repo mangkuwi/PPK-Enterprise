@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 const form = (over: Partial<InvitationForm> = {}): InvitationForm => ({
-  ...emptyInvitation({ tanggal: '2026-11-18', penanda_nama: 'Nama PPK', paraf: [{ nama: 'Budi', jabatan: 'Staf PPK' }] }),
+  ...emptyInvitation({ tanggal: '2026-11-18', penanda_nama: 'Nama PPK', paraf: [] }),
   judul: 'Rapat Pembahasan Kontrak', lokasi: 'Ruang Rapat BAKTI', jadwal: [{ tanggal: '2026-11-18', mulai: '10.00', selesai: '', agenda: 'Pembahasan' }], ...over
 });
 const newNumber = () => generateBatch(db, admin, { register_id: getRegister(db, 'SURAT_KELUAR').id, number_date: '2026-11-16', quantity: 1 }).records[0];
@@ -31,7 +31,7 @@ describe('layanan surat undangan', () => {
     const d0 = saveInvitation(db, op, { form: form(), number_record_id: null });
     expect(d0.number).toBeNull();
     expect(d0.document.category_code).toBe('UND');
-    expect(d0.pages).toEqual(['Surat (paraf)', 'Surat bersih', 'Lampiran I']);
+    expect(d0.pages).toEqual(['Surat bersih', 'Lampiran I']); // tanpa baris paraf: hanya surat bersih
     expect(err(() => setInvitationStatus(db, op, d0.document.id, 'review'))).toMatch(/Pilih nomor/);
     expect(err(() => setInvitationStatus(db, op, d0.document.id, 'final'))).toMatch(/persetujuan Pejabat PPK/);
 

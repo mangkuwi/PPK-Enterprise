@@ -5,7 +5,7 @@ import { buildInvitationDocx } from '../electron/main/invitation/docx';
 import { dayName, shortAlias, tempat, emptyInvitation, groupsFromRows, hariTanggal, lembar, tokenValues, validateInvitation, waktu, type InvitationForm } from '../shared/invitation';
 
 const sample = (over: Partial<InvitationForm> = {}): InvitationForm => ({
-  ...emptyInvitation({ tanggal: '2026-11-18', penanda_jabatan: 'Pejabat Pembuat Komitmen', penanda_nama: 'Nama PPK', paraf: [{ nama: 'Mangku Widodo', jabatan: 'Staf PPK' }] }),
+  ...emptyInvitation({ tanggal: '2026-11-18', penanda_jabatan: 'Pejabat Pembuat Komitmen', penanda_nama: 'Nama PPK', paraf: [{ nama: 'Mangku Widodo', jabatan: 'Staf PPK', user_id: 'u-mangku' }] }),
   judul: 'Pemeriksaan Kontraktual', lokasi: 'Ruang Rapat PT. Satelit Nusantara Tiga,\nKawasan Karyadeka Pancamurni Blok. A Kav. 3, Cikarang',
   jadwal: [
     { tanggal: '2026-11-18', mulai: '10.00', selesai: '', agenda: 'Pemeriksaan Teknis' },
@@ -44,6 +44,7 @@ describe('logika surat undangan', () => {
     expect(tempat({ ...on, tautan_pendek: 's.id/Surat_Undangan_Monev' })).toBe('Ruang Rapat\ns.id/Surat_Undangan_Monev');
     expect(validateInvitation({ ...on, tautan_pendek: 's.id/Surat_Undangan_Monev' })).toEqual([]);
     expect(validateInvitation({ ...on, tautan: 'zoom saja' }).join(' ')).toMatch(/https/);
+    expect(validateInvitation({ ...on, paraf: [{ nama: 'Tamu Luar', jabatan: 'Staf' }] }).join(' ')).toMatch(/Tamu Luar.*akun staf/); // tidak ada paraf basah
     expect(validateInvitation({ ...on, tautan_pendek: 'nama tanpa domain' }).join(' ')).toMatch(/s\.id/);
   });
   it('validasi isian', () => {
@@ -72,7 +73,8 @@ describe('paket DOCX dari template KOMDIGI', () => {
     expect(t).toContain('PT A & B');
     const xml = Zip.read(r.buf).text('word/document.xml')!;
     expect(xml.match(/<w:pageBreakBefore\/>/g)).toHaveLength(3);
-    expect(xml.match(/w:clear="all"/g)).toHaveLength(1); // tanda tangan di bawah tabel paraf yang mengapung, hanya di salinan konsep
+    expect(xml.match(/w:clear="all"/g)).toHaveLength(1); // nama penanda tangan di bawah tabel paraf yang mengapung, hanya di salinan konsep
+    expect(xml.match(/w:line="1020" w:lineRule="atLeast"/g)).toHaveLength(2); // ruang tanda tangan sama di surat paraf dan surat bersih
     const ids = [...xml.matchAll(/<wp:docPr id="(\d+)"/g)].map((m) => m[1]);
     expect(new Set(ids).size).toBe(ids.length);
   });

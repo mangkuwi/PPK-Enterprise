@@ -117,6 +117,8 @@ export function validateInvitation(f: InvitationForm): string[] {
   if (!f.penerima.some((g) => g.nama.trim())) e.push('Tambahkan minimal satu grup penerima.');
   if (!f.penanda_jabatan.trim() || !f.penanda_nama.trim()) e.push('Jabatan dan nama penanda tangan wajib diisi.');
   if (f.salinan_konsep && !f.paraf.some((p) => p.nama.trim()) && !f.salinan_bersih) e.push('Salinan konsep memerlukan minimal satu baris paraf.');
+  // Semua paraf digital (keputusan pemilik 2026-12-02): tiap baris harus terikat ke akun staf, tidak ada paraf basah.
+  for (const p of f.paraf) if (p.nama.trim() && !p.user_id) e.push(`Paraf "${p.nama.trim()}": pilih nama dari daftar akun staf (paraf digital).`);
   return e;
 }
 

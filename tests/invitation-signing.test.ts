@@ -37,7 +37,7 @@ beforeEach(async () => {
   ppk = createUser(db, admin, { name: 'Mohamad Sobari', role: 'operator', pin: '44444444' }) as Actor; await setPpkRole(s, admin, ppk.id, 'ppk');
 });
 const form = (over: Partial<InvitationForm> = {}): InvitationForm => ({
-  ...emptyInvitation({ tanggal: '2026-12-09', penanda_nama: 'Ir. Mohamad Sobari, S.T.', paraf: [{ nama: 'Budi', jabatan: 'Staf PPK', user_id: budi.id }, { nama: 'Andi (luar)', jabatan: 'Staf' }] }),
+  ...emptyInvitation({ tanggal: '2026-12-09', penanda_nama: 'Ir. Mohamad Sobari, S.T.', paraf: [{ nama: 'Budi', jabatan: 'Staf PPK', user_id: budi.id }] }),
   judul: 'Monev Cikarang', lokasi: 'Cikarang', metode: 'hybrid', tautan: 'https://zoom.us/j/1',
   jadwal: [{ tanggal: '2026-12-09', mulai: '9.00', selesai: '', agenda: 'Hari 1' }, { tanggal: '2026-12-10', mulai: '10.00', selesai: '12.00', agenda: 'Hari 2' }], ...over
 });
@@ -76,11 +76,20 @@ describe('paraf & tanda tangan elektronik', () => {
     expect(err(() => parafInvitation(db, budi, id))).toMatch(/sudah membubuhkan/);
   });
 
+  it('paraf bisa dibubuhkan sejak draf dan tetap berlaku saat diajukan; surat Final menolak paraf', () => {
+    const n = generateBatch(db, admin, { register_id: getRegister(db, 'SURAT_KELUAR').id, number_date: '2026-12-01', quantity: 1 }).records[0];
+    const id = saveInvitation(db, budi, { form: form(), number_record_id: n.id }).document.id;
+    uploadSpecimen(db, budi, 'paraf', png()); uploadSpecimen(db, ppk, 'ttd', png(120, 40));
+    expect(parafInvitation(db, budi, id).signoffs).toHaveLength(1);
+    expect(setInvitationStatus(db, budi, id, 'review').signoffs).toHaveLength(1);
+    approveInvitation(db, ppk, id, 'tersimpan', true);
+    expect(err(() => parafInvitation(db, admin, id, budi.id, true))).toMatch(/Final/);
+  });
+
   it('alur: ajukan → paraf staf sendiri → PPK setujui dengan tanda tangan → final, gambar di DOCX; isian berubah = paraf gugur', async () => {
     const n = generateBatch(db, admin, { register_id: getRegister(db, 'SURAT_KELUAR').id, number_date: '2026-12-01', quantity: 1 }).records[0];
     const id = saveInvitation(db, budi, { form: form(), number_record_id: n.id }).document.id;
     uploadSpecimen(db, budi, 'paraf', png()); uploadSpecimen(db, ppk, 'ttd', png(120, 40)); uploadSpecimen(db, citra, 'paraf', png());
-    expect(err(() => parafInvitation(db, budi, id))).toMatch(/diajukan/);
     setInvitationStatus(db, budi, id, 'review');
     expect(listInvitations(db, { id: budi.id, isPpk: false })[0].menunggu).toBe('paraf');
     expect(listInvitations(db, { id: ppk.id, isPpk: true })[0].menunggu).toBe('ttd');
