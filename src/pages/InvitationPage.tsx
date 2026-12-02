@@ -69,18 +69,17 @@ function InvitationList() {
 }
 
 /** Keterangan per baris paraf: siapa membubuhkan, kapan, dan tombol untuk pemilik baris. */
-function ParafStatus({ row, me, spec, detail, dirty, canProxy, onParaf }: { row: ParafRow; me: string | null; spec: Specimen | null; detail: UndanganDetail | null; dirty: boolean; canProxy: boolean; onParaf: (userId?: string) => void }) {
+function ParafStatus({ row, me, spec, detail, busy, canProxy, onParaf }: { row: ParafRow; me: string | null; spec: Specimen | null; detail: UndanganDetail | null; busy: boolean; canProxy: boolean; onParaf: (userId?: string) => void }) {
   const done = row.user_id && detail?.signoffs.find((x) => x.kind === 'paraf' && x.user_id === row.user_id);
-  const review = detail?.document.status === 'review';
   const mine = !!row.user_id && row.user_id === me;
   let body: React.ReactNode;
-  if (!row.user_id) body = <span className="text-slate-500">Paraf basah: diparaf di kertas setelah dicetak. Pilih nama dari daftar akun staf untuk paraf elektronik.</span>;
+  if (!row.user_id) body = <span className="text-amber-700">Pilih nama dari daftar akun staf: semua paraf dibubuhkan secara digital.</span>;
   else if (done) body = <span className="text-green-700"><Check size={12} className="mr-1 inline" />Paraf elektronik dibubuhkan {new Date(done.created_at).toLocaleString('id-ID')}{done.by && ` oleh ${done.by} atas nama ${row.nama.trim()}`}</span>;
-  else if (!mine && review && canProxy && detail?.paraf_ready?.includes(row.user_id)) body = <Button size="sm" variant="outline" disabled={dirty} title={dirty ? 'Simpan perubahan dulu' : undefined} onClick={() => onParaf(row.user_id!)}><PenLine size={14} />Bubuhkan paraf {row.nama.trim()}</Button>;
-  else if (!mine) body = <span className="text-slate-500">Paraf elektronik: dibubuhkan oleh {row.nama.trim() || 'pemilik akun'} dari akunnya setelah surat diajukan ke PPK{canProxy ? ' (tombol muncul di sini bila ia sudah menyimpan gambar paraf)' : ''}.</span>;
+  // Tombol langsung muncul saat baris ditambahkan; bila isian belum disimpan, menekannya menyimpan dulu lalu membubuhkan paraf.
+  else if (!mine && canProxy) body = <Button size="sm" variant="outline" disabled={busy} onClick={() => onParaf(row.user_id!)}><PenLine size={14} />Bubuhkan paraf {row.nama.trim()}</Button>;
+  else if (!mine) body = <span className="text-slate-500">Paraf digital: dibubuhkan oleh {row.nama.trim() || 'pemilik akun'} dari akunnya (tombol "Bubuhkan paraf saya").</span>;
   else if (!spec) body = <span className="text-amber-700">Anda belum menyimpan gambar paraf. <Link className="underline" to="/tanda-tangan">Unggah di Paraf &amp; Tanda Tangan</Link>.</span>;
-  else if (!review) body = <span className="text-slate-500">Paraf Anda tersimpan; tombol bubuhkan muncul setelah surat disimpan dan diajukan ke PPK.</span>;
-  else body = <Button size="sm" disabled={dirty} title={dirty ? 'Simpan perubahan dulu' : undefined} onClick={() => onParaf()}><PenLine size={14} />Bubuhkan paraf saya</Button>;
+  else body = <Button size="sm" disabled={busy} onClick={() => onParaf()}><PenLine size={14} />Bubuhkan paraf saya</Button>;
   return (
     <div className="mt-1 flex items-center gap-2 text-xs">
       {mine && spec?.data_url && <img src={spec.data_url} alt="Paraf tersimpan Anda" className="h-8 w-16 shrink-0 rounded border bg-white object-contain" />}
@@ -114,7 +113,7 @@ function Workspace({ id }: { id: string | null }) {
 
   useEffect(() => {
     if (id) api.undangan.get(id).then((d) => { setDetail(d); setF(d.form); setNumberId(d.number?.id ?? null); }).catch((e) => toast(errMsg(e), 'error'));
-    else setF(emptyInvitation({ tanggal: jakartaToday(), penanda_jabatan: settings.official_title || undefined, penanda_nama: settings.official_name, paraf: actor ? [{ nama: actor.name, jabatan: '' }] : [] }));
+    else setF(emptyInvitation({ tanggal: jakartaToday(), penanda_jabatan: settings.official_title || undefined, penanda_nama: settings.official_name, paraf: actor ? [{ nama: actor.name, jabatan: '', user_id: actor.id }] : [] }));
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const registers = useAsync(() => api.numbering.registers(), []);
@@ -226,7 +225,6 @@ function Workspace({ id }: { id: string | null }) {
     setGroups(i < 0 ? [...f.penerima, { nama: 'Penyedia', butir: [name] }] : f.penerima.map((g, k) => (k === i ? { ...g, butir: [...g.butir, name] } : g)));
   };
 
-  const staff = users.map((u) => u.name);
   const tabs = [['A', 'A. Identitas'], ['B', 'B. Kegiatan'], ['C', `C. Penerima (${f.penerima.length})`], ['D', 'D. Penanda Tangan']] as const;
 
   return (
@@ -381,20 +379,23 @@ function Workspace({ id }: { id: string | null }) {
             <div>
               <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold uppercase text-slate-600">Tabel paraf</span>
                 <Button size="sm" variant="ghost" onClick={() => set({ paraf: [...f.paraf, { nama: '', jabatan: '' }] })}><Plus size={14} />Tambah baris</Button></div>
-              <datalist id="staf-ppk">{staff.map((n) => <option key={n} value={n} />)}</datalist>
               {f.paraf.map((p, i) => {
                 const up = (x: Partial<ParafRow>) => set({ paraf: f.paraf.map((r, k) => (k === i ? { ...r, ...x } : r)) });
                 return (
                   <div key={i} className="mb-2 rounded border border-slate-200 p-2">
                     <div className="flex flex-wrap items-center gap-1 sm:flex-nowrap">
-                      <Input className="min-w-0 basis-full sm:flex-1 sm:basis-0" list="staf-ppk" value={p.nama} onChange={(e) => up({ nama: e.target.value, user_id: users.find((u) => u.name === e.target.value)?.id ?? null })} placeholder="Nama (pilih akun staf atau ketik)" aria-label="Nama paraf" />
+                      <Select className="min-w-0 basis-full sm:flex-1 sm:basis-0" value={p.user_id ?? ''} onChange={(e) => { const u = users.find((x) => x.id === e.target.value); up({ nama: u?.name ?? '', user_id: u?.id ?? null }); }} aria-label="Nama paraf">
+                        <option value="">{p.nama.trim() && !p.user_id ? `${p.nama.trim()} (bukan akun, pilih ulang)` : 'Pilih akun staf…'}</option>
+                        {users.filter((u) => u.is_active || u.id === p.user_id).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                      </Select>
                       <Input className="min-w-0 flex-1 basis-0" value={p.jabatan} onChange={(e) => up({ jabatan: e.target.value })} placeholder="Jabatan" aria-label="Jabatan paraf" />
                       <Button variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, -1) })} aria-label="Naik"><ArrowUp size={14} /></Button>
                       <Button variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, 1) })} aria-label="Turun"><ArrowDown size={14} /></Button>
                       <Button variant="ghost" size="icon" onClick={() => set({ paraf: f.paraf.filter((_, k) => k !== i) })} aria-label="Hapus baris"><Trash2 size={14} /></Button>
                     </div>
-                    <ParafStatus row={p} me={actor?.id ?? null} spec={mySpec.data?.find((s) => s.kind === 'paraf') ?? null} detail={detail} dirty={dirty} canProxy={canProxy}
-                      onParaf={(u) => run(() => api.undangan.paraf(docId!, u), u ? `Paraf ${p.nama.trim()} dibubuhkan atas namanya.` : 'Paraf Anda dibubuhkan.')} />
+                    <ParafStatus row={p} me={actor?.id ?? null} spec={mySpec.data?.find((s) => s.kind === 'paraf') ?? null} detail={detail} busy={busy || locked} canProxy={canProxy}
+                      onParaf={(u) => run(async () => api.undangan.paraf(dirty || !docId ? (await api.undangan.save(docId, f, numberId)).document.id : docId, u),
+                        `${dirty || !docId ? 'Surat disimpan. ' : ''}${u ? `Paraf ${p.nama.trim()} dibubuhkan atas namanya.` : 'Paraf Anda dibubuhkan.'}`)} />
                   </div>);
               })}
             </div>
@@ -402,7 +403,7 @@ function Workspace({ id }: { id: string | null }) {
               <Switch checked={f.salinan_konsep} onChange={(x) => set({ salinan_konsep: x })} label="Salinan dengan tabel paraf (konsep)" />
               <Switch checked={f.salinan_bersih} onChange={(x) => set({ salinan_bersih: x })} label="Salinan bersih (tanpa paraf)" />
             </div>
-            <p className="text-xs text-slate-500">Halaman yang dibuat: {[o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter(Boolean).join(', ')}. Pilih nama dari daftar akun staf agar bisa diparaf elektronik (gambar paraf tersimpan) setelah surat diajukan; nama yang diketik bebas diparaf basah. Cap dibubuhkan setelah dicetak.</p>
+            <p className="text-xs text-slate-500">Halaman yang dibuat: {[o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter(Boolean).join(', ')}. Semua paraf digital: pilih nama dari daftar akun staf, lalu tekan "Bubuhkan paraf" di baris itu (surat disimpan otomatis). Mengubah isian setelah diparaf menggugurkan paraf. Cap dibubuhkan setelah dicetak.</p>
           </Card>}
 
           {errors.length > 0 && !locked && (
@@ -495,7 +496,7 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
             {s ? <Check size={14} className="text-green-700" /> : <PenLine size={14} className="text-slate-400" />}
             <span className="font-medium">{p.nama}</span>
             {p.user_id === actor?.id && <Badge tone="navy">Anda</Badge>}
-            <span className="text-slate-500">{s ? `paraf ${new Date(s.created_at).toLocaleString('id-ID')}` : p.user_id ? 'menunggu paraf' : 'paraf basah setelah dicetak'}</span>
+            <span className="text-slate-500">{s ? `paraf ${new Date(s.created_at).toLocaleString('id-ID')}` : 'menunggu paraf'}</span>
             {s?.by && <span className="text-xs text-slate-500">dibubuhkan oleh {s.by} atas nama {p.nama.trim()}</span>}
             {review && !s && !mineDone && p.user_id === actor?.id && <Button size="sm" disabled={busy} onClick={parafMe}><PenLine size={14} />Bubuhkan paraf saya</Button>}
             {review && !s && canProxy && p.user_id && p.user_id !== actor?.id && d.paraf_ready?.includes(p.user_id) && <Button size="sm" variant="outline" disabled={busy} onClick={() => parafFor(p)}><PenLine size={14} />Bubuhkan paraf {p.nama.trim()}</Button>}

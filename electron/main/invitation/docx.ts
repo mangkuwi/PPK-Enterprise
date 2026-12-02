@@ -87,6 +87,21 @@ function placeImages(zip: Zip, imgs: Record<string, SignImage>): void {
   zip.set(DOC, doc.split(BLANK).join('')); zip.set('word/_rels/document.xml.rels', rels); zip.set('[Content_Types].xml', ct);
 }
 
+/** Paragraf tanda tangan setinggi minimal 1,8 cm (tinggi gambar tanda tangan), ada atau tidak ada gambarnya: cukup untuk tanda tangan basah, tidak terlalu jauh dari jabatan.
+ *  Gambar rata kanan dengan indentasi kanan yang menaruh tengahnya di tengah kolom nama: tetap tepat walau baris ini membungkus tabel paraf
+ *  yang mengapung (LibreOffice 7.4 di VPS mengabaikan indentasi kiri di samping tabel, sehingga rata tengah bergeser ke kiri). */
+function ttdSpace(xml: string, sect: string, ttd: SignImage | null): string {
+  const t = xml.indexOf('{{?TTD_IMG}}'); const p = xml.lastIndexOf('<w:p>', t);
+  const pPr = '<w:pPr><w:ind w:left="5670"/><w:jc w:val="center"/></w:pPr>';
+  if (t < 0 || p < 0 || xml.slice(p + 5, p + 5 + pPr.length) !== pPr) throw new Error('Template undangan rusak: paragraf tanda tangan tidak ditemukan.');
+  const page = Number(/<w:pgSz w:w="(\d+)"/.exec(sect)?.[1] ?? 12240);
+  const margins = Number(/<w:pgMar[^>]*w:right="(\d+)"/.exec(sect)?.[1] ?? 820) + Number(/<w:pgMar[^>]*w:left="(\d+)"/.exec(sect)?.[1] ?? 860);
+  const width = ttd ? Math.round((Math.min((5 * EMU_CM) / ttd.width, (1.8 * EMU_CM) / ttd.height) * ttd.width) / 635) : 0; // EMU → twip
+  const right = Math.max(0, Math.round((page - margins - 5670 - width) / 2));
+  const own = `<w:pPr><w:spacing w:before="0" w:after="0" w:line="1020" w:lineRule="atLeast"/><w:ind w:left="5670" w:right="${right}"/><w:jc w:val="${ttd ? 'right' : 'center'}"/></w:pPr>`;
+  return xml.slice(0, p + 5) + own + xml.slice(p + 5 + pPr.length);
+}
+
 export function buildInvitationDocx(f: InvitationForm, nomor: { number_text: string; number_date: string } | null, signs: Signs = { paraf: [], ttd: null }): BuiltInvitation {
   const zip = Zip.read(Buffer.from(TEMPLATE_DOCX_B64, 'base64'));
   const doc = zip.text(DOC)!;
@@ -95,12 +110,16 @@ export function buildInvitationDocx(f: InvitationForm, nomor: { number_text: str
   const o = outputs(f);
   const groups = cleanGroups(f.penerima);
 
-  const surat = keep(inner(doc, 'SURAT'), 'DAFTAR_BADAN', o.daftarDiBadan);
+  const surat = ttdSpace(keep(inner(doc, 'SURAT'), 'DAFTAR_BADAN', o.daftarDiBadan), sect, signs.ttd);
   const parts: Array<[string, string]> = [];
-  // Tabel paraf mengapung (teks membungkus di kanannya). Tanpa pemutus "clear", LibreOffice 7.4 (VPS) menaruh tanda tangan
-  // di samping tabel sehingga bergeser ke kiri dari nama penanda tangan; pemutus ini memulai tanda tangan di bawah tabel.
-  if (o.konsep) parts.push(['Surat (paraf)', keep(keep(surat, 'PARAF', true), 'TANPA_PARAF', false).replace(/<w:r>(?:(?!<\/w:r>)[\s\S])*?\{\{\?TTD_IMG\}\}/, (r) => `<w:r><w:br w:type="textWrapping" w:clear="all"/></w:r>${r}`)]);
-  if (o.bersih) parts.push(['Surat bersih', keep(keep(surat, 'PARAF', false), 'TANPA_PARAF', true)]);
+  // Tabel paraf mengapung di kiri blok tanda tangan. Nama penanda tangan dipaksa mulai di bawah tabel (pemutus "clear" dalam
+  // paragraf 1 pt) agar tidak ikut membungkus tabel dan bergeser bila tabel paraf lebih tinggi dari ruang tanda tangan.
+  if (o.konsep) {
+    const k = keep(keep(surat, 'PARAF', true), 'TANPA_PARAF', false); const at = k.indexOf('</w:p>', k.indexOf('{{?TTD_IMG}}')) + '</w:p>'.length;
+    parts.push(['Surat (paraf)', `${k.slice(0, at)}<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="textWrapping" w:clear="all"/></w:r></w:p>${k.slice(at)}`]);
+  }
+  // Baris kosong pengganti tabel paraf tidak dipakai: ruang tanda tangan sudah dari ttdSpace (jarak jabatan–nama sama di kedua salinan).
+  if (o.bersih) parts.push(['Surat bersih', keep(keep(surat, 'PARAF', false), 'TANPA_PARAF', false)]);
   if (o.lampiranI) parts.push(['Lampiran I', inner(doc, 'LAMPIRAN_I')]);
   if (o.lampiranII) parts.push(['Lampiran II', inner(doc, 'LAMPIRAN_II')]);
 

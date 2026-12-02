@@ -97,7 +97,7 @@ export function parafInvitation(db: DB, actor: Actor, id: string, forUserId: str
   if (proxy && !canProxy) throw new Error('Hanya administrator atau Admin PPK yang dapat membubuhkan paraf staf lain.');
   db.transaction(() => {
     const d = getInvitation(db, id);
-    if (d.document.status !== 'review') throw new Error('Paraf hanya dapat dibubuhkan saat surat diajukan ke PPK (Dalam Pemeriksaan).');
+    if (d.document.status === 'final') throw new Error('Surat sudah Final; paraf tidak dapat ditambahkan.');
     const row = parafRows(d.form).find((p) => p.user_id === target);
     if (!row) throw new Error(proxy ? 'Staf tersebut tidak ada di tabel paraf surat ini.' : 'Nama Anda tidak ada di tabel paraf surat ini (baris paraf harus dipilih dari akun staf).');
     if (d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === target)) throw new Error(proxy ? `${row.nama.trim()} sudah diparaf pada surat ini.` : 'Anda sudah membubuhkan paraf pada surat ini.');
