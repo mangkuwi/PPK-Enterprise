@@ -68,24 +68,33 @@ Lalu buat akun staf di *Pengaturan → PPK → Akun Staf*.
 
 Server menyala lagi sendiri setelah VPS reboot.
 
-## 5. Pindahkan data dari laptop (setelah uji coba)
+## 5. Pindahkan data dari laptop (bisa diulang kapan saja)
 
-Lakukan hanya bila data di laptop sudah ingin dipakai di VPS. Data VPS yang sudah ada akan **diganti**.
+Semua data ada di satu backup lengkap: naskah, template, penomoran, seluruh data PPK, lampiran undangan dan laporan,
+specimen tanda tangan, akun staf beserta kata sandinya, dan pengaturan. Data VPS yang sudah ada akan **diganti**
+(salinannya disimpan otomatis dulu di `/data/backups`, berawalan `naskahdinas-pre-restore-`).
 
-1. Di laptop: pastikan *Pengaturan → Server PPK* menunjukkan mode **lokal** (bukan PostgreSQL; bila PostgreSQL, tanyakan dulu).
-   Tutup aplikasi dan matikan `npm run server`.
-2. Salin berkas `naskahdinas.db` dari folder `data` di folder data laptop (lokasinya tertulis di baris `Data:` saat
-   `npm run server` dijalankan) ke VPS, misalnya dengan WinSCP ke `/opt/ppk/deploy/`.
-3. Di VPS:
+1. Di laptop: pastikan *Pengaturan → Server PPK* menunjukkan mode **lokal** (bila PostgreSQL, tanyakan dulu).
+   Buka *Pengaturan → Backup Lengkap (database)*. Lokasi berkas `.zip` tertulis di riwayat backup.
+   Setelah ini jangan input data di laptop lagi, karena yang diinput sesudahnya tidak ikut pindah.
+2. Salin berkas `.zip` itu ke VPS dengan WinSCP, ke `/opt/ppk/deploy/`.
+3. Di VPS (ganti `NAMA-BERKAS.zip`):
    ```
    cd /opt/ppk/deploy
-   docker compose stop app
-   docker compose cp naskahdinas.db app:/data/data/naskahdinas.db
-   docker compose run --rm --no-deps --user root app sh -c "rm -f /data/data/naskahdinas.db-wal /data/data/naskahdinas.db-shm && chown -R node:node /data"
-   docker compose start app
-   rm naskahdinas.db
+   docker compose cp NAMA-BERKAS.zip app:/data/pulihkan.zip
+   docker compose restart app
+   docker compose logs app | grep -i pulih
+   rm NAMA-BERKAS.zip
    ```
-4. Masuk dengan akun dan kata sandi yang sama seperti di laptop. Cocokkan angka di Dashboard dengan laptop.
+   Berhasil bila tampil `Data dari pulihkan.zip berhasil dipulihkan`. Bila tampil `PULIHKAN GAGAL`, data VPS tidak
+   berubah; kirim pesan galatnya (bukan berkasnya) ke pengembang.
+4. Masuk dengan akun dan kata sandi **dari laptop** (kata sandi `PPK_ADMIN_PASSWORD` tidak berlaku lagi).
+   Cocokkan angka di Dashboard dengan laptop.
+5. Kunci dan token yang disimpan di laptop dienkripsi oleh Windows dan tidak bisa dibuka di VPS. Isi ulang di browser
+   sebagai administrator bila dipakai: Gateway WhatsApp, Zoom, s.id, dan WhatsApp Cloud.
+
+Langkah 1–3 bisa diulang kapan saja (misalnya uji coba hari ini, pindah sungguhan minggu depan). Arah sebaliknya juga
+bisa: unduh backup dari VPS (lihat Backup di bawah) lalu *Pengaturan → Restore* di aplikasi desktop laptop.
 
 ## Backup
 
@@ -122,8 +131,8 @@ Pakai perintah `--profile whatsapp` yang sama setiap kali memperbarui.
 
 - Semua orang memakai browser; tidak ada yang perlu dipasang di komputer atau HP staf. LibreOffice untuk pratinjau dan PDF dokumen Word sudah ada di dalam server. Cetak langsung diganti ekspor PDF lalu cetak PDF-nya.
 - Administrator mengatur pengaturan umum, backup, dan Gateway WhatsApp dari browser.
-- Belum bisa dari browser: restore backup dan mode server PostgreSQL (data PPK di VPS disimpan di database aplikasi
-  itu sendiri, satu tempat dan ikut backup harian).
+- Belum bisa dari browser: restore backup (pakai `pulihkan.zip` di langkah 5), kunci API asisten AI naskah, dan mode
+  server PostgreSQL (data PPK di VPS disimpan di database aplikasi itu sendiri, satu tempat dan ikut backup harian).
 
 ## Jika ada masalah
 
