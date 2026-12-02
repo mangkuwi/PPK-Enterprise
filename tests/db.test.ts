@@ -155,6 +155,7 @@ describe('backup & restore', () => {
   it('backup penuh lalu restore ke database lain mengembalikan data', async () => {
     const file = path.join(dir, 'asal.db');
     const src = fresh(file);
+    src.pragma('journal_mode = WAL'); // sama dengan aplikasi terpasang
     const d = repo.saveDocument(src, docInput({ title: 'Penting' }));
     repo.setSettings(src, { institution_name: 'Instansi X' });
     const zip = path.join(dir, 'b.zip');
@@ -165,6 +166,7 @@ describe('backup & restore', () => {
     const target = path.join(dir, 'tujuan.db');
     fs.writeFileSync(target, '');
     const tmp = prepareFullRestore(zip, path.join(dir, 'tmp'));
+    expect(fs.readdirSync(path.join(dir, 'tmp'))).toEqual([path.basename(tmp)]); // tanpa sisa -wal/-shm
     commitFullRestore(tmp, target);
     const restored = openDatabase(target);
     runMigrations(restored);

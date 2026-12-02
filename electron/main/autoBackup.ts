@@ -18,15 +18,15 @@ export const filesToPrune = (names: string[], keep: number) => names.filter((n) 
  * Backup lengkap otomatis harian ke <folder backup>/otomatis, lalu diverifikasi dengan membuka salinannya (integrity_check)
  * sebelum backup lama dirotasi. Backup yang gagal diverifikasi dihapus dan backup lama tidak disentuh.
  */
-export async function runAutoBackup(db: DB, baseDir: string, keep: number, now = new Date()): Promise<{ path: string; size: number; pruned: string[] } | null> {
+export async function runAutoBackup(db: DB, baseDir: string, keep: number, now = new Date(), pw?: string | null): Promise<{ path: string; size: number; pruned: string[] } | null> {
   const last = db.prepare("SELECT created_at FROM backup_history WHERE type = 'auto' ORDER BY created_at DESC LIMIT 1").get() as { created_at: string } | undefined;
   if (!autoBackupDue(last?.created_at ?? null, now)) return null;
   const dir = path.join(baseDir, AUTO_DIR);
   const dest = path.join(dir, backupFileName('full', now).replace('backup-full', 'auto'));
-  const { size } = await createBackup(db, 'full', dest);
+  const { size } = await createBackup(db, 'full', dest, pw);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'nd-verify-'));
   try {
-    prepareFullRestore(dest, work);
+    prepareFullRestore(dest, work, pw);
   } catch (e) {
     fs.rmSync(dest, { force: true });
     throw new Error(`Backup otomatis gagal diverifikasi: ${e instanceof Error ? e.message : e}`);

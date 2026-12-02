@@ -33,6 +33,9 @@ export function WebAccessCard() {
       {s.running && s.urls.length > 0 && (
         <div className="mb-3 space-y-1">{s.urls.map((u) => <div key={u} className="select-all rounded bg-blue-50 px-3 py-2 font-mono text-base font-semibold text-blue-800">{u}</div>)}</div>
       )}
+      {s.running && (s.https
+        ? <p className="mb-3 text-green-700">Sambungan HTTPS (terenkripsi) aktif.</p>
+        : <p className="mb-3 text-amber-700">Sambungan HTTP biasa (tidak terenkripsi): pakai hanya di Wi-Fi/LAN internal kantor. Untuk HTTPS, taruh <code>cert.pem</code> dan <code>key.pem</code> di <span className="select-all font-mono">{s.tls_dir}</span> lalu klik Mulai ulang (lihat panduan Akses Web).</p>)}
       {s.running && s.urls.length === 0 && <p className="mb-3 text-amber-700">Komputer ini belum tersambung ke jaringan mana pun.</p>}
       {s.error && <p className="mb-3 text-red-700">{s.error}</p>}
       {s.needs_password && <p className="mb-3 text-amber-700">Buat kata sandi administrator dulu sebelum menyalakan akses web.</p>}

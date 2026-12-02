@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Field, Input, Select } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
-import { api } from '@/services/api';
+import { api, insecureWeb } from '@/services/api';
 import { useAsync } from '@/hooks/useAsync';
 import { ServerLogin } from '@/features/ppk/ServerLogin';
 import { notifyPpkSession, PPK_SESSION_EVENT } from '@/features/ppk/usePpkAccess';
@@ -70,6 +70,7 @@ function LoginForm() {
     <form onSubmit={submit} className="space-y-3 rounded-lg border border-slate-200 bg-white p-5">
       <Field label="Pengguna" required><Select value={uid} onChange={(e) => setUid(e.target.value)} required>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
       <Field label="Kata sandi" required><Input type="password" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus required /></Field>
+      {insecureWeb() && <p className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-800" role="note">Sambungan ini tidak terenkripsi (HTTP). Masuk hanya dari Wi-Fi/LAN internal kantor, bukan Wi-Fi tamu atau publik.</p>}
       <p className="text-xs text-slate-500">Lupa kata sandi? Minta administrator atau Pejabat PPK meresetnya.</p>
       <div className="flex justify-end"><Button type="submit" disabled={busy || !uid || !pin}><LogIn size={16} /> Masuk</Button></div>
     </form>

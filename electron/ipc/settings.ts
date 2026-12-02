@@ -8,10 +8,11 @@ import { deleteSetting, getRawSetting, getSettings, setSettings } from '../main/
 import { getMainWindow } from '../main/window';
 import { AI_ACTIONS, AI_SYSTEM_PROMPT, checkAiOutput } from '@shared/ai-guard';
 import { requireLocalAdmin } from '../main/ppk/server';
+import { BACKUP_PW_KEY } from '../main/backupKey';
 
 const KEY = 'ai_api_key_enc';
 
-const publicSettings = () => ({ ...getSettings(getDb()), ai_key_set: getRawSetting(getDb(), KEY) ? 'true' : 'false' });
+const publicSettings = () => ({ ...getSettings(getDb()), ai_key_set: getRawSetting(getDb(), KEY) ? 'true' : 'false', backup_pw_set: getRawSetting(getDb(), BACKUP_PW_KEY) ? 'true' : 'false' });
 
 function allowedEndpoint(raw: string): URL {
   let u: URL;
@@ -66,6 +67,16 @@ export function registerSettingsHandlers() {
     if (!key.trim()) { deleteSetting(getDb(), KEY); return publicSettings(); }
     if (!safeStorage.isEncryptionAvailable()) throw new Error('Penyimpanan aman sistem operasi tidak tersedia; kunci API tidak disimpan.');
     setSettings(getDb(), { [KEY]: safeStorage.encryptString(key.trim()).toString('base64') });
+    return publicSettings();
+  });
+
+  // Kata sandi backup: berkas backup berikutnya dienkripsi. Backup lama tetap terbaca tanpa kata sandi.
+  handle('settings:setBackupPassword', z.object({ password: z.string().max(200) }), async ({ password }) => {
+    await requireLocalAdmin(getDb());
+    if (!password) { deleteSetting(getDb(), BACKUP_PW_KEY); return publicSettings(); }
+    if (password.length < 8 || password.length > 64) throw new Error('Kata sandi backup minimal 8 karakter (maks. 64).');
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Penyimpanan aman sistem operasi tidak tersedia; kata sandi backup tidak disimpan.');
+    setSettings(getDb(), { [BACKUP_PW_KEY]: safeStorage.encryptString(password).toString('base64') });
     return publicSettings();
   });
 

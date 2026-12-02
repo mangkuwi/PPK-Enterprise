@@ -9,6 +9,7 @@ import type { ExportDoc, KopInfo } from '@shared/types';
 import { buildDocx, type ExportInput } from '../main/docx-export';
 import { renderPdf, printDocument } from '../main/pdf';
 import { closeDatabase, dataDir, dbPath, defaultBackupDir, getDb, reopenDatabase } from '../main/database';
+import { backupPassword } from '../main/backupKey';
 import { backupFileName, commitFullRestore, createBackup, prepareFullRestore, readManifest, restorePartial } from '../main/backup';
 import { addBackupHistory, getSettings, listBackupHistory } from '../main/repo';
 import { getMainWindow } from '../main/window';
@@ -59,7 +60,7 @@ export function registerFileHandlers() {
     const s = getSettings(getDb());
     const dir = validDir(s.backup_dir) ? s.backup_dir : defaultBackupDir();
     const dest = path.join(dir, backupFileName(type));
-    const { size } = await createBackup(getDb(), type, dest);
+    const { size } = await createBackup(getDb(), type, dest, backupPassword(getDb()));
     addBackupHistory(getDb(), { path: dest, size_bytes: size, type, note: '' });
     return { path: dest, size };
   });
@@ -75,7 +76,8 @@ export function registerFileHandlers() {
     });
     if (pick.canceled || !pick.filePaths[0]) return { canceled: true };
     const zipFile = pick.filePaths[0];
-    const m = readManifest(zipFile); // melempar error bila bukan backup yang sah
+    const pw = backupPassword(getDb());
+    const m = readManifest(zipFile, pw); // melempar error bila bukan backup yang sah
 
     const confirm = await dialog.showMessageBox(win, {
       type: 'warning', buttons: ['Batal', 'Restore'], defaultId: 0, cancelId: 0, title: 'Konfirmasi Restore',
@@ -89,14 +91,14 @@ export function registerFileHandlers() {
 
     // Selalu simpan salinan keadaan saat ini sebelum menimpa/menggabungkan.
     const safety = path.join(defaultBackupDir(), backupFileName('full').replace('backup-', 'pre-restore-'));
-    const { size } = await createBackup(getDb(), 'full', safety);
+    const { size } = await createBackup(getDb(), 'full', safety, pw);
     addBackupHistory(getDb(), { path: safety, size_bytes: size, type: 'pre-restore', note: 'Otomatis sebelum restore' });
 
     if (m.type !== 'full') {
-      const r = restorePartial(getDb(), zipFile);
+      const r = restorePartial(getDb(), zipFile, pw);
       return { canceled: false, type: r.type, imported: r.imported, safetyBackup: safety };
     }
-    const tmp = prepareFullRestore(zipFile, path.join(dataDir(), 'tmp')); // validasi sebelum DB ditutup
+    const tmp = prepareFullRestore(zipFile, path.join(dataDir(), 'tmp'), pw); // validasi sebelum DB ditutup
     try {
       closeDatabase();
       commitFullRestore(tmp, dbPath());

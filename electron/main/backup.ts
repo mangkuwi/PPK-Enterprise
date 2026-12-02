@@ -5,6 +5,7 @@ import AdmZip from 'adm-zip';
 import Database from 'better-sqlite3';
 import { openDatabase, type DB } from './db';
 import { LATEST_SCHEMA, currentVersion } from './migrations';
+import { readBackupFile, writeBackupFile } from './backupCrypt';
 import { exportAllDocuments, exportTemplates, importDocuments, importTemplates, listTemplates } from './repo';
 import type { BackupType } from '@shared/types';
 
@@ -27,7 +28,10 @@ export function backupFileName(type: BackupType, d = new Date()): string {
   return `naskahdinas-backup-${type}-${stamp}.zip`;
 }
 
-export async function createBackup(db: DB, type: BackupType, destFile: string): Promise<{ size: number }> {
+const openZip = (file: string, pw?: string | null) => new AdmZip(readBackupFile(file, pw));
+
+/** `pw` diisi = berkas dienkripsi (lihat backupCrypt). */
+export async function createBackup(db: DB, type: BackupType, destFile: string, pw?: string | null): Promise<{ size: number }> {
   fs.mkdirSync(path.dirname(destFile), { recursive: true });
   const manifest: Manifest = {
     app: 'NASKAHDINAS AI', format: 1, type, created_at: new Date().toISOString(),
@@ -51,12 +55,12 @@ export async function createBackup(db: DB, type: BackupType, destFile: string): 
   } else {
     zip.addFile('data.json', Buffer.from(JSON.stringify(exportAllDocuments(db))));
   }
-  zip.writeZip(destFile);
+  writeBackupFile(destFile, zip.toBuffer(), pw);
   return { size: fs.statSync(destFile).size };
 }
 
-export function readManifest(zipFile: string): Manifest {
-  const zip = new AdmZip(zipFile);
+export function readManifest(zipFile: string, pw?: string | null): Manifest {
+  const zip = openZip(zipFile, pw);
   const e = zip.getEntry('manifest.json');
   if (!e) throw new Error('Berkas bukan backup aplikasi ini (manifest tidak ditemukan).');
   const m = JSON.parse(e.getData().toString('utf8')) as Manifest;
@@ -67,11 +71,11 @@ export function readManifest(zipFile: string): Manifest {
 }
 
 /** Ekstrak & validasi DB dari backup penuh ke berkas sementara. Mengembalikan path berkas tervalidasi. */
-export function prepareFullRestore(zipFile: string, workDir: string): string {
-  const m = readManifest(zipFile);
+export function prepareFullRestore(zipFile: string, workDir: string, pw?: string | null): string {
+  const m = readManifest(zipFile, pw);
   if (m.type !== 'full') throw new Error('Backup ini bukan backup penuh.');
   if (m.schema_version > LATEST_SCHEMA) throw new Error('Backup dibuat oleh versi aplikasi yang lebih baru. Perbarui aplikasi terlebih dahulu.');
-  const entry = new AdmZip(zipFile).getEntry(DB_ENTRY);
+  const entry = openZip(zipFile, pw).getEntry(DB_ENTRY);
   if (!entry) throw new Error('Berkas database tidak ditemukan di dalam backup.');
   const data = entry.getData();
   if (data.subarray(0, 16).toString('latin1') !== SQLITE_MAGIC) throw new Error('Berkas database pada backup rusak.');
@@ -84,6 +88,8 @@ export function prepareFullRestore(zipFile: string, workDir: string): string {
     if (res !== 'ok') throw new Error('Pemeriksaan integritas database backup gagal.');
   } finally {
     check.close();
+    // Backup dari DB mode WAL meninggalkan -wal/-shm kosong saat dibuka baca-saja.
+    for (const x of ['-wal', '-shm']) fs.rmSync(tmp + x, { force: true });
   }
   return tmp;
 }
@@ -100,22 +106,22 @@ export function commitFullRestore(validatedTmp: string, dbPath: string) {
  * Pindah data (laptop → VPS): ganti berkas DB dengan isi backup penuh sebelum aplikasi membuka DB.
  * Backup divalidasi dulu; data lama disimpan sebagai backup pre-restore. Mengembalikan path backup pengaman (null bila DB belum ada).
  */
-export async function restoreFullFile(zipFile: string, dbFile: string, backupDir: string, workDir: string): Promise<string | null> {
-  const tmp = prepareFullRestore(zipFile, workDir);
+export async function restoreFullFile(zipFile: string, dbFile: string, backupDir: string, workDir: string, pw?: string | null): Promise<string | null> {
+  const tmp = prepareFullRestore(zipFile, workDir, pw);
   let safety: string | null = null;
   if (fs.existsSync(dbFile)) {
     safety = path.join(backupDir, backupFileName('full').replace('backup-', 'pre-restore-'));
     const cur = openDatabase(dbFile);
-    try { await createBackup(cur, 'full', safety); } finally { cur.close(); }
+    try { await createBackup(cur, 'full', safety, pw); } finally { cur.close(); }
   }
   commitFullRestore(tmp, dbFile);
   return safety;
 }
 
 /** Restore parsial (template / arsip): menggabungkan data ke database aktif. */
-export function restorePartial(db: DB, zipFile: string): { type: BackupType; imported: number } {
-  const m = readManifest(zipFile);
-  const entry = new AdmZip(zipFile).getEntry('data.json');
+export function restorePartial(db: DB, zipFile: string, pw?: string | null): { type: BackupType; imported: number } {
+  const m = readManifest(zipFile, pw);
+  const entry = openZip(zipFile, pw).getEntry('data.json');
   if (!entry) throw new Error('data.json tidak ditemukan di dalam backup.');
   const payload = JSON.parse(entry.getData().toString('utf8'));
   if (m.type === 'templates' && payload.format === 'naskahdinas-templates') {

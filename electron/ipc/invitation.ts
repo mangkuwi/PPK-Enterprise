@@ -7,6 +7,7 @@ import * as S from './schemas';
 import { defaultBackupDir, getDb } from '../main/database';
 import { addBackupHistory, getSettings } from '../main/repo';
 import { backupFileName, createBackup } from '../main/backup';
+import { backupPassword } from '../main/backupKey';
 import { getMainWindow } from '../main/window';
 import { currentActor } from '../main/numbering/session';
 import { findSoffice, docxToPdf } from '../main/soffice';
@@ -102,7 +103,7 @@ export function registerInvitationHandlers() {
     const s = getSettings(db());
     const dir = s.backup_dir && fs.existsSync(s.backup_dir) ? s.backup_dir : defaultBackupDir();
     const dest = path.join(dir, backupFileName('full'));
-    const { size } = await createBackup(db(), 'full', dest);
+    const { size } = await createBackup(db(), 'full', dest, backupPassword(db()));
     addBackupHistory(db(), { path: dest, size_bytes: size, type: 'full', note: 'Sebelum hapus data surat undangan' });
     return { ...inv.clearInvitations(db(), a), backup: dest };
   });

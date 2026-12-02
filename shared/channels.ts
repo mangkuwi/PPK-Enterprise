@@ -8,7 +8,7 @@ export const CHANNELS = [
   'documents:setStatus', 'documents:versions', 'documents:version', 'documents:restoreVersion',
   'export:docx', 'export:pdf', 'export:print',
   'backup:create', 'backup:restore', 'backup:history',
-  'settings:get', 'settings:set', 'settings:chooseDir', 'settings:setAiKey',
+  'settings:get', 'settings:set', 'settings:chooseDir', 'settings:setAiKey', 'settings:setBackupPassword',
   'importer:upload', 'importer:list', 'importer:review', 'importer:saveReview', 'importer:reanalyze', 'importer:saveTemplate', 'importer:compare',
   'importer:restoreSource', 'importer:delete', 'importer:saveOriginal', 'importer:docxInfo', 'importer:generate', 'importer:regenerate',
   'importer:exportDocx', 'importer:exportPdf', 'importer:capabilities', 'importer:validation', 'importer:aiDraft', 'importer:visualCompare', 'importer:restoreVersion', 'importer:variantDecision', 'importer:variantPdf', 'importer:variantRegistry',

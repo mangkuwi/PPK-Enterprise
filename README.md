@@ -8,19 +8,19 @@ Berjalan sepenuhnya **offline**, tanpa akun, tanpa iklan; data tersimpan lokal (
 
 ## 1. Persyaratan pengembang (hanya untuk membangun, bukan untuk pengguna akhir)
 - Windows 10/11 64-bit, atau macOS 11+ (Apple Silicon maupun Intel)
-- Node.js 20 LTS atau 22 LTS, npm 10+
-- Visual Studio Build Tools **tidak** diperlukan bila prebuilt `better-sqlite3` untuk Electron tersedia (diunduh otomatis saat `npm install`).
+- Node.js 22 LTS atau lebih baru, npm 10+
+- Visual Studio Build Tools **tidak** diperlukan: `better-sqlite3` membawa biner siap pakai (N-API) yang berlaku untuk Node dan Electron.
   Jika unduhan prebuilt gagal, pasang "Desktop development with C++" dari Visual Studio Build Tools (Windows) atau `xcode-select --install` (macOS).
 
 ## 2. Perintah
 ```bash
-npm install            # memasang dependensi + rebuild better-sqlite3 untuk ABI Electron (postinstall)
+npm install            # memasang dependensi (better-sqlite3 tidak perlu di-rebuild)
 npm run dev            # mode pengembangan (Vite + Electron)
 npm start              # jalankan hasil build (npm run build); akses dari HP: docs/AKSES-WEB.md
 npm run typecheck      # TypeScript (renderer + electron + test)
 npm run lint           # ESLint
 npm test               # unit test: placeholder engine, render, DOCX, mesin OOXML + analyzer (9 fixture)
-npm run test:db        # test database, backup/restore, Smart Template Importer (DB) (otomatis rebuild untuk Node lalu kembalikan ke Electron)
+npm run test:db        # test database, backup/restore, Smart Template Importer (DB) 
 npm run build          # typecheck + build renderer + build Electron
 npm run pack           # build + folder aplikasi tanpa installer (release/win-unpacked)
 npm run dist           # build + installer NSIS (x64 dan ARM64) + portable x64  →  folder release/ (jalankan di Windows)

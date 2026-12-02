@@ -1,7 +1,7 @@
 # PPK Management mode server untuk VPS (Linux tanpa layar). Dibangun dari folder deploy/ lewat docker compose.
 # Aplikasi berjalan sebagai Electron tersembunyi (xvfb) agar ekspor PDF dan modul database sama persis dengan desktop.
 # LibreOffice + font Carlito/Caladea (pengganti Calibri/Cambria) untuk pratinjau dan PDF dokumen Word di server.
-FROM node:20-bookworm-slim AS build
+FROM node:22-bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -11,7 +11,7 @@ COPY . .
 # Typecheck sudah dijalankan CI; di image cukup build tampilan + proses utama.
 RUN npm run build:renderer && npm run build:electron
 
-FROM node:20-bookworm-slim
+FROM node:22-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       xvfb xauth libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgtk-3-0 libgbm1 libasound2 libxss1 libxshmfence1 \
       libreoffice-writer-nogui fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu ca-certificates tzdata \

@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+        with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm rebuild better-sqlite3
       - run: npx vitest run tests/ppk-postgres.test.ts tests/gateway.test.ts

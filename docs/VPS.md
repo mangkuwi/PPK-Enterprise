@@ -105,7 +105,12 @@ backup kapan saja dari *Pengaturan* di browser. Simpan salinan di luar VPS, misa
 cd /opt/ppk/deploy && docker compose cp app:/data/backups ./salinan-backup
 ```
 
-lalu unduh folder `salinan-backup` dengan WinSCP. Volume `ppk-data` tetap ada walau kontainer dibuat ulang;
+lalu unduh folder `salinan-backup` dengan WinSCP.
+
+**Enkripsi backup.** Isi `PPK_BACKUP_PASSWORD` di `.env` (minimal 8 karakter) lalu `docker compose up -d`. Semua backup
+berikutnya dienkripsi dan `pulihkan.zip` terenkripsi dari laptop bisa dibuka bila kata sandinya sama dengan
+*Pengaturan → Backup & Restore → Kata sandi enkripsi backup* di laptop. Tanpa kata sandi itu backup terenkripsi tidak
+bisa dipulihkan, jadi catat di tempat aman. Volume `ppk-data` tetap ada walau kontainer dibuat ulang;
 jangan jalankan `docker compose down -v` (opsi `-v` menghapus data).
 
 ## Memperbarui aplikasi
