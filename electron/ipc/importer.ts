@@ -16,6 +16,7 @@ import { aiComplete } from './settings';
 import { currentActor } from '../main/numbering/session';
 import { applyToValues, bindDocument, contextForTemplate, forcedValuesForDocument } from '../main/numbering/integration';
 import { recordForDocument } from '../main/numbering/records';
+import { assertEditable } from '../main/invitation/service';
 
 const fieldType = z.enum(['text', 'textarea', 'date', 'select', 'richtext', 'number']);
 const status = z.enum(['auto', 'confirm', 'confirmed', 'manual', 'rejected']);
@@ -84,7 +85,7 @@ export function registerImporterHandlers() {
         const ap = applyToValues(db, i.templateId, i.number_record_id, values, refs);
         values = ap.values; docDate = ap.record.number_date; letterNumber = ap.record.number_text;
       } else if (contextForTemplate(db, i.templateId).register) {
-        throw new Error('Template ini terhubung ke register penomoran, tetapi nomor belum dipilih. Pilih nomor yang tersedia dari Bank Nomor Dokumen.');
+        throw new Error('Template ini terhubung ke register penomoran, tetapi nomor belum dipilih. Pilih nomor yang tersedia dari Bank Nomor.');
       }
       const doc = svc.createDocxDocument(db, { template_id: i.templateId, title: i.title, values, category_id: i.categoryId, template_name: i.templateName, doc_date: docDate, letter_number: letterNumber, recipient: i.recipient, subject: i.subject });
       if (i.number_record_id) bindDocument(db, currentActor(db), { record_id: i.number_record_id, document_id: doc.id, values, refs, template_id: i.templateId });
@@ -93,6 +94,7 @@ export function registerImporterHandlers() {
   });
   handle('importer:regenerate', z.object({ id: S.id, values: z.record(z.string().max(100_000)) }), ({ id, values }) => {
     const db = getDb();
+    assertEditable(db, currentActor(db), id);
     const tid = (db.prepare('SELECT template_id t FROM documents WHERE id=?').get(id) as { t: string | null } | undefined)?.t;
     // Dokumen bernomor: nomor, tanggal, dan rujukan tertaut dipaksa ulang sehingga tidak dapat berubah lewat formulir.
     const forced = tid && recordForDocument(db, id) ? forcedValuesForDocument(db, id, tid, values) : values;

@@ -59,8 +59,8 @@ export function NumberBanner({ n }: { n: NumberingState }) {
       </div>
       <p className="mt-1 text-xs text-slate-600">
         {r
-          ? `Nomor dari Bank Nomor Dokumen, diisikan ke ${n.ctx.own_keys.length ? n.ctx.own_keys.map((k) => `[${k}]`).join(', ') : 'dokumen'}. Terbit saat dokumen difinalkan; membatalkan draf mengembalikan nomor menjadi Tersedia.`
-          : 'Pilih nomor Tersedia dari Bank Nomor Dokumen. Sistem tidak membuat nomor otomatis dan AI tidak membuat nomor resmi.'}
+          ? `Nomor dari Bank Nomor, diisikan ke ${n.ctx.own_keys.length ? n.ctx.own_keys.map((k) => `[${k}]`).join(', ') : 'dokumen'}. Terbit saat dokumen difinalkan; membatalkan draf mengembalikan nomor menjadi Tersedia.`
+          : 'Pilih nomor Tersedia dari Bank Nomor. Sistem tidak membuat nomor otomatis dan AI tidak membuat nomor resmi.'}
         {!n.ctx.own_keys.length && ` Template ini tidak memiliki isian ${reg.placeholder_keys.map((k) => `[${k}]`).join('/')}; nomor tetap tertaut ke dokumen tetapi tidak tercetak otomatis.`}
       </p>
       <AvailablePicker open={picker} onClose={() => setPicker(false)} registerId={reg.id} registerName={reg.name} currentId={r?.id ?? null}
@@ -82,7 +82,7 @@ export function NumberedField({ field, value, onChange, n }: { field: TemplateFi
       return (
         <div>
           <div className="flex gap-2">
-            <Input readOnly value={rec?.number_text ?? ''} placeholder="Belum dipilih — pilih dari Bank Nomor Dokumen" className="bg-slate-100 font-mono" aria-label={field.label} />
+            <Input readOnly value={rec?.number_text ?? ''} placeholder="Belum dipilih — pilih dari Bank Nomor" className="bg-slate-100 font-mono" aria-label={field.label} />
             <Button type="button" variant="outline" onClick={() => setNumPicker(true)}><Hash size={14} /> {rec ? 'Ganti' : 'Pilih'}</Button>
             {rec && <Button type="button" variant="ghost" size="icon" aria-label="Lepas nomor" title="Lepas nomor (kembali Tersedia)" onClick={async () => { try { await n.clear(); } catch (er) { toast(errMsg(er), 'error'); } }}><X size={14} /></Button>}
           </div>
@@ -120,15 +120,16 @@ export function NumberedField({ field, value, onChange, n }: { field: TemplateFi
   return <FieldInput field={field} value={value} onChange={onChange} />;
 }
 
-function ReferencePicker({ open, onClose, registerId, registerName, onPick }: { open: boolean; onClose: () => void; registerId: string; registerName: string; onPick: (r: import('@shared/numbering').NumberRecord) => void }) {
+export function ReferencePicker({ open, onClose, registerId, registerName, onPick, children }: { open: boolean; onClose: () => void; registerId: string; registerName: string; onPick: (r: import('@shared/numbering').NumberRecord) => void; children?: React.ReactNode }) {
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
   const res = useAsync(() => (open ? api.numbering.search(registerId, dq) : Promise.resolve([])), [open, registerId, dq]);
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent title={`Pilih nomor ${registerName}`} description="Hanya nomor berstatus terbit atau dipakai draf yang dapat dirujuk." wide>
+        {children}
         <div className="relative mb-3"><Search size={14} className="absolute left-2 top-2.5 text-slate-400" /><Input className="pl-7" placeholder="Cari nomor, perihal, atau pihak…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus /></div>
-        <div className="max-h-[50vh] overflow-auto rounded border border-slate-200">
+        <div className="max-h-[50dvh] overflow-auto rounded border border-slate-200">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-2 py-1 text-left">Nomor</th><th className="px-2 py-1 text-left">Tanggal</th><th className="px-2 py-1 text-left">Pihak</th><th className="px-2 py-1 text-left">Perihal</th><th /></tr></thead>
             <tbody>{(res.data ?? []).map((r) => (
@@ -171,7 +172,7 @@ function AvailablePicker({ open, onClose, registerId, registerName, currentId, o
           <label className="flex items-center gap-1 text-xs text-slate-600"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Semua status (baca-saja)</label>
         </div>
         <div className="mb-2 text-xs text-slate-600">{res.loading ? 'Memuat nomor tersedia…' : `${avail.length} nomor tersedia${date ? ` untuk ${date}` : ''}`}</div>
-        <div className="max-h-[40vh] overflow-auto rounded border border-slate-200">
+        <div className="max-h-[40dvh] overflow-auto rounded border border-slate-200">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-2 py-1 text-left">Nomor</th><th className="px-2 py-1 text-left">Tanggal</th><th className="px-2 py-1 text-left">Kategori</th><th className="px-2 py-1 text-left">Status</th><th className="px-2 py-1 text-left">Riwayat</th><th /></tr></thead>
             <tbody>{rows.map((r) => (

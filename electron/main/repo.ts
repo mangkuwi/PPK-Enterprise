@@ -1,3 +1,4 @@
+import { jakartaToday } from '@shared/date';
 import { randomUUID } from 'node:crypto';
 import type { DB } from './db';
 import { DEFAULT_SETTINGS } from '@shared/settings';
@@ -265,6 +266,12 @@ export function exportAllDocuments(db: DB): DocumentExport {
   };
 }
 
+/** Nama kolom dari berkas backup dipakai di SQL: hanya kolom yang benar-benar ada di tabel yang diterima. */
+function knownColumns(db: DB, table: 'documents' | 'document_versions', row: Record<string, unknown>) {
+  const cols = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name));
+  return Object.fromEntries(Object.entries(row).filter(([k]) => cols.has(k)));
+}
+
 /** Gabungkan arsip dari backup parsial: dokumen yang id-nya sudah ada dilewati. */
 export function importDocuments(db: DB, payload: DocumentExport): number {
   let count = 0;
@@ -273,10 +280,11 @@ export function importDocuments(db: DB, payload: DocumentExport): number {
       if (db.prepare('SELECT 1 FROM documents WHERE id = ?').get(record.id as string)) continue;
       const catOk = record.category_id && db.prepare('SELECT 1 FROM categories WHERE id = ?').get(record.category_id as string);
       const tplOk = record.template_id && db.prepare('SELECT 1 FROM templates WHERE id = ?').get(record.template_id as string);
-      const r = { ...decodeBlobs(record), category_id: catOk ? record.category_id : null, template_id: tplOk ? record.template_id : null };
+      const r = knownColumns(db, 'documents', { ...decodeBlobs(record), category_id: catOk ? record.category_id : null, template_id: tplOk ? record.template_id : null });
       const cols = Object.keys(r);
       db.prepare(`INSERT INTO documents (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...Object.values(r) as any[]);
-      for (const v of versions) {
+      for (const raw of versions) {
+        const v = knownColumns(db, 'document_versions', raw);
         const vc = Object.keys(v);
         db.prepare(`INSERT OR IGNORE INTO document_versions (${vc.join(',')}) VALUES (${vc.map(() => '?').join(',')})`).run(...Object.values(v) as any[]);
       }
@@ -307,12 +315,13 @@ export function deleteSetting(db: DB, key: string) { db.prepare('DELETE FROM set
 export function getStats(db: DB): Stats {
   const one = (sql: string, ...a: any[]) => (db.prepare(sql).get(...a) as { n: number }).n;
   const d = new Date();
-  const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const ym = jakartaToday(d).slice(0, 7);
   const recent = listDocuments(db, { sortBy: 'created_at', sortDir: 'desc' }, 5);
   return {
     totalDocuments: one('SELECT COUNT(*) n FROM documents'),
     totalTemplates: one('SELECT COUNT(*) n FROM templates'),
     activeDrafts: one("SELECT COUNT(*) n FROM documents WHERE status='draft'"),
+    inReview: one("SELECT COUNT(*) n FROM documents WHERE status='review'"),
     documentsThisMonth: one("SELECT COUNT(*) n FROM documents WHERE strftime('%Y-%m', created_at, 'localtime') = ?", ym),
     lastDocument: recent[0] ?? null,
     recentDocuments: recent,

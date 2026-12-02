@@ -20,14 +20,15 @@ export const formatWaPhone = (e164: string) => (e164.startsWith('62') ? `+62 ${e
 
 export type WaTarget = 'desktop' | 'web';
 
-/** Tautan resmi: whatsapp://send untuk aplikasi Desktop, https://wa.me untuk browser (WhatsApp Web). */
-export function waLink(e164: string, text: string, target: WaTarget): string {
+/** Tautan resmi: whatsapp://send untuk aplikasi Desktop, web.whatsapp.com untuk WhatsApp Web di komputer (wa.me di komputer meminta pasang aplikasi), wa.me untuk HP. */
+export function waLink(e164: string, text: string, target: WaTarget | 'mobile'): string {
   const t = encodeURIComponent(text);
-  return target === 'desktop' ? `whatsapp://send?phone=${e164}&text=${t}` : `https://wa.me/${e164}?text=${t}`;
+  if (target === 'desktop') return `whatsapp://send?phone=${e164}&text=${t}`;
+  return target === 'web' ? `https://web.whatsapp.com/send?phone=${e164}&text=${t}` : `https://wa.me/${e164}?text=${t}`;
 }
 
 /** Hanya dua bentuk tautan di atas yang boleh dibuka main process. */
-export const isWaLink = (url: string) => /^(whatsapp:\/\/send\?phone=\d{8,15}&text=|https:\/\/wa\.me\/\d{8,15}\?text=)[^\s]*$/.test(url);
+export const isWaLink = (url: string) => /^(whatsapp:\/\/send\?phone=\d{8,15}&text=|https:\/\/web\.whatsapp\.com\/send\?phone=\d{8,15}&text=|https:\/\/wa\.me\/\d{8,15}\?text=)[^\s]*$/.test(url);
 
 /** Pesan pengantar dari isian formulir surat undangan; kosong dilewati. Pengguna dapat mengubahnya sebelum dibuka. */
 export function inviteMessage(v: { recipient?: string; subject?: string; number?: string; date?: string; time?: string; place?: string; agenda?: string }): string {

@@ -1,0 +1,38 @@
+# Paket VPS (deploy/): build image, jalankan dengan Caddy (DOMAIN=localhost = sertifikat internal), lalu cek HTTPS + login.
+name: VPS Docker
+on:
+  push:
+    branches: ['**']
+    paths: ['Dockerfile', '.dockerignore', 'deploy/**', 'gateway/**', 'package.json', 'package-lock.json', 'electron/main/index.ts', 'electron/ipc/web.ts', '.github/workflows/vps-docker.yml']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'vps-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults: { run: { working-directory: deploy } }
+    env: { DOMAIN: localhost, ACME_EMAIL: ci@example.com, PPK_ADMIN_PASSWORD: ci-sandi-admin-1 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dan jalankan
+        run: docker compose up -d --build
+      - name: Halaman lewat HTTPS, kata sandi admin pertama, header keamanan
+        run: |
+          for i in $(seq 1 60); do curl -skf https://localhost/ | grep -q 'id="root"' && break; sleep 3; done
+          curl -skf https://localhost/ | grep -q 'id="root"'
+          docker compose logs app | grep -q 'Kata sandi administrator'
+          curl -sk -D- -o /dev/null https://localhost/ | grep -qi 'strict-transport-security'
+          ID=$(curl -sk -H 'X-PPK: 1' -H 'Content-Type: application/json' -d '{"channel":"numbering:whoami"}' https://localhost/api/invoke | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["users"][0]["id"])')
+          curl -sk -D- -o /dev/null -H 'X-PPK: 1' -H 'Content-Type: application/json' \
+            -d "{\"channel\":\"numbering:login\",\"payload\":{\"user_id\":\"$ID\",\"pin\":\"$PPK_ADMIN_PASSWORD\"}}" https://localhost/api/invoke | grep -i 'set-cookie' | grep -q 'Secure'
+      - name: LibreOffice tersedia di image
+        run: docker compose exec -T app soffice --version
+      - name: Gateway WhatsApp ikut ter-build
+        run: docker compose --profile whatsapp build gateway
+      - if: always()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=60 app
+          docker compose exec -T app sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline; echo; done; ls -la /data; tail -40 /data/logs/app.log' || true
+          docker compose logs --tail=20 caddy

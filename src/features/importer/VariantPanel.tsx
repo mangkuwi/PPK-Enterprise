@@ -27,7 +27,7 @@ function PreviewDialog({ review, group, variant, libreoffice, onClose }: { revie
   };
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-lg bg-white shadow-xl">
+      <div className="flex max-h-[90dvh] w-full max-w-3xl flex-col rounded-lg bg-white shadow-xl">
         <div className="flex items-center justify-between border-b p-3"><div className="font-semibold text-navy-900">Pratinjau {variant.label}</div><Button size="icon" variant="ghost" aria-label="Tutup" onClick={onClose}><X size={16} /></Button></div>
         <div className="flex gap-2 border-b px-3 py-2 text-xs">
           <button className={cn('rounded-full px-3 py-1 font-medium', tab === 'teks' ? 'bg-navy-800 text-white' : 'bg-slate-200')} onClick={() => setTab('teks')}>Teks & struktur</button>

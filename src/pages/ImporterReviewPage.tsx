@@ -46,7 +46,7 @@ function ReviewBody({ initial, reload }: { initial: ImportReview; reload: () => 
   const [sel, setSel] = useState<{ key: string; start: number; end: number; text: string } | null>(null);
   const leftRef = useRef<HTMLDivElement>(null);
   const [sp] = useSearchParams();
-  useEffect(() => { if (sp.get('tab') === 'compare') { api.importer.compare(initial.summary.id).then((c) => { setCmp(c); setTab('compare'); }).catch((e) => toast(errMsg(e), 'error')); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { if (sp.get('tab') === 'compare') { api.importer.compare(initial.summary.id).then((c) => { setCmp(c); setTab('compare'); }).catch((e) => toast(errMsg(e), 'error')); } /* eslint-disable-line react-hooks/exhaustive-deps */ }, []);
   const a = initial.analysis;
   const selMap = mappings.find((m) => m.id === selected) ?? null;
 
@@ -64,7 +64,7 @@ function ReviewBody({ initial, reload }: { initial: ImportReview; reload: () => 
     const out = new Map<string, typeof a.paras>();
     for (const p of a.paras) (out.get(p.part_label) ?? out.set(p.part_label, []).get(p.part_label)!).push(p);
     return [...out];
-  }, [a.paras]);
+  }, [a.paras]); // eslint-disable-line react-hooks/exhaustive-deps -- a hanya dipakai sebagai tipe
 
   const confirmAll = () => {
     setMappings((l) => l.map((m) => (m.status === 'confirm' ? { ...m, status: 'confirmed' } : m)));

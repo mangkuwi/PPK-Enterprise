@@ -9,18 +9,24 @@ import type { AiAction } from '@shared/ai-guard';
 import type { PpkAccess, PpkRole, PpkUserRow } from '@shared/ppk/access';
 import type { MasterKey, MasterRow } from '@shared/ppk/master';
 import type { PpkImportReport } from '@shared/ppk/import';
+import type { DataImportReport } from '@shared/ppk/dataImport';
 import type { PpkReport } from '@shared/ppk/forecast';
 import type { RelatedDocument } from '@shared/ppk/documents';
 import type { ReconRow, Sp2dInput, Sp2dRecord } from '@shared/ppk/sp2d';
-import type { Bill, BillDetail, BillFilter, BillInput, PaymentInput } from '@shared/ppk/bills';
+import type { Bill, BillDetail, BillFilter, BillInput, PaymentInput, PaymentRow } from '@shared/ppk/bills';
 import type { BudgetAmountInput, BudgetLine, BudgetLineInput, BudgetVersion, PlanRow, Warned } from '@shared/ppk/budget';
 import type { AddendumInput, AllocationRow, Contract, ContractDetail, ContractFilter, ContractInput, ContractStatus, ScheduleRow, YearValueRow } from '@shared/ppk/contracts';
 import type { Vendor, VendorFilter, VendorInput, VendorStatus } from '@shared/ppk/vendors';
-import type { Agenda, AgendaInput } from '@shared/ppk/agenda';
+import type { Task, TaskInput } from '@shared/ppk/tasks';
+import type { ActivityItem } from '@shared/ppk/activity';
+import type { AgendaMessage } from '@shared/ppk/agendaMessage';
+import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryRow, AgendaHome, AgendaInput, InboxCategory, InvitationDetail, InvitationFile, InvitationRow, InvitationStatus } from '@shared/ppk/agenda';
 import type { DeliveryLog, Recipient } from '@shared/whatsapp';
+import type { InvitationForm, PenerimaGroup, Specimen, UndanganDetail, UndanganSummary } from '@shared/invitation';
+import type { ZoomMeeting, ZoomMeetingInput } from '@shared/zoom';
 
 export interface PpkServerConf { host: string; port: number; database: string; user: string; password: string }
-export interface PpkServerState { schema: number | null; users: number; data_rows: number }
+export interface PpkServerState { schema: number | null; users: number; data_rows: number; owner: boolean }
 export interface PpkServerStatus {
   mode: 'lokal' | 'server'; conf: Omit<PpkServerConf, 'password'> | null; server: PpkServerState | null; error: string | null; app_schema: number;
   session: { id: string; name: string; role: string } | null;
@@ -30,11 +36,66 @@ import type {
   AvailableQuery, BatchPreview, MigrationReview, NumberBatch, NumberEvent, NumberRecord, NumberRef, NumberingContext, RecordPage, RecordQuery, Register, RegisterSummary, Role, TemplateMapRow
 } from '@shared/numbering';
 
+export type WebStatus = { enabled: boolean; running: boolean; port: number; urls: string[]; error: string | null; sessions: number; needs_password: boolean };
+export type GatewaySync = { at: string; ok: boolean; added: number; error: string };
+export type GatewayState = { url: string; has_key: boolean; last: GatewaySync | null };
+
 declare global {
   interface Window {
     api: { invoke(channel: string, payload?: unknown): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> };
   }
 }
+
+// Dibuka dari browser (mode web): panggilan yang sama dikirim ke komputer server lewat HTTP.
+// Perintah yang memilih berkas: browser membuka pemilih berkas dulu lalu mengunggahnya bersama perintah.
+const DOC = '.pdf,.doc,.docx,.jpg,.jpeg,.png';
+const PICK: Record<string, { accept: string; canceled: unknown }> = {
+  'templates:import': { accept: '.json', canceled: { canceled: true } },
+  'templates:importDocx': { accept: '.docx,.dotx', canceled: { canceled: true } },
+  'importer:upload': { accept: '.docx,.dotx', canceled: { canceled: true } },
+  'numbering:importPick': { accept: '.xlsx', canceled: { canceled: true } },
+  'ppk:import:pick': { accept: '.xlsx', canceled: { canceled: true } },
+  'ppk:invitations:upload': { accept: DOC, canceled: null },
+  'ppk:agendas:uploadReport': { accept: DOC, canceled: null },
+  'undangan:importExcel': { accept: '.xlsx', canceled: null }
+};
+
+function pickFile(accept: string): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = accept;
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.addEventListener('cancel', () => resolve(null));
+    input.click();
+  });
+}
+
+type WebReply = { ok: true; data: unknown } | { ok: false; error: string };
+async function webInvoke(channel: string, payload: unknown): Promise<WebReply> {
+  const pick = PICK[channel];
+  const file = pick ? await pickFile(pick.accept) : null;
+  if (pick && !file) return { ok: true, data: pick.canceled };
+  try {
+    const headers: Record<string, string> = { 'X-PPK': '1' };
+    let body: BodyInit;
+    if (file) {
+      Object.assign(headers, { 'X-Channel': channel, 'X-Payload': encodeURIComponent(JSON.stringify(payload ?? {})), 'X-File-Name': encodeURIComponent(file.name) });
+      body = file;
+    } else { headers['Content-Type'] = 'application/json'; body = JSON.stringify({ channel, payload }); }
+    const r = await fetch(file ? '/api/invoke-file' : '/api/invoke', { method: 'POST', credentials: 'same-origin', headers, body });
+    const res = (await r.json()) as WebReply & { download?: { url: string; name: string }; open?: string };
+    if (res.download) { const a = document.createElement('a'); a.href = res.download.url; a.download = res.download.name; document.body.append(a); a.click(); a.remove(); }
+    if (res.open && !window.open(res.open, '_blank', 'noopener')) location.href = res.open;
+    return res;
+  } catch { return { ok: false, error: 'Tidak terhubung ke komputer server PPK. Pastikan satu jaringan dan aplikasi di server menyala.' }; }
+}
+
+if (typeof window !== 'undefined' && !window.api && location.protocol.startsWith('http') && !import.meta.env.DEV) {
+  window.api = { invoke: webInvoke };
+}
+
+/** true bila halaman dibuka dari browser (HP/laptop lain), bukan dari aplikasi desktop. */
+export const isWeb = () => location.protocol.startsWith('http') && !import.meta.env.DEV;
 
 async function call<T>(channel: Channel, payload?: unknown): Promise<T> {
   if (!window.api) throw new Error('Jembatan IPC tidak tersedia. Jalankan aplikasi melalui Electron.');
@@ -46,6 +107,10 @@ async function call<T>(channel: Channel, payload?: unknown): Promise<T> {
 export interface SaveResult { canceled: boolean; path?: string }
 
 export const api = {
+  web: {
+    status: () => call<WebStatus>('web:status'),
+    set: (enabled: boolean, port: number) => call<WebStatus>('web:set', { enabled, port })
+  },
   info: () => call<{ name: string; version: string; platform: string; dbPath: string; userData: string }>('app:info'),
   showInFolder: (path: string) => call<boolean>('app:showInFolder', { path }),
   stats: () => call<Stats>('stats:get'),
@@ -88,8 +153,28 @@ export const api = {
     chooseDir: (purpose: 'export' | 'backup') => call<{ canceled: boolean; path?: string }>('settings:chooseDir', { purpose }),
     setAiKey: (key: string) => call<Settings>('settings:setAiKey', { key })
   },
+  undangan: {
+    list: () => call<UndanganSummary[]>('undangan:list'),
+    get: (id: string) => call<UndanganDetail>('undangan:get', { id }),
+    save: (id: string | null, form: InvitationForm, number_record_id: string | null) => call<UndanganDetail>('undangan:save', { id, form, number_record_id }),
+    setStatus: (id: string, status: DocStatus, reason?: string) => call<UndanganDetail & { warning: string | null }>('undangan:setStatus', { id, status, reason }),
+    cancel: (id: string, reason: string) => call<UndanganDetail & { warning: string | null }>('undangan:cancel', { id, reason }),
+    paraf: (id: string) => call<UndanganDetail>('undangan:paraf', { id }),
+    approve: (id: string, mode: 'tersimpan' | 'basah') => call<UndanganDetail & { warning: string | null }>('undangan:approve', { id, mode }),
+    ppkContacts: () => call<Array<{ id: string; name: string; phone: string | null }>>('undangan:ppkContacts'),
+    duplicate: (id: string) => call<UndanganDetail>('undangan:duplicate', { id }),
+    clearAll: () => call<{ documents: number; backup: string }>('undangan:clearAll', { confirm: 'HAPUS' }),
+    preview: (id: string) => call<string>('undangan:preview', { id }),
+    importExcel: () => call<PenerimaGroup[] | null>('undangan:importExcel')
+  },
+  tandatangan: {
+    mine: () => call<Specimen[]>('tandatangan:mine'),
+    upload: (kind: 'paraf' | 'ttd', data_url: string) => call<Specimen>('tandatangan:upload', { kind, data_url }),
+    revoke: (id: string, reason: string) => call<boolean>('tandatangan:revoke', { id, reason }),
+    all: () => call<Specimen[]>('tandatangan:all')
+  },
   numbering: {
-    whoami: () => call<{ actor: Actor | null; users: AppUser[] }>('numbering:whoami'),
+    whoami: () => call<{ actor: Actor | null; users: AppUser[]; setup: boolean }>('numbering:whoami'),
     login: (user_id: string, pin?: string) => call<Actor>('numbering:login', { user_id, pin }),
     logout: () => call<boolean>('numbering:logout'),
     users: () => call<AppUser[]>('numbering:users'),
@@ -118,7 +203,7 @@ export const api = {
     assign: (template_id: string, record_id: string, previous_id?: string | null) => call<NumberRecord>('numbering:assign', { template_id, record_id, previous_id }),
     available: (q: AvailableQuery) => call<NumberRecord[]>('numbering:available', q),
     previewBatch: (register_id: string, number_date: string, quantity: number) => call<BatchPreview>('numbering:previewBatch', { register_id, number_date, quantity }),
-    generateBatch: (i: { register_id: string; number_date: string; quantity: number; expect_first?: string; expect_last?: string; note?: string }) => call<{ batch: NumberBatch; records: NumberRecord[] }>('numbering:generateBatch', i),
+    generateBatch: (i: { register_id: string; number_date: string; quantity: number; expect_first?: string; expect_last?: string; note?: string; subject?: string; counterparty?: string; notes?: string }) => call<{ batch: NumberBatch; records: NumberRecord[] }>('numbering:generateBatch', i),
     batches: (register_id: string) => call<NumberBatch[]>('numbering:batches', { register_id }),
     migrationReview: () => call<MigrationReview>('numbering:migrationReview', {}),
     resolveLegacy: (ids: string[], action: 'release' | 'void', reason: string) => call<number>('numbering:resolveLegacy', { ids, action, reason }),
@@ -161,6 +246,12 @@ export const api = {
     access: () => call<PpkAccess | null>('ppk:access'),
     users: () => call<PpkUserRow[]>('ppk:users'),
     setRole: (user_id: string, role: PpkRole | null) => call<boolean>('ppk:setRole', { user_id, role }),
+    accounts: {
+      create: (name: string, password: string, ppk_role: PpkRole) => call<{ id: string; name: string }>('ppk:accounts:create', { name, password, ppk_role }),
+      setActive: (user_id: string, active: boolean) => call<boolean>('ppk:accounts:setActive', { user_id, active }),
+      resetPassword: (user_id: string, password: string) => call<boolean>('ppk:accounts:resetPassword', { user_id, password }),
+      changeOwn: (old_password: string, password: string) => call<boolean>('ppk:accounts:changeOwn', { old_password, password })
+    },
     masterList: (key: MasterKey) => call<MasterRow[]>('ppk:master:list', { key }),
     masterSave: (key: MasterKey, values: Record<string, string | number | boolean | null>) => call<MasterRow>('ppk:master:save', { key, values }),
     taxRates: () => call<Array<{ id: string; valid_from: string; ppn_bp: number; pph23_bp: number; note: string }>>('ppk:taxRates'),
@@ -178,7 +269,8 @@ export const api = {
       create: (line: BudgetLineInput, pagu: BudgetAmountInput) => call<BudgetLine>('ppk:budget:create', { line, pagu }),
       update: (id: string, version: number, description: string, is_active: boolean) => call<BudgetLine>('ppk:budget:update', { id, version, description, is_active }),
       revise: (id: string, revision: BudgetAmountInput) => call<Warned<BudgetLine>>('ppk:budget:revise', { id, revision }),
-      versions: (id: string) => call<BudgetVersion[]>('ppk:budget:versions', { id })
+      versions: (id: string) => call<BudgetVersion[]>('ppk:budget:versions', { id }),
+      exportXlsx: (f: { fiscal_year_id: string; include_inactive?: boolean }) => call<SaveResult>('ppk:budget:export', f)
     },
     contracts: {
       list: (f: ContractFilter = {}) => call<Contract[]>('ppk:contracts:list', f),
@@ -190,7 +282,8 @@ export const api = {
       voidAddendum: (id: string, reason: string) => call<Warned<Contract>>('ppk:contracts:voidAddendum', { id, reason }),
       setSchedule: (id: string, rows: ScheduleRow[]) => call<Warned<Contract>>('ppk:contracts:setSchedule', { id, rows }),
       setAllocations: (id: string, rows: AllocationRow[]) => call<Warned<Contract>>('ppk:contracts:setAllocations', { id, rows }),
-      setYearValues: (id: string, rows: YearValueRow[]) => call<Warned<Contract>>('ppk:contracts:setYearValues', { id, rows })
+      setYearValues: (id: string, rows: YearValueRow[]) => call<Warned<Contract>>('ppk:contracts:setYearValues', { id, rows }),
+      exportXlsx: (f: ContractFilter & { fiscal_year_id: string; project?: string }) => call<SaveResult>('ppk:contracts:export', f)
     },
     bills: {
       list: (f: BillFilter = {}) => call<Bill[]>('ppk:bills:list', f),
@@ -198,11 +291,15 @@ export const api = {
       save: (id: string | null, version: number | null, values: BillInput) => call<Warned<Bill>>('ppk:bills:save', { id, version, values }),
       setStatus: (id: string, status: 'diverifikasi' | 'dibatalkan', reason = '') => call<Bill>('ppk:bills:setStatus', { id, status, reason }),
       addPayment: (bill_funding_id: string, payment: PaymentInput) => call<Warned<Bill>>('ppk:bills:addPayment', { bill_funding_id, payment }),
-      voidPayment: (id: string, reason: string) => call<Bill>('ppk:bills:voidPayment', { id, reason })
+      voidPayment: (id: string, reason: string) => call<Bill>('ppk:bills:voidPayment', { id, reason }),
+      payments: (fiscal_year_id: string) => call<PaymentRow[]>('ppk:bills:payments', { fiscal_year_id }),
+      exportXlsx: (f: BillFilter & { fiscal_year_id: string; project?: string }) => call<SaveResult>('ppk:bills:export', f)
     },
     import: {
       pick: () => call<{ canceled: true } | { canceled: false; token: string; file_name: string }>('ppk:import:pick', {}),
-      run: (token: string, fiscal_year_id: string, program_id: string, commit: boolean) => call<PpkImportReport>('ppk:import:run', { token, fiscal_year_id, program_id, commit })
+      run: (token: string, fiscal_year_id: string, program_id: string, commit: boolean) => call<PpkImportReport>('ppk:import:run', { token, fiscal_year_id, program_id, commit }),
+      template: () => call<SaveResult>('ppk:import:template', {}),
+      data: (token: string, fiscal_year_id: string, program_id: string, commit: boolean) => call<DataImportReport>('ppk:import:data', { token, fiscal_year_id, program_id, commit })
     },
     reports: {
       get: (fiscal_year_id: string, cutoff: string, extend: boolean) => call<PpkReport>('ppk:reports:get', { fiscal_year_id, cutoff, extend }),
@@ -218,13 +315,47 @@ export const api = {
       void: (id: string, reason: string) => call<void>('ppk:sp2d:void', { id, reason })
     },
     relatedDocuments: (numbers: string[]) => call<RelatedDocument[]>('ppk:documents:related', { numbers }),
+    invitations: {
+      list: (status?: InvitationStatus) => call<InvitationRow[]>('ppk:invitations:list', status ? { status } : {}),
+      byCategory: (category?: InboxCategory) => call<InvitationRow[]>('ppk:invitations:list', category ? { category } : {}),
+      counts: () => call<Partial<Record<InvitationStatus, number>>>('ppk:invitations:counts', {}),
+      get: (id: string) => call<InvitationDetail>('ppk:invitations:get', { id }),
+      mark: (id: string, action: 'diproses' | 'arsip', reason: string) => call<boolean>('ppk:invitations:mark', { id, action, reason }),
+      preview: (id: string) => call<{ mime_type: string; data: string }>('ppk:files:preview', { id }),
+      upload: (note = '') => call<{ id: string; duplicate_of: string | null; agenda_id: string | null } | null>('ppk:invitations:upload', { note }),
+      files: (id: string) => call<InvitationFile[]>('ppk:invitations:files', { id }),
+      readPdf: (id: string) => call<AgendaMessage | null>('ppk:invitations:readPdf', { id }),
+      openFile: (id: string) => call<boolean>('ppk:files:open', { id })
+    },
+    gateway: {
+      status: () => call<GatewayState>('ppk:gateway:status', {}),
+      configure: (url: string, api_key: string) => call<{ messages: number; last_webhook: string | null }>('ppk:gateway:configure', { url, api_key }),
+      sync: () => call<GatewaySync>('ppk:gateway:sync', {})
+    },
+    tasks: {
+      list: (include_old = false) => call<Task[]>('ppk:tasks:list', { include_old }),
+      save: (id: string | null, version: number | null, values: TaskInput) => call<Task>('ppk:tasks:save', { id, version, values }),
+      setDone: (id: string, done: boolean) => call<Task>('ppk:tasks:setDone', { id, done }),
+      archive: (id: string) => call<boolean>('ppk:tasks:archive', { id })
+    },
+    activity: () => call<ActivityItem[]>('ppk:activity', {}),
     agendas: {
-      list: (f: { from?: string; to?: string; include_cancelled?: boolean } = {}) => call<Agenda[]>('ppk:agendas:list', f),
+      list: (f: AgendaFilter & { include_cancelled?: boolean } = {}) => call<Agenda[]>('ppk:agendas:list', f),
       get: (id: string) => call<Agenda>('ppk:agendas:get', { id }),
       create: (v: AgendaInput) => call<Agenda>('ppk:agendas:create', v),
       update: (id: string, version: number, values: AgendaInput) => call<Agenda>('ppk:agendas:update', { id, version, values }),
       setStatus: (id: string, status: 'selesai' | 'dibatalkan', reason = '') => call<Agenda>('ppk:agendas:setStatus', { id, status, reason }),
-      people: () => call<Array<{ id: string; name: string }>>('ppk:agendas:people')
+      people: () => call<Array<{ id: string; name: string }>>('ppk:agendas:people'),
+      home: () => call<AgendaHome>('ppk:agendas:home'),
+      archive: (id: string, archived: boolean) => call<Agenda>('ppk:agendas:archive', { id, archived }),
+      remove: (id: string, reason: string) => call<Agenda>('ppk:agendas:delete', { id, reason }),
+      restore: (id: string) => call<Agenda>('ppk:agendas:restore', { id }),
+      verify: (id: string) => call<Agenda>('ppk:agendas:verify', { id }),
+      conflicts: (q: { agenda_date: string; start_time: string; end_time: string; exclude_id?: string; user_ids?: string[] }) => call<AgendaConflict[]>('ppk:agendas:conflicts', q),
+      history: (id: string) => call<AgendaHistoryRow[]>('ppk:agendas:history', { id }),
+      reports: (id: string) => call<InvitationFile[]>('ppk:agendas:reports', { id }),
+      uploadReport: (id: string) => call<InvitationFile | null>('ppk:agendas:uploadReport', { id }),
+      assignment: (id: string, user_id: string, status: AssignStatus, duty?: string) => call<Agenda>('ppk:agendas:assignment', { id, user_id, status, ...(duty === undefined ? {} : { duty }) })
     },
     server: {
       status: () => call<PpkServerStatus>('ppk:server:status'),
@@ -253,6 +384,20 @@ export const api = {
     cloudConfigure: (c: { enabled: boolean; phone_number_id: string; api_version: string; token: string }) => call<boolean>('wa:cloudConfigure', c),
     cloudForget: () => call<boolean>('wa:cloudForget'),
     cloudSend: (i: { document_id: string; phone: string; recipient: string; caption: string; pdf_path: string }) => call<DeliveryLog>('wa:cloudSend', i)
+  },
+  zoom: {
+    status: () => call<{ enabled: boolean; account_id: string; client_id: string; host_email: string; secret_set: boolean }>('zoom:status'),
+    configure: (c: { enabled: boolean; account_id: string; client_id: string; host_email: string; client_secret: string }) => call<boolean>('zoom:configure', c),
+    forget: () => call<boolean>('zoom:forget'),
+    test: () => call<{ host: string; type: number }>('zoom:test'),
+    create: (i: ZoomMeetingInput) => call<ZoomMeeting>('zoom:create', i)
+  },
+  sid: {
+    status: () => call<{ enabled: boolean; key_set: boolean }>('sid:status'),
+    configure: (c: { enabled: boolean; api_key: string }) => call<boolean>('sid:configure', c),
+    forget: () => call<boolean>('sid:forget'),
+    test: () => call<{ ok: true }>('sid:test'),
+    shorten: (long_url: string, alias?: string) => call<{ short_url: string; alias_applied: boolean }>('sid:shorten', { long_url, alias })
   },
   ai: {
     run: (action: AiAction, text: string) => call<{ text: string; warnings: string[] }>('ai:run', { action, text, consent: true })

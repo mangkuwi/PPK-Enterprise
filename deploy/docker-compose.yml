@@ -1,0 +1,60 @@
+# PPK Management di VPS. Pakai: cp .env.example .env (isi), lalu: docker compose up -d --build
+# Dengan Gateway WhatsApp: docker compose --profile whatsapp up -d --build
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?isi DOMAIN di .env}
+      ACME_EMAIL: ${ACME_EMAIL:?isi ACME_EMAIL di .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  # Berbagi jaringan dengan Caddy: aplikasi melihat Caddy sebagai 127.0.0.1, jadi IP asli dan HTTPS dari header
+  # X-Forwarded-* dipercaya, dan port aplikasi tidak pernah terbuka ke internet.
+  app:
+    build: { context: .., dockerfile: Dockerfile }
+    restart: unless-stopped
+    network_mode: service:caddy
+    depends_on: [caddy]
+    init: true # xvfb-run dan proses anak Electron butuh init yang meneruskan sinyal dan membersihkan proses
+    environment:
+      PPK_ADMIN_PASSWORD: ${PPK_ADMIN_PASSWORD:-}
+    volumes:
+      - ppk-data:/data
+    stop_grace_period: 30s
+
+  gateway-db:
+    profiles: [whatsapp]
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gateway
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: ${GATEWAY_DB_PASSWORD:-}
+    volumes: [gateway-pg:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "gateway"], interval: 10s, retries: 5 }
+
+  gateway:
+    profiles: [whatsapp]
+    build: ../gateway
+    restart: unless-stopped
+    network_mode: service:caddy
+    depends_on: { gateway-db: { condition: service_healthy }, caddy: { condition: service_started } }
+    environment:
+      PORT: "8081"
+      DATABASE_URL: postgres://gateway:${GATEWAY_DB_PASSWORD}@gateway-db:5432/gateway
+      WA_VERIFY_TOKEN: ${WA_VERIFY_TOKEN:-}
+      WA_APP_SECRET: ${WA_APP_SECRET:-}
+      WA_ACCESS_TOKEN: ${WA_ACCESS_TOKEN:-}
+      WA_GRAPH_VERSION: ${WA_GRAPH_VERSION:-v21.0}
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-}
+
+volumes:
+  ppk-data:
+  caddy-data:
+  caddy-config:
+  gateway-pg:

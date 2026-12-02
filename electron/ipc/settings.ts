@@ -7,6 +7,7 @@ import { getDb } from '../main/database';
 import { deleteSetting, getRawSetting, getSettings, setSettings } from '../main/repo';
 import { getMainWindow } from '../main/window';
 import { AI_ACTIONS, AI_SYSTEM_PROMPT, checkAiOutput } from '@shared/ai-guard';
+import { requireLocalAdmin } from '../main/ppk/server';
 
 const KEY = 'ai_api_key_enc';
 
@@ -31,8 +32,9 @@ export async function aiComplete(system: string, user: string): Promise<string> 
   if (enc) headers.Authorization = `Bearer ${safeStorage.decryptString(Buffer.from(enc, 'base64'))}`;
   const res = await net.fetch(url.toString(), {
     method: 'POST', headers,
-    body: JSON.stringify({ model: s.ai_model, temperature: 0.2, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
-  });
+    body: JSON.stringify({ model: s.ai_model, temperature: 0.2, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+    signal: AbortSignal.timeout(90_000)
+  }).catch((e) => { throw new Error(e?.name === 'TimeoutError' ? 'Layanan AI tidak menjawab dalam 90 detik.' : `Layanan AI tidak dapat dihubungi: ${e instanceof Error ? e.message : e}`); });
   if (!res.ok) throw new Error(`Layanan AI menjawab ${res.status}.`);
   const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
   const out = json.choices?.[0]?.message?.content?.trim();
@@ -42,7 +44,12 @@ export async function aiComplete(system: string, user: string): Promise<string> 
 
 export function registerSettingsHandlers() {
   handle('settings:get', S.empty, () => publicSettings());
-  handle('settings:set', S.settingsInput, (values) => { setSettings(getDb(), values); return publicSettings(); });
+  handle('settings:set', S.settingsInput, async (values) => {
+    // Kunci API AI dikirim ke endpoint ini, jadi hanya administrator yang boleh mengubah pengaturan AI.
+    const cur = getSettings(getDb());
+    if (Object.entries(values).some(([k, v]) => k.startsWith('ai_') && v !== cur[k])) await requireLocalAdmin(getDb());
+    setSettings(getDb(), values); return publicSettings();
+  });
 
   handle('settings:chooseDir', z.object({ purpose: z.enum(['export', 'backup']) }), async ({ purpose }) => {
     const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openDirectory', 'createDirectory'] });
@@ -54,7 +61,8 @@ export function registerSettingsHandlers() {
   });
 
   // Kunci API disimpan terenkripsi lewat safeStorage OS (DPAPI di Windows) dan tidak pernah dikirim balik ke renderer.
-  handle('settings:setAiKey', z.object({ key: z.string().max(500) }), ({ key }) => {
+  handle('settings:setAiKey', z.object({ key: z.string().max(500) }), async ({ key }) => {
+    await requireLocalAdmin(getDb());
     if (!key.trim()) { deleteSetting(getDb(), KEY); return publicSettings(); }
     if (!safeStorage.isEncryptionAvailable()) throw new Error('Penyimpanan aman sistem operasi tidak tersedia; kunci API tidak disimpan.');
     setSettings(getDb(), { [KEY]: safeStorage.encryptString(key.trim()).toString('base64') });

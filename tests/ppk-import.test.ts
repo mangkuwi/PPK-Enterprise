@@ -53,7 +53,7 @@ describe('impor ke database', () => {
   beforeEach(async () => {
     db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db); s = sqliteStore(db);
     admin = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
-    setPin(db, admin, admin.id, '123456');
+    setPin(db, admin, admin.id, '12345678');
     fy = (db.prepare('SELECT id FROM ppk_fiscal_years WHERE year = 2026').get() as { id: string }).id;
     prog = String((await saveMaster(s, admin, 'programs', { code: 'SATRIA', name: 'SATRIA-1', is_active: true })).id);
   });

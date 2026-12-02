@@ -7,6 +7,7 @@ import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync } from '@/hooks/useAsync';
 import { formatBytes } from '@/lib/utils';
 import { ServerLogin } from '@/features/ppk/ServerLogin';
+import { WebAccessCard } from '@/features/ppk/WebAccessCard';
 import { notifyPpkSession, usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { api, type PpkServerConf } from '@/services/api';
 
@@ -31,6 +32,7 @@ export default function ServerPage() {
   return (
     <Page>
       <PageHeader title="Server PPK" subtitle="Pakai satu database PPK bersama untuk beberapa komputer di jaringan kantor (LAN). Dokumen dan penomoran tetap di komputer masing-masing." />
+      <WebAccessCard />
       {s && (
         <Card className="mb-4 p-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
@@ -39,6 +41,9 @@ export default function ServerPage() {
             {s.session && <span>Masuk sebagai <b>{s.session.name}</b></span>}
           </div>
           {s.error && <p className="mt-2 text-red-700" role="alert">{s.error}</p>}
+          {s.mode === 'server' && s.server?.schema != null && s.server.owner && (
+            <p className="mt-2 text-amber-800">Komputer ini memakai akun <b>pemilik</b> database ({s.conf?.user}). Akun ini hanya untuk administrator saat memasang atau memperbarui server;
+              komputer staf sebaiknya memakai <b>ppk_app</b> agar data dan log audit tidak bisa diubah di luar aplikasi (docs/LAN-SERVER.md).</p>)}
         </Card>
       )}
 
@@ -56,7 +61,7 @@ export default function ServerPage() {
             <Button variant="outline" disabled={busy} onClick={() => run(async () => { const r = await api.ppk.server.test(f); toast(r.schema == null ? 'Terhubung. Database masih kosong.' : `Terhubung. ${r.users} pengguna, ${r.data_rows} data PPK.`, 'success'); }, 'Uji selesai.')}>Uji koneksi</Button>
             <Button disabled={busy} onClick={() => run(() => api.ppk.server.configure(f), 'Alamat server disimpan.')}>Simpan</Button>
           </div>
-          <p className="mt-2 text-xs text-slate-500">Hanya administrator aplikasi ber-PIN. Kata sandi disimpan terenkripsi oleh sistem operasi. Cara memasang server: docs/LAN-SERVER.md.</p>
+          <p className="mt-2 text-xs text-slate-500">Hanya administrator aplikasi yang punya kata sandi. Kata sandi disimpan terenkripsi oleh sistem operasi. Cara memasang server: docs/LAN-SERVER.md.</p>
         </Card>
       )}
 
@@ -72,8 +77,8 @@ export default function ServerPage() {
                     await run(() => api.ppk.server.setup('copy'), 'Data PPK sudah dipindahkan ke server dan diperiksa.');
                 }}>Pindahkan data PPK komputer ini ke server</Button>
                 <span className="text-slate-400">atau</span>
-                <Field label="PIN administrator server baru" className="w-48"><Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} /></Field>
-                <Button variant="outline" disabled={busy || !pin} onClick={() => run(() => api.ppk.server.setup('fresh', pin), 'Server baru siap. Masuk dengan PIN tadi.')}>Server baru tanpa data</Button>
+                <Field label="Kata sandi admin server baru (min. 8)" className="w-56"><Input type="password" value={pin} onChange={(e) => setPin(e.target.value)} /></Field>
+                <Button variant="outline" disabled={busy || !pin} onClick={() => run(() => api.ppk.server.setup('fresh', pin), 'Server baru siap. Masuk dengan kata sandi tadi.')}>Server baru tanpa data</Button>
                 <Button variant="outline" disabled={busy} onClick={() => run(async () => { const r = await api.ppk.server.restore(); if (r.canceled) throw new Error('Dibatalkan.'); }, 'Backup server dipulihkan ke server kosong.')}>Pulihkan backup server</Button>
               </div>
             </div>
@@ -121,12 +126,12 @@ function ServerUsers() {
         <tbody>{users.data?.map((u) => (
           <tr key={u.id} className="border-t border-slate-100">
             <td className="px-3 py-2">{u.name}{u.app_role === 'admin' && <span className="text-xs text-slate-500"> (administrator)</span>}</td>
-            <td className="px-3 py-2">{u.is_active ? (u.has_pin ? <Badge tone="green">Aktif</Badge> : <Badge tone="amber">Belum ber-PIN</Badge>) : <Badge>Nonaktif</Badge>}</td>
+            <td className="px-3 py-2">{u.is_active ? (u.has_pin ? <Badge tone="green">Aktif</Badge> : <Badge tone="amber">Belum ada kata sandi</Badge>) : <Badge>Nonaktif</Badge>}</td>
             <td className="space-x-2 px-3 py-2 text-right">
               {pinFor === u.id ? <>
-                <Input className="inline-block w-32" type="password" inputMode="numeric" aria-label={`PIN baru ${u.name}`} value={newPin} onChange={(e) => setNewPin(e.target.value)} />
-                <Button size="sm" disabled={!newPin} onClick={() => act(async () => { await api.ppk.server.setPin(u.id, newPin); setPinFor(null); setNewPin(''); }, 'PIN diganti.')}>Simpan PIN</Button>
-              </> : <Button size="sm" variant="outline" onClick={() => { setPinFor(u.id); setNewPin(''); }}>Ganti PIN</Button>}
+                <Input className="inline-block w-32" type="password" aria-label={`Kata sandi baru ${u.name}`} value={newPin} onChange={(e) => setNewPin(e.target.value)} />
+                <Button size="sm" disabled={!newPin} onClick={() => act(async () => { await api.ppk.server.setPin(u.id, newPin); setPinFor(null); setNewPin(''); }, 'Kata sandi diganti.')}>Simpan</Button>
+              </> : <Button size="sm" variant="outline" onClick={() => { setPinFor(u.id); setNewPin(''); }}>Ganti kata sandi</Button>}
               <Button size="sm" variant="ghost" onClick={() => act(() => api.ppk.server.setActive(u.id, !u.is_active), u.is_active ? 'Pengguna dinonaktifkan.' : 'Pengguna diaktifkan.')}>{u.is_active ? 'Nonaktifkan' : 'Aktifkan'}</Button>
             </td>
           </tr>))}
@@ -134,7 +139,7 @@ function ServerUsers() {
       </table>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api.ppk.server.createUser(name, pin); setName(''); setPin(''); }, 'Pengguna ditambahkan. Atur perannya di Pengaturan PPK → Peran Pengguna.'); }}>
         <Field label="Nama pengguna baru"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="PIN"><Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} /></Field>
+        <Field label="Kata sandi (min. 8)"><Input type="password" value={pin} onChange={(e) => setPin(e.target.value)} /></Field>
         <Button type="submit" disabled={!name || !pin}>Tambah</Button>
       </form>
     </Card>

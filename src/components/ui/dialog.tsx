@@ -12,7 +12,7 @@ export function DialogContent({ title, description, children, footer, className,
     <D.Portal>
       <D.Overlay className="fixed inset-0 z-40 bg-slate-900/50" />
       <D.Content
-        className={cn('fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg bg-white shadow-xl focus:outline-none',
+        className={cn('fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg bg-white shadow-xl focus:outline-none',
           wide ? 'max-w-5xl' : 'max-w-lg', className)}
       >
         <div className="flex items-start justify-between border-b border-slate-200 px-5 py-3">

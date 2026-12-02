@@ -62,7 +62,8 @@ export interface MigrationReview {
   counts: { issued: number; void: number; assigned_with_document: number; pending_review: number };
   pending: NumberRecord[];
 }
-export interface AvailableQuery { register_id: string; search?: string; date?: string; date_from?: string; include_all?: boolean; limit?: number }
+export interface AvailableQuery { register_id: string; search?: string; date?: string; date_from?: string; include_all?: boolean; limit?: number;
+  /** juga nomor terbit hasil Catat Nomor yang belum terhubung ke surat (untuk Surat Undangan) */ include_manual?: boolean }
 
 export interface ConfigHistoryRow { id: string; register_id: string; changed_at: string; changed_by_name: string; old: Partial<Register>; next: Partial<Register>; reason: string }
 export interface AuditRow { id: string; at: string; actor_name: string; action: string; entity: string; entity_id: string | null; detail: Record<string, unknown> }
@@ -196,3 +197,9 @@ export interface DocNumbering { number_text: string; in_content: boolean }
 export interface CategoryMapRow { category_id: string; category_name: string; register_id: string | null }
 export interface TemplateMapRow { id: string; name: string; category_name: string | null; register_id: string | null }
 export interface ImportRecordRow { id: string; register_id: string; filename: string; sheet: string; status: 'committed' | 'failed'; total_rows: number; imported_rows: number; skipped_rows: number; created_by_name: string; created_at: string }
+
+/** Kata sandi akun baru/reset: 8–64 karakter. PIN angka lama (4–12 digit) yang sudah tersimpan tetap bisa dipakai masuk. */
+export const validPassword = (s: string) => s.length >= 8 && s.length <= 64;
+// PIN pendek tidak lagi diterima untuk kata sandi baru: 4 digit bisa ditebak (audit 2026-12-01, F-06).
+export const validSecret = validPassword;
+export const PASSWORD_RULE = 'Kata sandi minimal 8 karakter (maks. 64).';

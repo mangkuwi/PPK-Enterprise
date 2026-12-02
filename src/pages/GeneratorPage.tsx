@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, RotateCcw, Sparkles, Star } from 'lucide-react';
+import { Eye, Mail, RotateCcw, Sparkles, Star } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Workbench, type Draft } from '@/features/documents/Workbench';
 import { DocxGenerator } from '@/features/importer/DocxGenerator';
@@ -69,7 +69,7 @@ export default function GeneratorPage() {
     const code = sp.get('cat');
     if (code && cats.data) setCatId(cats.data.find((c) => c.code === code)?.id ?? '');
   }, [sp, cats.data]);
-  useEffect(() => { const t = sp.get('template'); if (t) void pick(t); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sp]);
+  useEffect(() => { const t = sp.get('template'); if (t) void pick(t); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [sp]);
 
   const regCode = sp.get('register');
   const maps = useAsync(() => (regCode ? Promise.all([api.numbering.registers(), api.numbering.mappings()]) : Promise.resolve(null)), [regCode]);
@@ -98,7 +98,7 @@ export default function GeneratorPage() {
 
   const generate = () => {
     if (!tpl) return;
-    if (numbering.loading || numbering.error || (nctx?.register && !nrec)) { toast('Nomor resmi belum dipilih. Pilih nomor Tersedia dari Bank Nomor Dokumen (isian nomor), atau buat nomor di menu Bank Nomor Dokumen.', 'error'); return; }
+    if (numbering.loading || numbering.error || (nctx?.register && !nrec)) { toast('Nomor resmi belum dipilih. Pilih nomor Tersedia dari Bank Nomor (isian nomor), atau buat nomor di menu Bank Nomor.', 'error'); return; }
     const b = build(tpl);
     setResult({ content: b.content, draft: b.draft, key: Date.now() });
     const parts = [`Dokumen berhasil dibuat dari template "${tpl.name}".`];
@@ -143,6 +143,14 @@ export default function GeneratorPage() {
         {cats.data?.map((c) => <Button key={c.id} size="sm" variant={catId === c.id ? 'default' : 'outline'} onClick={() => setCatId(c.id)}>{c.name}</Button>)}
       </div>
 
+      {!tpl && (!catId || cats.data?.find((c) => c.id === catId)?.code === 'UND') && (
+        <button onClick={() => navigate('/undangan')} className="mb-3 block w-full text-left">
+          <Card className="border-navy-400 bg-navy-50 p-4 transition hover:shadow">
+            <div className="flex items-center gap-2 font-semibold text-navy-900"><Mail size={16} /> Surat Undangan (kop KOMDIGI, paraf &amp; persetujuan PPK)</div>
+            <p className="mt-1 text-sm text-slate-600">Gunakan ini untuk undangan baru: nomor dari Bank Nomor, lampiran daftar undangan, paraf staf, tanda tangan PPK, dan agenda otomatis. Template undangan di bawah adalah template lama.</p>
+          </Card>
+        </button>
+      )}
       {!tpl && (visible.length ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {visible.map((t) => (
@@ -188,7 +196,7 @@ export default function GeneratorPage() {
       )}
 
       <Dialog open={preview !== null} onOpenChange={(o) => { if (!o) setPreview(null); }}>
-        {preview !== null && <DialogContent wide title="Pratinjau template" className="h-[90vh]"><iframe title="Pratinjau" sandbox="" srcDoc={preview} className="h-[70vh] w-full rounded border" /></DialogContent>}
+        {preview !== null && <DialogContent wide title="Pratinjau template" className="h-[90dvh]"><iframe title="Pratinjau" sandbox="" srcDoc={preview} className="h-[70dvh] w-full rounded border" /></DialogContent>}
       </Dialog>
     </Page>
   );

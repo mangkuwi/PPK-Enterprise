@@ -1,13 +1,21 @@
-import { app, BrowserWindow, Menu, dialog } from 'electron';
+import { app, BrowserWindow, Menu, dialog, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
-import { defaultBackupDir, getDb, initDatabase } from './database';
+import { dataDir, defaultBackupDir, getDb, initDatabase } from './database';
+import { restoreFullFile } from './backup';
 import { AUTO_DIR, runAutoBackup } from './autoBackup';
 import { autoServerBackup } from './ppk/server';
 import { getSettings } from './repo';
 import { log } from './logger';
 import { createMainWindow, getMainWindow } from './window';
 import { registerIpc } from '../ipc';
+import { startServerMode } from '../ipc/web';
+import { currentActor, needsSetup } from './numbering/session';
+import { setPin } from './numbering/users';
+
+/** `--server`: tanpa jendela, hanya melayani browser (uji coba di laptop, nanti VPS). `--port=8080`, `--host=0.0.0.0`. */
+const SERVER = process.argv.includes('--server');
+const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
 
 // Mode portable: simpan data di samping berkas .exe agar bisa dipindahkan.
 if (process.env.PORTABLE_EXECUTABLE_DIR) {
@@ -21,17 +29,20 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    // Aplikasi desktop dibuka saat server berjalan: data yang sama sedang dipakai server, jadi buka lewat browser.
+    if (SERVER) { void shell.openExternal(`http://localhost:${arg('port') ?? 8080}`); return; }
     const w = getMainWindow();
     if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     app.setAppUserModelId('id.naskahdinas.ai');
+    if (SERVER) await restoreDropped();
     try {
       initDatabase();
     } catch (e) {
       log('error', 'Gagal membuka database', e);
-      dialog.showErrorBox('NASKAHDINAS AI', `Database tidak dapat dibuka:\n${e instanceof Error ? e.message : e}\n\nLokasi data: ${app.getPath('userData')}`);
+      dialog.showErrorBox('PPK Management', `Database tidak dapat dibuka:\n${e instanceof Error ? e.message : e}\n\nLokasi data: ${app.getPath('userData')}`);
       app.quit();
       return;
     }
@@ -39,19 +50,68 @@ if (!app.requestSingleInstanceLock()) {
     // macOS butuh menu aplikasi agar Cmd+C/V/X/Z/A/Q/W berfungsi; di Windows menu disembunyikan.
     if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { label: 'Tampilan', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] }, { role: 'windowMenu' }]));
     else if (app.isPackaged) Menu.setApplicationMenu(null);
-    createMainWindow();
+    if (SERVER) void serve(); else createMainWindow();
     // Cek backup otomatis 1 menit setelah mulai lalu tiap jam; backup dibuat bila yang terakhir sudah lewat 24 jam.
     const tick = () => autoBackup().catch((e) => log('error', 'Backup otomatis', e));
     setTimeout(tick, 60_000); setInterval(tick, 3600_000);
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createMainWindow(); });
   });
 
-  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+  // Mode server tetap hidup walau jendela tersembunyi (cetak PDF) ditutup; berhenti dengan Ctrl+C.
+  app.on('window-all-closed', () => { if (!SERVER && process.platform !== 'darwin') app.quit(); });
+}
+
+/**
+ * Mode server: backup penuh bernama pulihkan.zip di folder data dipulihkan saat start (pindah data laptop → VPS,
+ * bisa diulang kapan saja). Berkas lalu diganti nama agar tidak dipulihkan lagi pada start berikutnya.
+ */
+async function restoreDropped() {
+  const zip = path.join(app.getPath('userData'), 'pulihkan.zip');
+  if (!fs.existsSync(zip)) return;
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+  try {
+    const safety = await restoreFullFile(zip, path.join(dataDir(), 'naskahdinas.db'), defaultBackupDir(), path.join(dataDir(), 'tmp'));
+    fs.renameSync(zip, path.join(app.getPath('userData'), `pulihkan-selesai-${stamp}.zip`));
+    console.log(`\nData dari pulihkan.zip berhasil dipulihkan.${safety ? ` Data sebelumnya disimpan di ${safety}` : ''}\n`);
+    log('info', `Restore pulihkan.zip berhasil; pengaman: ${safety ?? '-'}`);
+  } catch (e) {
+    fs.renameSync(zip, path.join(app.getPath('userData'), `pulihkan-gagal-${stamp}.zip`));
+    console.error(`\nPULIHKAN GAGAL, data lama tetap dipakai: ${e instanceof Error ? e.message : e}\n`);
+    log('error', 'Restore pulihkan.zip', e);
+  }
+}
+
+async function serve() {
+  const port = Number(arg('port') ?? process.env.PPK_PORT ?? 8080);
+  const host = arg('host') ?? process.env.PPK_HOST ?? '0.0.0.0';
+  try {
+    // Linux tanpa keyring (VPS/Docker, --password-store=basic): token/kunci API tetap bisa disimpan.
+    // shortcut: rahasia hanya dikaburkan, dilindungi izin folder data; ganti dengan berkas kunci bila VPS dipakai bersama pihak lain.
+    if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') safeStorage.setUsePlainTextEncryption(true);
+    // VPS tidak punya aplikasi desktop untuk membuat kata sandi administrator pertama: ambil dari PPK_ADMIN_PASSWORD sekali.
+    const pw = process.env.PPK_ADMIN_PASSWORD;
+    if (pw && needsSetup(getDb())) {
+      const admin = currentActor(getDb());
+      setPin(getDb(), admin, admin.id, pw);
+      console.log(`Kata sandi administrator "${admin.name}" dibuat dari PPK_ADMIN_PASSWORD. Hapus variabel itu dari .env.`);
+    }
+    const urls = await startServerMode({ port, host });
+    const [local, ...lan] = urls;
+    console.log(`\nPPK Management (mode server) berjalan. Data: ${app.getPath('userData')}\n` +
+      `Di laptop ini saja: ${local}\n` +
+      (lan.length ? `Bagikan ke rekan kerja (Wi-Fi/LAN kantor yang sama):\n${lan.map((u) => `  ${u}`).join('\n')}\n`
+        : host === '0.0.0.0' ? 'Laptop ini belum tersambung ke Wi-Fi/LAN, rekan kerja belum bisa membuka.\n' : `Hanya bisa dibuka dari komputer ini atau lewat reverse proxy HTTPS (--host=${host}).\n`) +
+      'Jangan bagikan alamat "localhost": di perangkat lain alamat itu menunjuk ke perangkat itu sendiri.\nTekan Ctrl+C untuk berhenti.\n');
+  } catch (e) {
+    console.error(`\nServer tidak bisa dinyalakan: ${e instanceof Error ? e.message : e}\n`);
+    log('error', 'Mode server', e);
+    app.exit(1);
+  }
 }
 
 async function autoBackup() {
   const s = getSettings(getDb());
-  if (s.auto_backup !== 'true') return;
+  if (s.auto_backup !== 'true' && !SERVER) return; // server selalu backup harian
   const dir = s.backup_dir && fs.existsSync(s.backup_dir) ? s.backup_dir : defaultBackupDir();
   const r = await runAutoBackup(getDb(), dir, Number(s.auto_backup_keep) || 14);
   if (r) log('info', `Backup otomatis: ${r.path}${r.pruned.length ? `, dihapus ${r.pruned.length} lama` : ''}`);

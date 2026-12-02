@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ShieldCheck, X, XCircle } from 'lucide-react';
-import * as pdfjs from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'; // legacy: Chromium Electron 33 belum punya Uint8Array.toHex
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
@@ -9,7 +9,8 @@ import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
 import type { ValidationReport, VisualCompareResult } from '@shared/importer';
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+// ?v=2: browser yang pernah menerima worker dengan tipe salah (server lama) menyimpannya setahun; alamat baru melewati cache itu.
+pdfjs.GlobalWorkerOptions.workerSrc = `${workerUrl}?v=2`;
 
 const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
@@ -51,7 +52,7 @@ export function ReportDialog({ docId, onClose }: { docId: string; onClose: () =>
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { api.importer.validation(docId).then(setRep).catch((e) => toast(errMsg(e), 'error')); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [docId]);
+  useEffect(() => { api.importer.validation(docId).then(setRep).catch((e) => toast(errMsg(e), 'error')); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [docId]);
 
   const runVisual = async () => {
     setBusy(true);
@@ -67,7 +68,7 @@ export function ReportDialog({ docId, onClose }: { docId: string; onClose: () =>
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col rounded-lg bg-white shadow-xl">
+      <div className="flex max-h-[92dvh] w-full max-w-5xl flex-col rounded-lg bg-white shadow-xl">
         <div className="flex items-center justify-between border-b p-3">
           <div className="flex items-center gap-2 font-semibold text-navy-900"><ShieldCheck size={18} /> Validasi & Perbandingan Dokumen</div>
           <Button size="icon" variant="ghost" aria-label="Tutup" onClick={onClose}><X size={16} /></Button>

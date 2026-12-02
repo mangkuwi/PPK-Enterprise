@@ -146,7 +146,7 @@ function MapTab({ admin }: { admin: boolean }) {
       <Card className="p-4"><h2 className="mb-1 font-semibold text-navy-900">Kategori → register</h2><p className="mb-3 text-xs text-slate-500">Template dalam kategori ini memakai nomor dari register terpilih.</p>
         <table className="w-full text-sm"><tbody>{m.data?.categories.map((c) => <tr key={c.category_id} className="border-t border-slate-100"><td className="py-1.5 pr-2">{c.category_name}</td><td className="w-56">{opts(c.register_id, (v) => set(() => api.numbering.setCategoryMap(c.category_id, v)))}</td></tr>)}</tbody></table></Card>
       <Card className="p-4"><h2 className="mb-1 font-semibold text-navy-900">Template → register (menimpa kategori)</h2><p className="mb-3 text-xs text-slate-500">Kosongkan untuk mengikuti kategori.</p>
-        <div className="max-h-[60vh] overflow-auto"><table className="w-full text-sm"><tbody>{m.data?.templates.map((t) => <tr key={t.id} className="border-t border-slate-100"><td className="py-1.5 pr-2">{t.name}<div className="text-xs text-slate-400">{t.category_name ?? 'Tanpa kategori'}</div></td><td className="w-56">{opts(t.register_id, (v) => set(() => api.numbering.setTemplateMap(t.id, v)))}</td></tr>)}</tbody></table></div></Card>
+        <div className="max-h-[60dvh] overflow-auto"><table className="w-full text-sm"><tbody>{m.data?.templates.map((t) => <tr key={t.id} className="border-t border-slate-100"><td className="py-1.5 pr-2">{t.name}<div className="text-xs text-slate-400">{t.category_name ?? 'Tanpa kategori'}</div></td><td className="w-56">{opts(t.register_id, (v) => set(() => api.numbering.setTemplateMap(t.id, v)))}</td></tr>)}</tbody></table></div></Card>
     </div>
   );
 }
@@ -168,20 +168,20 @@ function UsersTab({ admin }: { admin: boolean }) {
               <td className="px-3 py-2"><Select disabled={!admin} value={u.role} onChange={(e) => run(() => api.numbering.updateUser({ id: u.id, role: e.target.value as Role }), 'Peran diperbarui.')}><option value="operator">Operator</option><option value="admin">Administrator</option></Select></td>
               <td className="px-3 py-2">{u.has_pin ? <Badge tone="green">PIN aktif</Badge> : <Badge>tanpa PIN</Badge>}</td>
               <td className="px-3 py-2"><Switch checked={u.is_active} onChange={(x) => admin && run(() => api.numbering.updateUser({ id: u.id, is_active: x }), 'Status diperbarui.')} label={u.is_active ? 'Aktif' : 'Nonaktif'} /></td>
-              <td className="px-3 py-2 text-right">{admin && <Button size="sm" variant="outline" onClick={() => { setPin(''); setPinFor({ id: u.id, name: u.name }); }}>Atur PIN</Button>}</td></tr>))}
+              <td className="px-3 py-2 text-right">{admin && <Button size="sm" variant="outline" onClick={() => { setPin(''); setPinFor({ id: u.id, name: u.name }); }}>Atur kata sandi</Button>}</td></tr>))}
           </tbody></table>
       </Card>
       <Dialog open={!!pinFor} onOpenChange={(o) => { if (!o) setPinFor(null); }}>
-        {pinFor && <DialogContent title={`Atur PIN — ${pinFor.name}`} description="4–12 digit angka. Kosongkan lalu simpan untuk menghapus PIN."
-          footer={<><Button variant="outline" onClick={() => setPinFor(null)}>Batal</Button><Button onClick={() => run(async () => { await api.numbering.setPin(pinFor.id, pin.trim() || null); setPinFor(null); }, 'PIN diperbarui.')}>Simpan</Button></>}>
-          <Field label="PIN baru"><Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus /></Field>
+        {pinFor && <DialogContent title={`Atur kata sandi — ${pinFor.name}`} description="Kata sandi minimal 8 karakter. Kosongkan lalu simpan untuk menghapus kata sandi."
+          footer={<><Button variant="outline" onClick={() => setPinFor(null)}>Batal</Button><Button onClick={() => run(async () => { await api.numbering.setPin(pinFor.id, pin.trim() || null); setPinFor(null); }, 'Kata sandi diperbarui.')}>Simpan</Button></>}>
+          <Field label="Kata sandi baru"><Input type="password" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus /></Field>
         </DialogContent>}
       </Dialog>
       {admin && <Card className="p-4"><h2 className="mb-3 font-semibold text-navy-900">Tambah pengguna</h2>
         <div className="grid items-end gap-3 md:grid-cols-4">
           <Field label="Nama"><Input value={n.name} onChange={(e) => setN({ ...n, name: e.target.value })} /></Field>
           <Field label="Peran"><Select value={n.role} onChange={(e) => setN({ ...n, role: e.target.value as Role })}><option value="operator">Operator</option><option value="admin">Administrator</option></Select></Field>
-          <Field label="PIN (opsional)"><Input type="password" inputMode="numeric" value={n.pin} onChange={(e) => setN({ ...n, pin: e.target.value })} /></Field>
+          <Field label="Kata sandi (opsional, min. 8 karakter)"><Input type="password" value={n.pin} onChange={(e) => setN({ ...n, pin: e.target.value })} /></Field>
           <Button onClick={() => run(async () => { await api.numbering.createUser({ name: n.name, role: n.role, pin: n.pin || null }); setN({ name: '', role: 'operator', pin: '' }); }, 'Pengguna ditambahkan.')}>Tambah</Button>
         </div>
         <p className="mt-2 text-xs text-slate-500">Operator dapat memesan, menerbitkan, dan membatalkan nomor miliknya. Administrator mengelola konfigurasi, impor, nomor awal, dan pelepasan reservasi kedaluwarsa. Aplikasi ini lokal/offline; PIN melindungi dari salah pakai, bukan pengganti keamanan komputer.</p>

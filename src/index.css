@@ -4,6 +4,9 @@
 
 html, body, #root { height: 100%; }
 body { @apply bg-slate-100 text-slate-900 antialiased; font-family: Inter, 'Segoe UI', Arial, sans-serif; overflow: hidden; }
+/* iOS: input tanggal punya lebar bawaan yang mengabaikan CSS; ikon tombol tidak boleh menyusut */
+input[type='date'], input[type='time'] { -webkit-appearance: none; appearance: none; min-width: 0; }
+button svg { flex-shrink: 0; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { @apply rounded bg-slate-300; }
 ::-webkit-scrollbar-thumb:hover { @apply bg-slate-400; }
@@ -39,3 +42,16 @@ body { @apply bg-slate-100 text-slate-900 antialiased; font-family: Inter, 'Sego
 .ph-unfilled { background: #fef08a; border-bottom: 2px solid #eab308; border-radius: 2px; }
 .search-match { background: #bfdbfe; }
 .search-current { background: #fb923c; }
+
+/* ---------- Layar HP (<768 px) ---------- */
+/* Tabel dengan 4+ kolom tidak diperas: diberi lebar minimum dan digeser ke samping di dalam wadahnya. */
+@media (max-width: 767px) {
+  main table:has(tr > :nth-child(4)) { min-width: 40rem; }
+  main table:has(tr > :nth-child(6)) { min-width: 60rem; }
+  main :has(> table) { overflow-x: auto; }
+}
+
+/* Layar sentuh (HP/tablet): target sentuh minimal 44 px (WCAG 2.5.5). Desktop dengan mouse tidak berubah. */
+@media (pointer: coarse) {
+  :where(button, select, input:not([type="checkbox"], [type="radio"]), [role="button"]) { min-block-size: 44px; min-inline-size: 44px; }
+}

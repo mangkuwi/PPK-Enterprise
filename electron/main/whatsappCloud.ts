@@ -8,14 +8,14 @@ import type { Actor } from '@shared/numbering';
 import { logDelivery, type DeliveryStatus } from './invitations';
 
 export interface CloudConfig { phone_number_id: string; api_version: string; token: string }
-type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string | FormData }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string | FormData; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 const graph = (c: CloudConfig, path: string) => `https://graph.facebook.com/${c.api_version}/${c.phone_number_id}/${path}`;
 
 async function call<T>(f: Fetch, url: string, c: CloudConfig, body: string | FormData): Promise<T> {
   const headers: Record<string, string> = { Authorization: `Bearer ${c.token}` };
   if (typeof body === 'string') headers['Content-Type'] = 'application/json';
-  const res = await f(url, { method: 'POST', headers, body });
+  const res = await f(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(60_000) });
   const json = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: number } } & T;
   if (!res.ok || json.error) throw new Error(`WhatsApp API menolak (${json.error?.code ?? res.status}): ${json.error?.message ?? 'tanpa keterangan'}`);
   return json;

@@ -38,7 +38,7 @@ export function openDocx(buf: Buffer): Zip {
 }
 
 // ---------- rendition (TipTap) untuk pratinjau/editor ----------
-function renditionFrom(zip: Zip, tokensAsBrackets: boolean): TipTapNode {
+export function renditionFrom(zip: Zip, tokensAsBrackets: boolean): TipTapNode {
   const sc = scanPart('word/document.xml', zip.text('word/document.xml') ?? '');
   const content: TipTapNode[] = [];
   for (const p of sc.paras) {

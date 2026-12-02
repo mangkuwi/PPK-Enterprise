@@ -1,3 +1,4 @@
+import { jakartaToday } from '@shared/date';
 import { randomUUID } from 'node:crypto';
 import type { DB } from '../db';
 import type { Actor, AvailableQuery, BatchPreview, MigrationReview, NextInfo, NumberBatch, NumberEvent, NumberRecord, RecordPage, RecordQuery, Register, RegisterSummary, NumberStatus } from '@shared/numbering';
@@ -66,7 +67,7 @@ export function previewBatch(db: DB, registerId: string, date: string, quantity:
  * Membuat nomor massal (status AVAILABLE) dalam SATU transaksi: semua terdaftar atau tidak sama sekali.
  * `expect_first/expect_last` (dari pratinjau yang dikonfirmasi pengguna) mencegah pendaftaran bila keadaan berubah setelah pratinjau.
  */
-export function generateBatch(db: DB, actor: Actor, i: { register_id: string; number_date: string; quantity: number; expect_first?: string; expect_last?: string; note?: string }): { batch: NumberBatch; records: NumberRecord[] } {
+export function generateBatch(db: DB, actor: Actor, i: { register_id: string; number_date: string; quantity: number; expect_first?: string; expect_last?: string; note?: string; subject?: string; counterparty?: string; notes?: string }): { batch: NumberBatch; records: NumberRecord[] } {
   const reg = getRegister(db, i.register_id);
   if (!reg.is_active) throw new NumberingError('STATE', `Register ${reg.name} dinonaktifkan.`);
   if (!Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > MAX_BATCH) throw new NumberingError('INVALID', `Jumlah nomor harus 1–${MAX_BATCH}.`);
@@ -79,12 +80,13 @@ export function generateBatch(db: DB, actor: Actor, i: { register_id: string; nu
     const bid = randomUUID(); const ts = nowIso();
     db.prepare('INSERT INTO number_batches (id, register_id, number_date, quantity, first_number, last_number, created_by, created_by_name, created_at, note) VALUES (?,?,?,?,?,?,?,?,?,?)')
       .run(bid, reg.id, i.number_date, plan.length, plan[0].text, plan[plan.length - 1].text, actor.id, actor.name, ts, clip(i.note, 300));
-    const ins = db.prepare(`INSERT INTO number_records (id, register_id, year, day, seq, seq_scheme, number_text, status, number_date, creator, creator_id, source, batch_id, generated_at, generated_by, created_at, updated_at)
-      VALUES (?,?,?,?,?,'daily',?,'available',?,?,?,'app',?,?,?,?,?)`);
+    const ins = db.prepare(`INSERT INTO number_records (id, register_id, year, day, seq, seq_scheme, number_text, status, number_date, subject, counterparty, notes, creator, creator_id, source, batch_id, generated_at, generated_by, created_at, updated_at)
+      VALUES (?,?,?,?,?,'daily',?,'available',?,?,?,?,?,?,'app',?,?,?,?,?)`);
+    const meta = [clip(i.subject, 500), clip(i.counterparty, 300), clip(i.notes, 1000)];
     const ids: string[] = [];
     for (const p of plan) {
       const id = randomUUID(); ids.push(id);
-      ins.run(id, reg.id, year, i.number_date.slice(8, 10), p.seq, p.text, i.number_date, actor.name, actor.id, bid, ts, actor.name, ts, ts);
+      ins.run(id, reg.id, year, i.number_date.slice(8, 10), p.seq, p.text, i.number_date, ...meta, actor.name, actor.id, bid, ts, actor.name, ts, ts);
       event(db, { id, register_id: reg.id }, actor, 'generated', { number: p.text, batch_id: bid });
     }
     bumpCounter(db, reg.id, i.number_date, plan[plan.length - 1].seq + 1);
@@ -325,7 +327,7 @@ function collectAll(db: DB, q: RecordQuery): NumberRecord[] {
 /** Nomor AVAILABLE yang siap dipilih untuk draf (tanpa catatan migrasi yang belum ditinjau). include_all menampilkan status lain (hanya baca). */
 export function listAvailable(db: DB, q: AvailableQuery): NumberRecord[] {
   const w = ['n.register_id=?']; const a: unknown[] = [q.register_id];
-  if (!q.include_all) w.push("n.status='available' AND n.legacy_review=0");
+  if (!q.include_all) w.push(`((n.status='available' AND n.legacy_review=0)${q.include_manual ? " OR (n.status='issued' AND n.source='manual' AND n.document_id IS NULL)" : ''})`);
   if (q.date) { w.push('n.number_date=?'); a.push(q.date); }
   if (q.date_from) { w.push('n.number_date>=?'); a.push(q.date_from); }
   if (q.search?.trim()) { w.push('n.number_text LIKE ?'); a.push(`%${q.search.trim()}%`); }
@@ -333,7 +335,8 @@ export function listAvailable(db: DB, q: AvailableQuery): NumberRecord[] {
 }
 
 /** Tanggal acuan 'berikutnya': hari ini bila tahun berjalan, selain itu 1 Januari tahun tsb. */
-const todayIso = (year: number) => { const d = clock.now(); return d.getFullYear() === year ? `${year}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : `${year}-01-01`; };
+// WIB, bukan zona waktu komputer server (VPS biasanya UTC).
+const todayIso = (year: number) => { const t = jakartaToday(clock.now()); return t.startsWith(`${year}-`) ? t : `${year}-01-01`; };
 
 export function summaries(db: DB, year: number): RegisterSummary[] {
   return listRegisters(db).map((register) => {

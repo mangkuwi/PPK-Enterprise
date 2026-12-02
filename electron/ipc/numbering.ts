@@ -9,7 +9,8 @@ import { getDb } from '../main/database';
 import * as repo from '../main/repo';
 import { getMainWindow } from '../main/window';
 import { renderHtmlPdf } from '../main/pdf';
-import { currentActor, login, logout, peekActor } from '../main/numbering/session';
+import { currentActor, login, logout, needsSetup, peekActor } from '../main/numbering/session';
+import { webCtx } from '../main/webContext';
 import { createUser, listUsers, setPin, updateUser } from '../main/numbering/users';
 import { configHistory, ensureDefaultMappings, getRegister, listCategoryMap, listRegisters, setCategoryMap, setTemplateMap, updateRegister } from '../main/numbering/registers';
 import { setNextSequence, suggestNext } from '../main/numbering/engine';
@@ -18,6 +19,7 @@ import { contextForTemplate, documentNumbering, releaseDraft, selectNumber } fro
 import { listAudit } from '../main/numbering/audit';
 import { commitImport, listImports, previewImport, validateImport } from '../main/numbering/import';
 import { exportRegisterXlsx, registerHtml } from '../main/numbering/export';
+import { jakartaToday } from '@shared/date';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal harus berformat YYYY-MM-DD');
 const year = z.number().int().min(1990).max(2200);
@@ -48,7 +50,7 @@ export async function saveFile(buf: Buffer, name: string, ext: 'xlsx' | 'pdf') {
   fs.writeFileSync(res.filePath, buf);
   return { canceled: false as const, path: res.filePath };
 }
-const stamp = () => new Date().toISOString().slice(0, 10);
+const stamp = jakartaToday;
 
 export function registerNumberingHandlers() {
   const db = () => getDb();
@@ -56,13 +58,19 @@ export function registerNumberingHandlers() {
   try { ensureDefaultMappings(db()); } catch { /* DB belum siap pada start; dicoba lagi saat panggilan pertama */ }
 
   // ----- pengguna & sesi -----
-  handle('numbering:whoami', S.empty, () => { ensureDefaultMappings(db()); return { actor: peekActor(db()), users: listUsers(db()).filter((u) => u.is_active) }; });
-  handle('numbering:login', z.object({ user_id: S.id, pin: z.string().max(20).optional() }), ({ user_id, pin }) => login(db(), user_id, pin));
+  handle('numbering:whoami', S.empty, () => {
+    ensureDefaultMappings(db());
+    const actor = peekActor(db());
+    const users = listUsers(db()).filter((u) => u.is_active);
+    // Browser yang belum masuk hanya melihat nama untuk layar masuk, bukan peran atau status kata sandi.
+    return { actor, users: webCtx() && !actor ? users.map((u) => ({ ...u, role: 'operator' as const, has_pin: true })) : users, setup: needsSetup(db()) };
+  });
+  handle('numbering:login', z.object({ user_id: S.id, pin: z.string().max(64).optional() }), ({ user_id, pin }) => login(db(), user_id, pin));
   handle('numbering:logout', S.empty, () => { logout(); return true; });
   handle('numbering:users', S.empty, () => listUsers(db()));
-  handle('numbering:createUser', z.object({ name: z.string().max(80), role: z.enum(['admin', 'operator']), pin: z.string().max(20).nullish() }), (i) => createUser(db(), actor(), i));
+  handle('numbering:createUser', z.object({ name: z.string().max(80), role: z.enum(['admin', 'operator']), pin: z.string().max(64).nullish() }), (i) => createUser(db(), actor(), i));
   handle('numbering:updateUser', z.object({ id: S.id, name: z.string().max(80).optional(), role: z.enum(['admin', 'operator']).optional(), is_active: z.boolean().optional() }), ({ id, ...p }) => updateUser(db(), actor(), id, p));
-  handle('numbering:setPin', z.object({ id: S.id, pin: z.string().max(20).nullable() }), ({ id, pin }) => { setPin(db(), actor(), id, pin); return true; });
+  handle('numbering:setPin', z.object({ id: S.id, pin: z.string().max(64).nullable() }), ({ id, pin }) => { setPin(db(), actor(), id, pin); return true; });
 
   // ----- register & konfigurasi -----
   handle('numbering:summary', z.object({ year }), ({ year: y }) => summaries(db(), y));
@@ -94,11 +102,11 @@ export function registerNumberingHandlers() {
   handle('numbering:forTemplate', z.object({ template_id: S.id }), ({ template_id }) => contextForTemplate(db(), template_id));
   handle('numbering:assign', z.object({ template_id: S.id, record_id: S.id, previous_id: S.id.nullish() }), (i) => selectNumber(db(), actor(), i.template_id, i.record_id, i.previous_id));
   handle('numbering:releaseDraft', z.object({ record_id: S.id }), (i) => releaseDraft(db(), actor(), i.record_id));
-  handle('numbering:available', z.object({ register_id: S.id, search: z.string().max(100).optional(), date: date.optional(), date_from: date.optional(), include_all: z.boolean().optional(), limit: z.number().int().min(1).max(500).optional() }), (q) => listAvailable(db(), q));
+  handle('numbering:available', z.object({ register_id: S.id, search: z.string().max(100).optional(), date: date.optional(), date_from: date.optional(), include_all: z.boolean().optional(), include_manual: z.boolean().optional(), limit: z.number().int().min(1).max(500).optional() }), (q) => listAvailable(db(), q));
 
   // ----- bank nomor -----
   handle('numbering:previewBatch', z.object({ register_id: S.id, number_date: date, quantity: z.number().int().min(1).max(500) }), (i) => previewBatch(db(), i.register_id, i.number_date, i.quantity));
-  handle('numbering:generateBatch', z.object({ register_id: S.id, number_date: date, quantity: z.number().int().min(1).max(500), expect_first: z.string().max(200).optional(), expect_last: z.string().max(200).optional(), note: z.string().max(300).optional() }), (i) => generateBatch(db(), actor(), i));
+  handle('numbering:generateBatch', z.object({ register_id: S.id, number_date: date, quantity: z.number().int().min(1).max(500), expect_first: z.string().max(200).optional(), expect_last: z.string().max(200).optional(), note: z.string().max(300).optional(), subject: z.string().max(500).optional(), counterparty: z.string().max(300).optional(), notes: z.string().max(1000).optional() }), (i) => generateBatch(db(), actor(), i));
   handle('numbering:batches', z.object({ register_id: S.id }), ({ register_id }) => listBatches(db(), register_id));
   handle('numbering:migrationReview', S.empty, () => migrationReview(db(), actor()));
   handle('numbering:resolveLegacy', z.object({ ids: z.array(S.id).min(1).max(1000), action: z.enum(['release', 'void']), reason: z.string().max(300) }), (i) => resolveLegacy(db(), actor(), i.ids, i.action, i.reason));
