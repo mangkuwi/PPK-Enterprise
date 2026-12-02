@@ -7,7 +7,7 @@ import { Badge, Card, Empty, PageHeader, STATUS_LABEL, STATUS_TONE } from '@/com
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Switch, Textarea } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
-import { useAsync } from '@/hooks/useAsync';
+import { useAsync, useDebounced } from '@/hooks/useAsync';
 import { useSettings } from '@/hooks/useSettings';
 import { useActor } from '@/features/numbering/NumberingContext';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
@@ -18,7 +18,7 @@ import { renderPages } from '@/features/importer/ReportDialog';
 import { jakartaToday, formatDateID } from '@shared/date';
 import {
   agendaTime, dayName, emptyInvitation, icsFor, parafRows, shortAlias, hariTanggal, outputs, tokenValues, validateInvitation, waktu,
-  type UndanganDetail, type InvitationForm, type JadwalRow, type PenerimaGroup, type ParafRow
+  type UndanganDetail, type InvitationForm, type JadwalRow, type PenerimaGroup, type ParafRow, type Specimen
 } from '@shared/invitation';
 import { formatWaPhone, normalizeWaPhone, waLink } from '@shared/whatsapp';
 
@@ -68,6 +68,26 @@ function InvitationList() {
   );
 }
 
+/** Keterangan per baris paraf: siapa membubuhkan, kapan, dan tombol untuk pemilik baris. */
+function ParafStatus({ row, me, spec, detail, dirty, onParaf }: { row: ParafRow; me: string | null; spec: Specimen | null; detail: UndanganDetail | null; dirty: boolean; onParaf: () => void }) {
+  const done = row.user_id && detail?.signoffs.find((x) => x.kind === 'paraf' && x.user_id === row.user_id);
+  const review = detail?.document.status === 'review';
+  const mine = !!row.user_id && row.user_id === me;
+  let body: React.ReactNode;
+  if (!row.user_id) body = <span className="text-slate-500">Paraf basah: diparaf di kertas setelah dicetak. Pilih nama dari daftar akun staf untuk paraf elektronik.</span>;
+  else if (done) body = <span className="text-green-700"><Check size={12} className="mr-1 inline" />Paraf elektronik dibubuhkan {new Date(done.created_at).toLocaleString('id-ID')}</span>;
+  else if (!mine) body = <span className="text-slate-500">Paraf elektronik: dibubuhkan sendiri oleh {row.nama.trim() || 'pemilik akun'} setelah surat diajukan ke PPK.</span>;
+  else if (!spec) body = <span className="text-amber-700">Anda belum menyimpan gambar paraf. <Link className="underline" to="/tanda-tangan">Unggah di Paraf &amp; Tanda Tangan</Link>.</span>;
+  else if (!review) body = <span className="text-slate-500">Paraf Anda tersimpan; tombol bubuhkan muncul setelah surat disimpan dan diajukan ke PPK.</span>;
+  else body = <Button size="sm" disabled={dirty} title={dirty ? 'Simpan perubahan dulu' : undefined} onClick={onParaf}><PenLine size={14} />Bubuhkan paraf saya</Button>;
+  return (
+    <div className="mt-1 flex items-center gap-2 text-xs">
+      {mine && spec?.data_url && <img src={spec.data_url} alt="Paraf tersimpan Anda" className="h-8 w-16 shrink-0 rounded border bg-white object-contain" />}
+      {body}
+    </div>
+  );
+}
+
 const move = <T,>(xs: T[], i: number, d: number): T[] => {
   const j = i + d; if (j < 0 || j >= xs.length) return xs;
   const out = [...xs]; [out[i], out[j]] = [out[j], out[i]]; return out;
@@ -101,17 +121,23 @@ function Workspace({ id }: { id: string | null }) {
   const others = useAsync(() => api.undangan.list(), []);
   const vendors = useAsync(() => api.ppk.vendors.list({ status: 'aktif' }).catch(() => []), []);
   const sid = useAsync(() => api.sid.status().catch(() => null), []);
+  const mySpec = useAsync(() => (actor ? api.tandatangan.mine().catch(() => []) : Promise.resolve([])), [actor?.id]);
   const [shortBusy, setShortBusy] = useState(false);
 
   const docId = detail?.document.id ?? null;
-  const loadPreview = async (target = docId) => {
-    if (!target) return;
+  // Pratinjau mengikuti isian yang sedang diketik (jeda 1,5 detik); hasil permintaan lama dibuang.
+  const seq = useRef(0);
+  const loadPreview = async (form = f, target = docId, num = numberId) => {
+    if (!form) return;
+    const n = ++seq.current;
     setPdfErr('');
     try {
-      setPages(await renderPages(await api.undangan.preview(target), 1.3));
-    } catch (e) { setPdfErr(errMsg(e)); }
+      const pg = await renderPages(await api.undangan.preview(target, form, num), 1.3);
+      if (n === seq.current) setPages(pg);
+    } catch (e) { if (n === seq.current) setPdfErr(errMsg(e)); }
   };
-  useEffect(() => { if (docId) void loadPreview(docId); }, [docId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const draftKey = useDebounced(f ? JSON.stringify([f, numberId]) : '', 1500);
+  useEffect(() => { if (draftKey) void loadPreview(); }, [draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { box.current?.replaceChildren(...(pages ?? []).map((c) => Object.assign(c, { className: 'mb-3 h-auto w-full border border-slate-200 bg-white shadow-sm' }))); }, [pages]);
 
   const errors = useMemo(() => (f ? validateInvitation(f) : []), [f]);
@@ -121,6 +147,7 @@ function Workspace({ id }: { id: string | null }) {
   const set = (p: Partial<InvitationForm>) => setF({ ...f, ...p });
   const o = outputs(f);
   const v = tokenValues(f, null);
+  const dirty = JSON.stringify(f) !== JSON.stringify(detail?.form) || numberId !== (detail?.number?.id ?? null);
   const current = detail?.number;
   const numberChoices = [...(current && current.status !== 'available' ? [current] : []), ...(available.data ?? []).filter((n) => n.id !== current?.id)];
 
@@ -132,13 +159,13 @@ function Workspace({ id }: { id: string | null }) {
       const warning = (d as { warning?: string | null }).warning;
       toast(warning ?? msg, warning ? 'error' : 'success');
       if (!id || d.document.id !== id) nav(`/undangan/${d.document.id}`, { replace: !id });
-      else void loadPreview(d.document.id);
+      else void loadPreview(d.form, d.document.id, d.number?.id ?? null);
       available.reload();
     } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   const save = () => run(() => api.undangan.save(docId, f, numberId), 'Surat undangan disimpan.');
   const setStatus = async (s: 'draft' | 'review') => {
-    if (s === 'review' && JSON.stringify(f) !== JSON.stringify(detail?.form)) { toast('Simpan perubahan dulu sebelum diajukan.', 'error'); return; }
+    if (s === 'review' && dirty) { toast('Simpan perubahan dulu sebelum diajukan.', 'error'); return; }
     await run(() => api.undangan.setStatus(docId!, s, reason), s === 'review' ? 'Diajukan ke PPK. Staf di tabel paraf dapat membubuhkan paraf.' : 'Surat kembali menjadi draf; paraf yang ada gugur.');
     setReason('');
   };
@@ -148,6 +175,7 @@ function Workspace({ id }: { id: string | null }) {
     a.download = `${shortAlias(f.judul)}.ics`; document.body.append(a); a.click(); a.remove();
   };
   const exportFile = async (kind: 'docx' | 'pdf') => {
+    if (dirty) { toast('Simpan perubahan dulu agar berkas yang diunduh sesuai isian.', 'error'); return; }
     try { const r = kind === 'docx' ? await api.importer.exportDocx(docId!) : await api.importer.exportPdf(docId!); if (!r.canceled) toast(`Tersimpan: ${r.path}`, 'success'); } catch (e) { toast(errMsg(e), 'error'); }
   };
 
@@ -343,13 +371,16 @@ function Workspace({ id }: { id: string | null }) {
               {f.paraf.map((p, i) => {
                 const up = (x: Partial<ParafRow>) => set({ paraf: f.paraf.map((r, k) => (k === i ? { ...r, ...x } : r)) });
                 return (
-                  <div key={i} className="mb-2 flex flex-wrap items-center gap-1 rounded border border-slate-200 p-2 sm:flex-nowrap sm:border-0 sm:p-0">
-                    <Input className="min-w-0 basis-full sm:flex-1 sm:basis-auto" list="staf-ppk" value={p.nama} onChange={(e) => up({ nama: e.target.value, user_id: users.find((u) => u.name === e.target.value)?.id ?? null })} placeholder="Nama (pilih akun staf atau ketik)" aria-label="Nama paraf" />
-                    <span className={`w-20 shrink-0 text-xs max-sm:order-2 max-sm:flex-1 ${p.user_id ? 'text-green-700' : 'text-slate-400'}`} title={p.user_id ? 'Terhubung ke akun: dapat diparaf elektronik' : 'Bukan akun: paraf basah'}>{p.user_id ? 'paraf e' : 'paraf basah'}</span>
-                    <Input className="min-w-0 flex-1 max-sm:order-1 max-sm:basis-full" value={p.jabatan} onChange={(e) => up({ jabatan: e.target.value })} placeholder="Jabatan" aria-label="Jabatan paraf" />
-                    <Button className="max-sm:order-3" variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, -1) })} aria-label="Naik"><ArrowUp size={14} /></Button>
-                    <Button className="max-sm:order-3" variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, 1) })} aria-label="Turun"><ArrowDown size={14} /></Button>
-                    <Button className="max-sm:order-3" variant="ghost" size="icon" onClick={() => set({ paraf: f.paraf.filter((_, k) => k !== i) })} aria-label="Hapus baris"><Trash2 size={14} /></Button>
+                  <div key={i} className="mb-2 rounded border border-slate-200 p-2">
+                    <div className="flex flex-wrap items-center gap-1 sm:flex-nowrap">
+                      <Input className="min-w-0 basis-full sm:flex-1 sm:basis-0" list="staf-ppk" value={p.nama} onChange={(e) => up({ nama: e.target.value, user_id: users.find((u) => u.name === e.target.value)?.id ?? null })} placeholder="Nama (pilih akun staf atau ketik)" aria-label="Nama paraf" />
+                      <Input className="min-w-0 flex-1 basis-0" value={p.jabatan} onChange={(e) => up({ jabatan: e.target.value })} placeholder="Jabatan" aria-label="Jabatan paraf" />
+                      <Button variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, -1) })} aria-label="Naik"><ArrowUp size={14} /></Button>
+                      <Button variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, 1) })} aria-label="Turun"><ArrowDown size={14} /></Button>
+                      <Button variant="ghost" size="icon" onClick={() => set({ paraf: f.paraf.filter((_, k) => k !== i) })} aria-label="Hapus baris"><Trash2 size={14} /></Button>
+                    </div>
+                    <ParafStatus row={p} me={actor?.id ?? null} spec={mySpec.data?.find((s) => s.kind === 'paraf') ?? null} detail={detail} dirty={dirty}
+                      onParaf={() => run(() => api.undangan.paraf(docId!), 'Paraf Anda dibubuhkan.')} />
                   </div>);
               })}
             </div>
@@ -357,7 +388,7 @@ function Workspace({ id }: { id: string | null }) {
               <Switch checked={f.salinan_konsep} onChange={(x) => set({ salinan_konsep: x })} label="Salinan dengan tabel paraf (konsep)" />
               <Switch checked={f.salinan_bersih} onChange={(x) => set({ salinan_bersih: x })} label="Salinan bersih (tanpa paraf)" />
             </div>
-            <p className="text-xs text-slate-500">Halaman yang dibuat: {[o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter(Boolean).join(', ')}. Baris dari akun staf diparaf elektronik setelah surat diajukan; nama yang diketik bebas diparaf basah. Cap dibubuhkan setelah dicetak.</p>
+            <p className="text-xs text-slate-500">Halaman yang dibuat: {[o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter(Boolean).join(', ')}. Pilih nama dari daftar akun staf agar bisa diparaf elektronik (gambar paraf tersimpan) setelah surat diajukan; nama yang diketik bebas diparaf basah. Cap dibubuhkan setelah dicetak.</p>
           </Card>}
 
           {errors.length > 0 && !locked && (
@@ -366,9 +397,10 @@ function Workspace({ id }: { id: string | null }) {
 
         <Card className="flex min-h-[70vh] min-w-0 flex-col p-2">
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="basis-full text-xs text-slate-500 sm:flex-1 sm:basis-auto">{detail ? detail.pages.join(' · ') : 'Simpan untuk melihat pratinjau.'}</span>
+            <span className="basis-full text-xs text-slate-500 sm:flex-1 sm:basis-auto">{[o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter(Boolean).join(' · ')}
+              {dirty && <span className="ml-1 text-amber-700">· pratinjau isian belum disimpan</span>}</span>
+            <Button size="sm" variant="ghost" onClick={() => loadPreview()}><RefreshCw size={14} />Perbarui</Button>
             {docId && <>
-              <Button size="sm" variant="ghost" onClick={() => loadPreview()}><RefreshCw size={14} />Perbarui</Button>
               <Button size="sm" variant="outline" onClick={() => exportFile('docx')}><Download size={14} />DOCX</Button>
               <Button size="sm" variant="outline" onClick={() => exportFile('pdf')}><Download size={14} />PDF</Button>
             </>}

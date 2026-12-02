@@ -124,6 +124,14 @@ export function approveInvitation(db: DB, actor: Actor, id: string, mode: 'tersi
   return getInvitation(db, id);
 }
 
+/** DOCX pratinjau dari isian yang belum disimpan. Paraf/tanda tangan hanya ikut bila isian + nomor sama persis dengan saat dibubuhkan. */
+export function previewInvitationDocx(db: DB, id: string | null, f: InvitationForm, numberId: string | null): Buffer {
+  const want = numberId ? getRecord(db, numberId) : null;
+  const h = contentHash(JSON.stringify(f), want?.id ?? null);
+  const valid = id ? validSignoffs(db, id).filter((r) => r.content_sha256 === h) : [];
+  return buildInvitationDocx(f, want && { number_text: want.number_text, number_date: want.number_date }, signsFor(db, f, valid)).buf;
+}
+
 /** Dokumen Final hanya dapat diubah administrator (keputusan pemilik 2026-12-01). */
 export function assertEditable(db: DB, actor: Actor, id: string | null | undefined) {
   if (!id) return;

@@ -164,7 +164,7 @@ export const api = {
     ppkContacts: () => call<Array<{ id: string; name: string; phone: string | null }>>('undangan:ppkContacts'),
     duplicate: (id: string) => call<UndanganDetail>('undangan:duplicate', { id }),
     clearAll: () => call<{ documents: number; backup: string }>('undangan:clearAll', { confirm: 'HAPUS' }),
-    preview: (id: string) => call<string>('undangan:preview', { id }),
+    preview: (id: string | null, form?: InvitationForm, number_record_id?: string | null) => call<string>('undangan:preview', { id, form, number_record_id }),
     importExcel: () => call<PenerimaGroup[] | null>('undangan:importExcel')
   },
   tandatangan: {
