@@ -48,7 +48,7 @@ const linux = process.platform === 'linux' ? ['--no-sandbox'] : [];
     await page.waitForSelector('form', { timeout: 30000 });
     const w = await call('numbering:whoami').catch(() => null);
     const users = w?.users ?? []; // daftar akun untuk layar masuk; perintah lain ditolak sebelum login
-    const admin = users.find((u) => u.role === 'admin') ?? w?.actor;
+    const admin = users.find((u) => u.role === 'admin') ?? w?.actor ?? users[0]; // layar masuk tidak menampilkan peran
     await call('numbering:login', { user_id: admin.id, pin: PASS });
     await page.reload(); await page.waitForSelector('main', { timeout: 30000 });
     check('Login dari browser', true);
