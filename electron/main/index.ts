@@ -1,7 +1,8 @@
 import { app, BrowserWindow, Menu, dialog, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
-import { defaultBackupDir, getDb, initDatabase } from './database';
+import { dataDir, defaultBackupDir, getDb, initDatabase } from './database';
+import { restoreFullFile } from './backup';
 import { AUTO_DIR, runAutoBackup } from './autoBackup';
 import { autoServerBackup } from './ppk/server';
 import { getSettings } from './repo';
@@ -34,8 +35,9 @@ if (!app.requestSingleInstanceLock()) {
     if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     app.setAppUserModelId('id.naskahdinas.ai');
+    if (SERVER) await restoreDropped();
     try {
       initDatabase();
     } catch (e) {
@@ -57,6 +59,26 @@ if (!app.requestSingleInstanceLock()) {
 
   // Mode server tetap hidup walau jendela tersembunyi (cetak PDF) ditutup; berhenti dengan Ctrl+C.
   app.on('window-all-closed', () => { if (!SERVER && process.platform !== 'darwin') app.quit(); });
+}
+
+/**
+ * Mode server: backup penuh bernama pulihkan.zip di folder data dipulihkan saat start (pindah data laptop → VPS,
+ * bisa diulang kapan saja). Berkas lalu diganti nama agar tidak dipulihkan lagi pada start berikutnya.
+ */
+async function restoreDropped() {
+  const zip = path.join(app.getPath('userData'), 'pulihkan.zip');
+  if (!fs.existsSync(zip)) return;
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+  try {
+    const safety = await restoreFullFile(zip, path.join(dataDir(), 'naskahdinas.db'), defaultBackupDir(), path.join(dataDir(), 'tmp'));
+    fs.renameSync(zip, path.join(app.getPath('userData'), `pulihkan-selesai-${stamp}.zip`));
+    console.log(`\nData dari pulihkan.zip berhasil dipulihkan.${safety ? ` Data sebelumnya disimpan di ${safety}` : ''}\n`);
+    log('info', `Restore pulihkan.zip berhasil; pengaman: ${safety ?? '-'}`);
+  } catch (e) {
+    fs.renameSync(zip, path.join(app.getPath('userData'), `pulihkan-gagal-${stamp}.zip`));
+    console.error(`\nPULIHKAN GAGAL, data lama tetap dipakai: ${e instanceof Error ? e.message : e}\n`);
+    log('error', 'Restore pulihkan.zip', e);
+  }
 }
 
 async function serve() {

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import Database from 'better-sqlite3';
-import type { DB } from './db';
+import { openDatabase, type DB } from './db';
 import { LATEST_SCHEMA, currentVersion } from './migrations';
 import { exportAllDocuments, exportTemplates, importDocuments, importTemplates, listTemplates } from './repo';
 import type { BackupType } from '@shared/types';
@@ -94,6 +94,22 @@ export function commitFullRestore(validatedTmp: string, dbPath: string) {
   fs.rmSync(`${dbPath}-shm`, { force: true });
   fs.copyFileSync(validatedTmp, dbPath);
   fs.rmSync(validatedTmp, { force: true });
+}
+
+/**
+ * Pindah data (laptop → VPS): ganti berkas DB dengan isi backup penuh sebelum aplikasi membuka DB.
+ * Backup divalidasi dulu; data lama disimpan sebagai backup pre-restore. Mengembalikan path backup pengaman (null bila DB belum ada).
+ */
+export async function restoreFullFile(zipFile: string, dbFile: string, backupDir: string, workDir: string): Promise<string | null> {
+  const tmp = prepareFullRestore(zipFile, workDir);
+  let safety: string | null = null;
+  if (fs.existsSync(dbFile)) {
+    safety = path.join(backupDir, backupFileName('full').replace('backup-', 'pre-restore-'));
+    const cur = openDatabase(dbFile);
+    try { await createBackup(cur, 'full', safety); } finally { cur.close(); }
+  }
+  commitFullRestore(tmp, dbFile);
+  return safety;
 }
 
 /** Restore parsial (template / arsip): menggabungkan data ke database aktif. */

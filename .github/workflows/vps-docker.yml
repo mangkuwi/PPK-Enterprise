@@ -26,6 +26,8 @@ jobs:
           ID=$(curl -sk -H 'X-PPK: 1' -H 'Content-Type: application/json' -d '{"channel":"numbering:whoami"}' https://localhost/api/invoke | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["users"][0]["id"])')
           curl -sk -D- -o /dev/null -H 'X-PPK: 1' -H 'Content-Type: application/json' \
             -d "{\"channel\":\"numbering:login\",\"payload\":{\"user_id\":\"$ID\",\"pin\":\"$PPK_ADMIN_PASSWORD\"}}" https://localhost/api/invoke | grep -i 'set-cookie' | grep -q 'Secure'
+      - name: LibreOffice tersedia di image
+        run: docker compose exec -T app soffice --version
       - name: Gateway WhatsApp ikut ter-build
         run: docker compose --profile whatsapp build gateway
       - if: always()
