@@ -157,6 +157,39 @@ async function convertInvitation(t: PpkStore, actor: Actor, invitationId: string
   await ppkAudit(t, actor, 'invitation.convert', 'ppk_invitations', invitationId, { before: inv.status, after: 'dikonversi', agenda_id: agendaId });
 }
 
+/**
+ * Agenda otomatis dari PDF undangan (keputusan pemilik 2026-12-02): tersimpan tanpa verifikasi (verified_by kosong),
+ * tampil berlabel "Perlu verifikasi" sampai staf menekan Verifikasi. Undangan berstatus "diproses". Hanya dipanggil sistem setelah unggah/tarik WhatsApp.
+ */
+export async function createDraftAgenda(s: PpkStore, actor: Actor, invitationId: string, i: AgendaInput): Promise<string | null> {
+  const c = clean(i); const id = randomUUID(); const ts = now();
+  let made = false;
+  await s.tx(async (t) => {
+    const inv = await t.get<{ status: string }>('SELECT status FROM ppk_invitations WHERE id = ?', [invitationId]);
+    if (!inv || !['baru', 'menunggu_verifikasi'].includes(inv.status)) return;
+    if (await t.get('SELECT id FROM ppk_agendas WHERE invitation_id = ? AND deleted_at IS NULL', [invitationId])) return;
+    await t.run(`INSERT INTO ppk_agendas (id, ${COLS.join(', ')}, invitation_id, created_by, created_at, updated_by, updated_at) VALUES (?, ${COLS.map(() => '?').join(', ')}, ?, ?, ?, ?, ?)`,
+      [id, ...COLS.map((k) => c.r[k]), invitationId, actor.name, ts, actor.name, ts]);
+    await t.run("UPDATE ppk_invitations SET status = 'diproses', version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?", [actor.name, ts, invitationId]);
+    await ppkAudit(t, actor, 'agenda.auto', 'ppk_agendas', id, { after: c.r, invitation_id: invitationId });
+    made = true;
+  });
+  return made ? id : null;
+}
+
+/** Staf memverifikasi agenda otomatis: sama dengan membuat agenda dari undangan (undangan → dikonversi, agenda menyimpan pemverifikasi). */
+export async function verifyAgenda(s: PpkStore, actor: Actor, id: string): Promise<Agenda> {
+  await s.tx(async (t) => {
+    await requirePpk(t, actor, 'write');
+    const a = await t.get<{ invitation_id: string | null; verified_by: string | null; deleted_at: string | null }>('SELECT invitation_id, verified_by, deleted_at FROM ppk_agendas WHERE id = ?', [id]);
+    if (!a || a.deleted_at) throw new PpkError('NOT_FOUND', 'Agenda tidak ditemukan.');
+    if (!a.invitation_id || a.verified_by) throw new PpkError('INVALID', 'Agenda ini tidak perlu diverifikasi.');
+    await convertInvitation(t, actor, a.invitation_id, id, now());
+    await ppkAudit(t, actor, 'agenda.verify', 'ppk_agendas', id, { invitation_id: a.invitation_id });
+  });
+  return getAgenda(s, actor, id);
+}
+
 /** Arsipkan atau kembalikan dari arsip. Agenda tidak pernah dihapus. */
 export async function setAgendaArchived(s: PpkStore, actor: Actor, id: string, archived: boolean): Promise<Agenda> {
   await s.tx(async (t) => {

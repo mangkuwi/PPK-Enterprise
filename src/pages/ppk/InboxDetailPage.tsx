@@ -11,7 +11,7 @@ import { useAsync } from '@/hooks/useAsync';
 import { cn, formatBytes, formatDateTime } from '@/lib/utils';
 import { PpkGate } from '@/features/ppk/PpkGate';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
-import { AgendaForm, agendaFromMessage } from '@/features/ppk/AgendaForm';
+import { AgendaForm, agendaDraft, type agendaFromMessage } from '@/features/ppk/AgendaForm';
 import { renderPages } from '@/features/importer/ReportDialog';
 import { api } from '@/services/api';
 import { formatDateID } from '@shared/date';
@@ -77,7 +77,7 @@ function Detail({ m, reload }: { m: InvitationDetail; reload: () => void }) {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {can('write') && ['baru', 'menunggu_verifikasi', 'diproses'].includes(m.status) && <Button onClick={() => setForm(agendaFromMessage(m.id, m.message_text))}><CalendarPlus size={14} /> Buat agenda</Button>}
+          {can('write') && !m.agenda && ['baru', 'menunggu_verifikasi', 'diproses'].includes(m.status) && <Button onClick={async () => setForm(await agendaDraft(m.id, m.message_text))}><CalendarPlus size={14} /> Buat agenda</Button>}
           {can('write') && open && <Button variant="outline" onClick={() => mark('diproses')}><CheckCheck size={14} /> Tandai diproses</Button>}
           {can('write') && m.status !== 'diarsipkan' && <Button variant="ghost" onClick={() => mark('arsip')}><Archive size={14} /> Arsipkan</Button>}
         </div>

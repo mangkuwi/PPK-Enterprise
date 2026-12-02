@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
-import { AgendaForm, agendaFromMessage, EMPTY_AGENDA } from '@/features/ppk/AgendaForm';
+import { AgendaForm, agendaDraft, type agendaFromMessage } from '@/features/ppk/AgendaForm';
 import { parseAgendaMessage } from '@shared/ppk/agendaMessage';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
@@ -71,7 +71,9 @@ export default function InboxPage() {
       const r = await api.ppk.invitations.upload();
       if (!r) return;
       if (r.duplicate_of) toast('File yang sama persis pernah diunggah. Periksa agar agenda tidak ganda.', 'error');
-      list.reload(); setForm({ input: { ...EMPTY_AGENDA, invitation_id: r.id }, parsed: null });
+      list.reload();
+      if (r.agenda_id) { toast('Agenda dibuat otomatis dari PDF. Periksa isinya, lalu tekan Verifikasi.', 'success'); navigate(`/ppk/agenda/${r.agenda_id}`); return; }
+      setForm(await agendaDraft(r.id, ''));
     } catch (e) { toast(errMsg(e), 'error'); }
   };
   return (
@@ -102,7 +104,7 @@ export default function InboxPage() {
               <Badge tone={INVITATION_TONE[i.status]}>{INVITATION_STATUS_LABEL[i.status]}</Badge>
               <div className="flex gap-1">
                 <Button size="sm" variant="ghost" onClick={() => navigate(`/ppk/kotak-masuk/${i.id}`)}><Eye size={14} /> Buka</Button>
-                {can('write') && ['baru', 'menunggu_verifikasi'].includes(i.status) && <Button size="sm" onClick={() => setForm(agendaFromMessage(i.id, i.message_text))}><CalendarPlus size={14} /> Buat agenda</Button>}
+                {can('write') && ['baru', 'menunggu_verifikasi'].includes(i.status) && <Button size="sm" onClick={async () => setForm(await agendaDraft(i.id, i.message_text))}><CalendarPlus size={14} /> Buat agenda</Button>}
               </div>
             </div>
           </Card>))}

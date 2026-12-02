@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { matchProgram, parseAgendaMessage, strictDate, strictTimes } from '../shared/ppk/agendaMessage';
+import fs from 'node:fs';
+import { matchProgram, parseAgendaMessage, parseInvitationText, strictDate, strictTimes, textLines } from '../shared/ppk/agendaMessage';
+import { extractMetrics } from '../electron/main/pdf-metrics';
 
 const MSG = `AGENDA PPK
 Kegiatan: Rapat Koordinasi IP Transit
@@ -52,5 +54,31 @@ describe('pembaca format AGENDA PPK', () => {
     expect(matchProgram('BB', p)).toBe('b');
     expect(matchProgram('IP', p)).toBeNull();
     expect(matchProgram('', p)).toBeNull();
+  });
+});
+
+describe('pembaca surat undangan PDF (teks, tanpa AI/OCR)', () => {
+  it('membaca Nomor, Hal, Hari/Tanggal, Waktu, Tempat, Agenda dari PDF contoh', async () => {
+    const pages = await extractMetrics(new Uint8Array(fs.readFileSync('tests/fixtures/undangan-dinas-contoh.pdf')));
+    const r = parseInvitationText(textLines(pages.flatMap((p) => p.text.map((t) => ({ ...t, page: p.page })))), 'x.pdf')!;
+    expect([r.title, r.agenda_date, r.start_time, r.end_time, r.location, r.letter_number, r.letter_date, r.agenda_text, r.source]).toEqual(
+      ['Rapat Penelaahan Usul Revisi Anggaran', '2026-12-03', '09:00', '', 'Ruang Rapat Lantai 5', 'B-1234/UJI.31/KU.01.01/11/2026', '2026-11-28', 'Penelaahan usul revisi anggaran', 'pdf']);
+    expect([r.missing, r.invalid]).toEqual([[], []]);
+  });
+  it('variasi label, jam selesai, tautan Zoom, tanggal surat di baris kota', () => {
+    const r = parseInvitationText(['Jakarta, 28 November 2026', 'Perihal : Undangan Sosialisasi', '1. Hari, tanggal : Senin / 07-12-2026',
+      'Pukul : 13.30 – 15.00 WIB', 'Tempat : Daring melalui Zoom', 'Tautan : https://zoom.us/j/999', 'Acara : Sosialisasi'])!;
+    expect([r.title, r.agenda_date, r.start_time, r.end_time, r.meeting_url, r.letter_date, r.letter_number]).toEqual(
+      ['Sosialisasi', '2026-12-07', '13:30', '15:00', 'https://zoom.us/j/999', '2026-11-28', '']);
+  });
+  it('tanggal salah atau tanpa label waktu/tanggal tidak ditebak', () => {
+    const r = parseInvitationText(['Hal : Rapat', 'Hari/Tanggal : Senin, 31 Februari 2026', 'Waktu : pagi'], 'Undangan Rapat X.pdf')!;
+    expect([r.agenda_date, r.start_time, r.invalid.map((x) => x.field), r.missing]).toEqual(['', '', ['tanggal', 'waktu'], ['lokasi']]);
+    expect(parseInvitationText(['Surat biasa tanpa jadwal'])).toBeNull();
+    expect(parseInvitationText(['Hari/Tanggal : Rabu, 3 Desember 2026'], 'Undangan Rapat Kerja.pdf')!.title).toBe('Rapat Kerja'); // tanpa Hal: dari nama file
+  });
+  it('potongan teks digabung per baris, kata yang terpisah disambung', () => {
+    expect(textLines([{ str: 'Waktu', x: 70, y: 10, w: 25 }, { str: ':', x: 150, y: 10.5, w: 2 }, { str: '09.00', x: 160, y: 10, w: 20 },
+      { str: 'Ha', x: 70, y: 0, w: 10 }, { str: 'l', x: 80, y: 0, w: 3 }])).toEqual(['Hal', 'Waktu : 09.00']);
   });
 });

@@ -14,8 +14,8 @@ import { runPpkImport } from '../main/ppk/import';
 import { dataImportTemplate, runDataImport } from '../main/ppk/dataImport';
 import { ppkReport, reportSheets } from '../main/ppk/reports';
 import { addSp2d, sp2dReport, voidSp2d } from '../main/ppk/sp2d';
-import { agendaConflicts, agendaHistory, agendaPeople, createAgenda, deleteAgenda, getAgenda, restoreAgenda, listAgendas, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda } from '../main/ppk/agenda';
-import { MAX_FILE, agendaReports, fileContent, getInvitation, invitationFiles, markInvitation, uploadInvitation, uploadReport } from '../main/ppk/inbox';
+import { agendaConflicts, agendaHistory, agendaPeople, createAgenda, deleteAgenda, getAgenda, restoreAgenda, listAgendas, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda, verifyAgenda } from '../main/ppk/agenda';
+import { MAX_FILE, agendaReports, fileContent, getInvitation, invitationFiles, markInvitation, readInvitationPdf, uploadInvitation, uploadReport } from '../main/ppk/inbox';
 import { relatedDocuments } from '../main/ppk/documents';
 import { archiveTask, listTasks, saveTask, setTaskDone } from '../main/ppk/tasks';
 import { recentActivity } from '../main/ppk/activity';
@@ -201,6 +201,7 @@ export function registerPpkHandlers() {
   handle('ppk:agendas:list', z.object({ from: day.optional(), to: day.optional(), include_cancelled: z.boolean().optional(), q: text(200).optional(), program_id: S.id.optional(),
     user_id: S.id.optional(), organizer: text(300).optional(), status: z.enum(['aktif', 'belum_ditugaskan', 'ditugaskan', 'selesai', 'dibatalkan', 'diarsipkan', 'terhapus', 'semua']).optional() }), (f) => listAgendas(st(), actor(), f));
   handle('ppk:agendas:delete', z.object({ id: S.id, reason: text(500) }), ({ id, reason }) => deleteAgenda(st(), actor(), id, reason));
+  handle('ppk:agendas:verify', z.object({ id: S.id }), ({ id }) => verifyAgenda(st(), actor(), id));
   handle('ppk:agendas:restore', z.object({ id: S.id }), ({ id }) => restoreAgenda(st(), actor(), id));
   handle('ppk:agendas:archive', z.object({ id: S.id, archived: z.boolean() }), ({ id, archived }) => setAgendaArchived(st(), actor(), id, archived));
   handle('ppk:agendas:conflicts', z.object({ agenda_date: day, start_time: z.string().max(5), end_time: z.string().max(5), exclude_id: S.id.optional(), user_ids: z.array(S.id).max(31).optional() }),
@@ -214,6 +215,7 @@ export function registerPpkHandlers() {
     return uploadInvitation(st(), actor(), { filename: path.basename(f), content: fs.readFileSync(f), note });
   });
   handle('ppk:invitations:files', z.object({ id: S.id }), ({ id }) => invitationFiles(st(), actor(), id));
+  handle('ppk:invitations:readPdf', z.object({ id: S.id }), ({ id }) => readInvitationPdf(st(), actor(), id));
   handle('ppk:agendas:reports', z.object({ id: S.id }), ({ id }) => agendaReports(st(), actor(), id));
   handle('ppk:agendas:uploadReport', z.object({ id: S.id }), async ({ id }) => {
     const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'Laporan rapat', extensions: ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'] }] });

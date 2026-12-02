@@ -17,7 +17,7 @@ import { getContract, listContracts } from '../electron/main/ppk/contracts';
 import { addPayment, getBill, listBills, saveBill, setBillStatus, voidPayment } from '../electron/main/ppk/bills';
 import { addSp2d, sp2dReport } from '../electron/main/ppk/sp2d';
 import { listPpkUsers } from '../electron/main/ppk/access';
-import { agendaConflicts, agendaHistory, createAgenda, listAgendas, setAgendaArchived, setAssignment } from '../electron/main/ppk/agenda';
+import { agendaConflicts, agendaHistory, createAgenda, listAgendas, setAgendaArchived, setAssignment, getAgenda, verifyAgenda } from '../electron/main/ppk/agenda';
 import { agendaReports, fileContent, getInvitation, invitationFiles, markInvitation, uploadInvitation, uploadReport } from '../electron/main/ppk/inbox';
 import { agendaHome, listInvitations } from '../electron/main/ppk/agendaHome';
 import {
@@ -215,6 +215,9 @@ describe.skipIf(!URL_)('PostgreSQL', () => {
     expect([(await getInvitation(s, a, up3.id)).reject_reason, (await getInvitation(s, a, up.id)).agenda?.id]).toEqual(['bukan undangan', fromInv.id]);
     expect((await listInvitations(s, a, { category: 'sudah' })).map((i) => i.id).sort()).toEqual([up.id, up3.id].sort());
     await uploadReport(s, a, made_.id, { filename: 'notulen.pdf', content: pdf });
+    const auto = await uploadInvitation(s, a, { filename: 'u.pdf', content: (await import('node:fs')).readFileSync('tests/fixtures/undangan-dinas-contoh.pdf') });
+    expect((await getAgenda(s, a, auto.agenda_id!)).verified_by).toBeNull();
+    expect((await verifyAgenda(s, a, auto.agenda_id!)).verified_by).toBe('Admin');
     expect((await agendaReports(s, a, made_.id)).map((f) => f.filename)).toEqual(['notulen.pdf']);
     const asg = await setAssignment(s, a, made_.id, 'adm', { duty: 'Pimpin rapat', status: 'diterima' });
     expect([asg.pic?.duty, asg.pic?.status]).toEqual(['Pimpin rapat', 'diterima']);

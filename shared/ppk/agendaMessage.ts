@@ -19,6 +19,9 @@ export interface AgendaMessage {
   missing: AgendaMessageField[];
   /** Label yang ada tapi nilainya ditolak, beserta alasannya. */
   invalid: Array<{ field: AgendaMessageField; reason: string }>;
+  /** 'pdf' = dibaca dari teks surat undangan PDF (bukan pesan AGENDA PPK). */
+  source?: 'pesan' | 'pdf';
+  letter_number?: string; letter_date?: string | null; agenda_text?: string;
 }
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -81,4 +84,55 @@ export function matchProgram(text: string, programs: Array<{ id: string; code?: 
   if (!t) return null;
   const hit = programs.filter((p) => [p.code, p.name].some((x) => String(x ?? '').trim().toLowerCase() === t));
   return hit.length === 1 ? hit[0].id : null;
+}
+
+/** Potongan teks PDF (posisi dari atas halaman) → baris teks, urut atas-bawah lalu kiri-kanan. */
+export function textLines(boxes: Array<{ str: string; x: number; y: number; w: number; page?: number }>): string[] {
+  const rows: Array<{ page: number; y: number; items: typeof boxes }> = [];
+  for (const b of [...boxes].sort((a, c) => (a.page ?? 0) - (c.page ?? 0) || a.y - c.y || a.x - c.x)) {
+    const r = rows.find((x) => x.page === (b.page ?? 0) && Math.abs(x.y - b.y) <= 3);
+    if (r) r.items.push(b); else rows.push({ page: b.page ?? 0, y: b.y, items: [b] });
+  }
+  return rows.map((r) => r.items.sort((a, c) => a.x - c.x)
+    .reduce((acc, b, i, arr) => acc + (i && b.x - (arr[i - 1].x + arr[i - 1].w) > 1.5 ? ' ' : '') + b.str, '')
+    .replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+
+const DATE_WORD = /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/; const DATE_NUM = /\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b/;
+const dateIn = (v: string) => { const m = DATE_WORD.exec(v) ?? DATE_NUM.exec(v); return m ? strictDate(m[0]) : null; };
+const URL_IN = /https?:\/\/[^\s]*(zoom\.us|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com)[^\s]*/i;
+const LABEL = (names: string) => new RegExp(`^(?:\\d+[.)]\\s*|[a-z][.)]\\s*)?(?:${names})\\s*:\\s*(.*)$`, 'i');
+const L = {
+  nomor: LABEL('Nomor'), hal: LABEL('Hal|Perihal'), tanggal: LABEL('Hari\\s*[/,]?\\s*(?:Tanggal|Tgl\\.?)|Tanggal'),
+  waktu: LABEL('Waktu|Pukul|Jam'), tempat: LABEL('Tempat|Lokasi'), acara: LABEL('Agenda|Acara'), link: LABEL('Tautan|Link|Zoom')
+};
+
+/**
+ * Surat undangan dinas (Nomor, Hal, Hari/Tanggal, Waktu, Tempat, Agenda) dari teks PDF → usulan agenda, tanpa AI.
+ * null bila tidak ada Hari/Tanggal maupun Waktu (bukan undangan, atau PDF hasil pindai tanpa teks).
+ * Nilai yang tidak lolos validasi dikosongkan dan dilaporkan, tidak pernah ditebak.
+ */
+export function parseInvitationText(lines: string[], filename = ''): AgendaMessage | null {
+  const get = (re: RegExp) => { for (const l of lines) { const m = re.exec(l); if (m && m[1].trim()) return m[1].trim(); } return ''; };
+  const raw = { nomor: get(L.nomor), hal: get(L.hal), tanggal: get(L.tanggal), waktu: get(L.waktu), tempat: get(L.tempat), acara: get(L.acara), link: get(L.link) };
+  if (!raw.tanggal && !raw.waktu) return null;
+  const invalid: AgendaMessage['invalid'] = [];
+  const agenda_date = raw.tanggal ? dateIn(raw.tanggal) ?? '' : '';
+  if (raw.tanggal && !agenda_date) invalid.push({ field: 'tanggal', reason: 'Tanggal tidak terbaca.' });
+  const times = [...raw.waktu.matchAll(/(\d{1,2})[.:](\d{2})/g)].filter((m) => +m[1] <= 23 && +m[2] <= 59).map((m) => `${two(+m[1])}:${m[2]}`);
+  if (raw.waktu && !times.length) invalid.push({ field: 'waktu', reason: 'Jam tidak terbaca.' });
+  const start_time = times[0] ?? ''; const end_time = times[1] && times[1] > start_time ? times[1] : '';
+  const meeting_url = URL_IN.exec(raw.link)?.[0] ?? URL_IN.exec(lines.join(' '))?.[0] ?? '';
+  // Tanggal surat: baris "Jakarta, 28 November 2026", atau tanggal di ujung baris Nomor.
+  const tail = /\d{1,2}\s+[A-Za-z]+\s+\d{4}\s*$/.exec(raw.nomor);
+  const letter_date = (tail ? strictDate(tail[0]) : null) ?? dateIn(lines.find((l) => /^[A-Z][A-Za-z ]+,\s*\d{1,2}\s+[A-Za-z]+\s+\d{4}$/.test(l)) ?? '');
+  const title = (raw.hal || filename.replace(/\.[^.]+$/, '')).replace(/^undangan\s+/i, '').trim();
+  const out: AgendaMessage = {
+    title, agenda_date, start_time, end_time, location: raw.tempat.replace(URL_IN, '').trim(), organizer: '', meeting_url, program: '',
+    raw: { kegiatan: raw.hal || undefined, tanggal: raw.tanggal || undefined, waktu: raw.waktu || undefined, lokasi: raw.tempat || undefined, link: meeting_url || undefined },
+    missing: [], invalid, source: 'pdf',
+    letter_number: (tail ? raw.nomor.slice(0, tail.index) : raw.nomor).trim(), letter_date, agenda_text: raw.acara
+  };
+  out.missing = (['kegiatan', 'tanggal', 'waktu', 'lokasi'] as const).filter((f) => !out.raw[f]);
+  return out;
 }

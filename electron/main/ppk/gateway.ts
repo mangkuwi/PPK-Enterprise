@@ -5,7 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { PpkStore } from './store';
 import { ppkAudit } from './access';
-import { fileKind, MAX_FILE } from './inbox';
+import { autoAgendaFromPdf, fileKind, MAX_FILE } from './inbox';
 import { SYSTEM_ACTOR } from '../numbering/audit';
 
 type GwFile = { id: string; filename: string; mime_type: string; size_bytes: number; sha256: string };
@@ -62,6 +62,7 @@ async function saveOne(s: PpkStore, c: PullConf, m: GwMessage): Promise<boolean>
     await ppkAudit(t, SYSTEM_ACTOR, 'invitation.whatsapp', 'ppk_invitations', id, { wa_message_id: m.wa_message_id, from: m.from_phone, file: m.file?.filename ?? null, error, duplicate_of: dup });
     added = true;
   });
+  if (added && file && 'content' in file && file.mime === 'application/pdf') await autoAgendaFromPdf(s, SYSTEM_ACTOR, id); // agenda "Perlu verifikasi"
   return added;
 }
 

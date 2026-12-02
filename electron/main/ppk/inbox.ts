@@ -4,6 +4,9 @@ import type { InvitationDetail, InvitationFile, InvitationStatus } from '@shared
 import type { PpkStore } from './store';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import { text } from './validate';
+import { createDraftAgenda } from './agenda';
+import { extractMetrics } from '../pdf-metrics';
+import { parseInvitationText, textLines, type AgendaMessage } from '@shared/ppk/agendaMessage';
 
 export const MAX_FILE = 20 * 1024 * 1024;
 const now = () => new Date().toISOString();
@@ -21,7 +24,7 @@ export function fileKind(buf: Buffer, filename: string): string {
 }
 
 /** Unggah undangan manual: file asli disimpan utuh, undangan menunggu verifikasi staf. File yang sama persis ditandai duplikat. */
-export async function uploadInvitation(s: PpkStore, actor: Actor, i: { filename: string; content: Buffer; note?: string }): Promise<{ id: string; duplicate_of: string | null }> {
+export async function uploadInvitation(s: PpkStore, actor: Actor, i: { filename: string; content: Buffer; note?: string }): Promise<{ id: string; duplicate_of: string | null; agenda_id: string | null }> {
   if (!i.content.length) throw new PpkError('INVALID', 'File kosong.');
   if (i.content.length > MAX_FILE) throw new PpkError('INVALID', 'Ukuran file maksimal 20 MB.');
   const mime = fileKind(i.content, i.filename);
@@ -39,7 +42,8 @@ export async function uploadInvitation(s: PpkStore, actor: Actor, i: { filename:
       VALUES (?, 'undangan', ?, ?, ?, ?, ?, ?, ?, ?)`, [randomUUID(), id, filename, mime, i.content.length, sha, i.content, actor.name, ts]);
     await ppkAudit(t, actor, 'invitation.upload', 'ppk_invitations', id, { filename, size: i.content.length, sha256: sha, duplicate_of: dup });
   });
-  return { id, duplicate_of: dup };
+  const agenda_id = mime === 'application/pdf' ? await autoAgendaFromPdf(s, actor, id) : null;
+  return { id, duplicate_of: dup, agenda_id };
 }
 
 export async function invitationFiles(s: PpkStore, actor: Actor, invitationId: string): Promise<InvitationFile[]> {
@@ -112,4 +116,32 @@ export async function uploadReport(s: PpkStore, actor: Actor, agendaId: string, 
 export async function agendaReports(s: PpkStore, actor: Actor, agendaId: string): Promise<InvitationFile[]> {
   await requirePpk(s, actor, 'read');
   return s.all("SELECT id, filename, mime_type, size_bytes, created_at FROM ppk_files WHERE owner_type = 'laporan' AND owner_id = ? ORDER BY created_at", [agendaId]);
+}
+
+/** Baca teks lapisan PDF undangan (tanpa AI/OCR) → usulan agenda. null bila tidak ada PDF, PDF hasil pindai tanpa teks, atau bukan format undangan. */
+export async function readInvitationPdf(s: PpkStore, actor: Actor, invitationId: string): Promise<AgendaMessage | null> {
+  await requirePpk(s, actor, 'read');
+  return readPdf(s, invitationId);
+}
+
+async function readPdf(s: PpkStore, invitationId: string): Promise<AgendaMessage | null> {
+  const f = await s.get<{ filename: string; content: Buffer }>("SELECT filename, content FROM ppk_files WHERE owner_type = 'undangan' AND owner_id = ? AND mime_type = 'application/pdf' ORDER BY created_at LIMIT 1", [invitationId]);
+  if (!f) return null;
+  try {
+    const pages = await extractMetrics(new Uint8Array(f.content));
+    return parseInvitationText(textLines(pages.flatMap((p) => p.text.map((t) => ({ ...t, page: p.page })))), f.filename);
+  } catch { return null; } // PDF rusak/terkunci: staf mengisi manual
+}
+
+/** Setelah undangan PDF masuk: bila judul dan tanggal terbaca, buat agenda "Perlu verifikasi". Gagal baca = tidak apa-apa, staf mengisi manual. */
+export async function autoAgendaFromPdf(s: PpkStore, actor: Actor, invitationId: string): Promise<string | null> {
+  // File sama persis pernah masuk: jangan buat agenda kedua.
+  if ((await s.get<{ duplicate_of: string | null }>('SELECT duplicate_of FROM ppk_invitations WHERE id = ?', [invitationId]))?.duplicate_of) return null;
+  const m = await readPdf(s, invitationId);
+  if (!m?.title || !m.agenda_date) return null;
+  try {
+    return await createDraftAgenda(s, actor, invitationId, { title: m.title.slice(0, 300), letter_number: m.letter_number ?? '', source_document_id: null, agenda_date: m.agenda_date,
+      start_time: m.start_time, end_time: m.end_time, location: m.location, meeting_url: m.meeting_url, organizer: m.organizer, agenda_text: m.agenda_text ?? '', notes: '',
+      pic_user_id: null, support_user_ids: [], letter_date: m.letter_date ?? null });
+  } catch { return null; } // nilai tidak lolos validasi agenda (mis. tautan bukan https): staf mengisi manual
 }
