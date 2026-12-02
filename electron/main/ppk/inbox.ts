@@ -130,7 +130,7 @@ async function readPdf(s: PpkStore, invitationId: string): Promise<AgendaMessage
   try {
     const pages = await extractMetrics(new Uint8Array(f.content));
     return parseInvitationText(textLines(pages.flatMap((p) => p.text.map((t) => ({ ...t, page: p.page })))), f.filename);
-  } catch { return null; } // PDF rusak/terkunci: staf mengisi manual
+  } catch (e) { console.warn('PDF undangan tidak terbaca:', e); return null; } // PDF rusak/terkunci: staf mengisi manual
 }
 
 /** Setelah undangan PDF masuk: bila judul dan tanggal terbaca, buat agenda "Perlu verifikasi". Gagal baca = tidak apa-apa, staf mengisi manual. */
@@ -143,5 +143,5 @@ export async function autoAgendaFromPdf(s: PpkStore, actor: Actor, invitationId:
     return await createDraftAgenda(s, actor, invitationId, { title: m.title.slice(0, 300), letter_number: m.letter_number ?? '', source_document_id: null, agenda_date: m.agenda_date,
       start_time: m.start_time, end_time: m.end_time, location: m.location, meeting_url: m.meeting_url, organizer: m.organizer, agenda_text: m.agenda_text ?? '', notes: '',
       pic_user_id: null, support_user_ids: [], letter_date: m.letter_date ?? null });
-  } catch { return null; } // nilai tidak lolos validasi agenda (mis. tautan bukan https): staf mengisi manual
+  } catch (e) { console.warn('Agenda otomatis dari PDF gagal:', e); return null; } // nilai tidak lolos validasi agenda (mis. tautan bukan https): staf mengisi manual
 }

@@ -216,6 +216,7 @@ describe.skipIf(!URL_)('PostgreSQL', () => {
     expect((await listInvitations(s, a, { category: 'sudah' })).map((i) => i.id).sort()).toEqual([up.id, up3.id].sort());
     await uploadReport(s, a, made_.id, { filename: 'notulen.pdf', content: pdf });
     const auto = await uploadInvitation(s, a, { filename: 'u.pdf', content: (await import('node:fs')).readFileSync('tests/fixtures/undangan-dinas-contoh.pdf') });
+    expect(auto.agenda_id, 'agenda otomatis dari PDF contoh').toBeTruthy();
     expect((await getAgenda(s, a, auto.agenda_id!)).verified_by).toBeNull();
     expect((await verifyAgenda(s, a, auto.agenda_id!)).verified_by).toBe('Admin');
     expect((await agendaReports(s, a, made_.id)).map((f) => f.filename)).toEqual(['notulen.pdf']);
