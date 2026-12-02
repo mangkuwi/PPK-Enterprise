@@ -426,7 +426,9 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
   const isPpk = access?.role === 'ppk';
   const rows = parafRows(d.form);
   const mineDone = d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === actor?.id);
-  const canParaf = review && !mineDone && rows.some((p) => p.user_id === actor?.id);
+  const pending = rows.filter((p) => p.user_id && !d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === p.user_id));
+  const notMine = review && !!pending.length && !rows.some((p) => p.user_id === actor?.id);
+  const parafMe = () => run(() => api.undangan.paraf(id), 'Paraf Anda dibubuhkan.');
   const ppkMessage = async () => {
     const base = isWeb() ? location.origin : (await api.web.status()).urls[0];
     if (!base) throw new Error('Nyalakan Akses dari HP / Browser (Pengaturan → Umum) agar PPK bisa membuka tautan.');
@@ -470,13 +472,17 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
           return <li key={i} className="flex items-center gap-2">
             {s ? <Check size={14} className="text-green-700" /> : <PenLine size={14} className="text-slate-400" />}
             <span className="font-medium">{p.nama}</span>
+            {p.user_id === actor?.id && <Badge tone="navy">Anda</Badge>}
             <span className="text-slate-500">{s ? `paraf ${new Date(s.created_at).toLocaleString('id-ID')}` : p.user_id ? 'menunggu paraf' : 'paraf basah setelah dicetak'}</span>
+            {review && !s && !mineDone && p.user_id === actor?.id && <Button size="sm" disabled={busy} onClick={parafMe}><PenLine size={14} />Bubuhkan paraf saya</Button>}
           </li>;
         })}
         {d.signoffs.filter((x) => x.kind !== 'paraf').map((x) => <li key={x.kind} className="flex items-center gap-2"><Check size={14} className="text-green-700" /><span className="font-medium">{x.user_name}</span><span className="text-slate-500">{KIND_LABEL[x.kind]} {new Date(x.created_at).toLocaleString('id-ID')}</span></li>)}
       </ul>
+      {notMine && <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+        Anda masuk sebagai <b>{actor?.name ?? 'tamu'}</b>, yang tidak ada di tabel paraf. Paraf elektronik hanya dapat dibubuhkan pemilik akunnya: <b>{pending.map((p) => p.nama.trim()).join(', ')}</b>.
+        Minta mereka membuka surat ini lalu menekan "Bubuhkan paraf saya", atau keluar dan masuk dengan akun tersebut.</p>}
       {review && <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
-        {canParaf && <Button size="sm" disabled={busy} onClick={() => run(() => api.undangan.paraf(id), 'Paraf Anda dibubuhkan.')}><PenLine size={14} />Bubuhkan paraf saya</Button>}
         {isPpk && <>
           <Button size="sm" disabled={busy} onClick={() => run(() => api.undangan.approve(id, 'tersimpan'), 'Disetujui dan ditandatangani. Nomor terbit; agenda dibuat.')}>Setujui dengan tanda tangan tersimpan</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.undangan.approve(id, 'basah'), 'Disetujui. Cetak lalu tanda tangani basah. Agenda dibuat.')}>Setujui, tanda tangan basah</Button>
