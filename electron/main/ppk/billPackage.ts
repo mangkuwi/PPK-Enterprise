@@ -3,7 +3,7 @@ import type { Actor } from '@shared/numbering';
 import type { BillInput } from '@shared/ppk/bills';
 import { formatRupiah } from '@shared/ppk/money';
 import {
-  monthBounds, numberKey, packageChecks, pageLines, parseBillPackage,
+  monthBounds, numberKey, packageChecks, packageCompleteness, pageLines, parseBillPackage,
   type BillPackageResult, type PackageCheck, type PackagePage
 } from '@shared/ppk/billPackage';
 import type { PpkStore } from './store';
@@ -85,5 +85,5 @@ export async function readBillPackage(s: PpkStore, actor: Actor, fiscalYearId: s
     p.harga_jual !== null && `faktur: harga jual ${formatRupiah(p.harga_jual)}`, p.dpp !== null && `DPP ${formatRupiah(p.dpp)}`, p.ppn !== null && `PPN ${formatRupiah(p.ppn)}`
   ].filter(Boolean).join('; ');
   if (note) values.notes = `Dibaca dari paket tagihan. ${note}.`.slice(0, 2000);
-  return { docs: p.docs, unread, values, contract_label: contract ? `${contract.contract_number} · ${contract.vendor_name}` : null, checks };
+  return { docs: p.docs, unread, values, contract_label: contract ? `${contract.contract_number} · ${contract.vendor_name}` : null, checks, completeness: packageCompleteness(p.docs) };
 }

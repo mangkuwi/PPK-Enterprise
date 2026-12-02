@@ -15,6 +15,21 @@ export const PACKAGE_DOC_LABEL = {
 } as const;
 export type PackageDocKind = keyof typeof PACKAGE_DOC_LABEL;
 
+/**
+ * Dokumen wajib bawaan, dari paket IP HUB: berkas penyedia + berita acara pemeriksaan BAKTI.
+ * BA Pembayaran dan Ringkasan Kontrak dibuat PPK sendiri, jadi tidak wajib ada di paket.
+ * shortcut: daftar sama untuk semua kontrak, jadikan pengaturan per jenis kontrak bila contoh penyedia lain berbeda.
+ */
+export const REQUIRED_DOCS: readonly PackageDocKind[] = ['permohonan', 'sptjm', 'invoice', 'kwitansi', 'faktur', 'ba_verifikasi', 'ba_pphp', 'ba_sthp'];
+export interface DocPresence { kind: PackageDocKind; label: string; required: boolean; present: boolean }
+
+/** Daftar periksa kelengkapan: semua jenis dokumen, wajib atau tidak, ada atau belum. */
+export function packageCompleteness(docs: Array<{ kind: PackageDocKind }>, required: readonly PackageDocKind[] = REQUIRED_DOCS): DocPresence[] {
+  const have = new Set(docs.map((d) => d.kind));
+  return (Object.keys(PACKAGE_DOC_LABEL) as PackageDocKind[])
+    .map((kind) => ({ kind, label: PACKAGE_DOC_LABEL[kind], required: required.includes(kind), present: have.has(kind) }));
+}
+
 /** Urutan penting: halaman BA Pembayaran juga menyebut BA PPHP/STHP, jadi diuji lebih dulu. */
 const TITLES: Array<[PackageDocKind, RegExp]> = [
   ['faktur', /Kode dan Nomor Seri Faktur Pajak/i],
@@ -79,6 +94,7 @@ export interface BillPackageResult {
   values: Partial<BillInput>;
   contract_label: string | null;
   checks: PackageCheck[];
+  completeness: DocPresence[];
 }
 
 const MONTHS = ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember'];
@@ -197,6 +213,9 @@ export function parseBillPackage(pages: PackagePage[]): ParsedPackage {
 export function packageChecks(p: ParsedPackage): PackageCheck[] {
   const out: PackageCheck[] = [];
   const c = (status: CheckStatus, label: string, detail: string) => out.push({ status, label, detail });
+  const missing = packageCompleteness(p.docs).filter((d) => d.required && !d.present);
+  c(missing.length ? 'beda' : 'ok', missing.length ? 'Dokumen belum lengkap' : 'Dokumen wajib lengkap',
+    missing.length ? `Belum ada: ${missing.map((d) => d.label).join(', ')}.` : `${REQUIRED_DOCS.length} dokumen wajib ada.`);
   const amounts = uniqNum(p.totals.map((t) => t.amount));
   if (!p.totals.length) c('kosong', 'Nilai tagihan', 'Nilai tagihan tidak terbaca.');
   else if (amounts.length === 1) c('ok', 'Nilai tagihan sama di semua dokumen', `${rpFull(amounts[0])} (${p.totals.map((t) => t.source).join(', ')})`);

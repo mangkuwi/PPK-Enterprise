@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { monthBounds, numberKey, packageChecks, pageLines, parseBillPackage, parseRupiahText, type PackagePage } from '@shared/ppk/billPackage';
+import { monthBounds, numberKey, packageChecks, packageCompleteness, pageLines, parseBillPackage, parseRupiahText, type PackagePage } from '@shared/ppk/billPackage';
 
 // Contoh tiruan berpola paket tagihan asli (angka dan nomor dikarang; tanpa rekening/NPWP asli).
 const SP = 'Surat Pesanan No.: 9001/PKS/PPK.6/BAKTI.31.9/KOMINFO/07/2026 dan 77/KON/ABC-COM/07/2026';
@@ -55,6 +55,14 @@ describe('paket tagihan', () => {
     expect(c['Nomor kontrak penyedia berbeda antar dokumen']).toBe('beda'); // 77 vs 78
   });
 
+  it('kelengkapan: dokumen wajib yang belum ada disebut', () => {
+    const wajibBelum = packageCompleteness(p.docs).filter((d) => d.required && !d.present).map((d) => d.kind);
+    expect(wajibBelum).toEqual(['ba_verifikasi', 'ba_sthp']);
+    expect(packageCompleteness(p.docs).find((d) => d.kind === 'ba_pembayaran')).toMatchObject({ required: false, present: true });
+    const c = packageChecks(p).find((x) => x.label === 'Dokumen belum lengkap');
+    expect(c).toMatchObject({ status: 'beda', detail: 'Belum ada: BA Verifikasi, BA Serah Terima.' });
+  });
+
   it('nilai berbeda antar dokumen ditandai', () => {
     const bad = parseBillPackage(pages.map((x) => x.page === 4 && x.file === 'Permohonan.pdf' ? { ...x, lines: ['KWITANSI', 'Sejumlah : Rp 1.100.000.000,-'] } : x));
     expect(packageChecks(bad).find((x) => x.label.startsWith('Nilai tagihan'))?.status).toBe('beda');
@@ -63,7 +71,7 @@ describe('paket tagihan', () => {
   it('paket kosong tidak error', () => {
     const e = parseBillPackage([]);
     expect(e.docs).toEqual([]);
-    expect(packageChecks(e).every((x) => x.status === 'kosong')).toBe(true);
+    expect(packageChecks(e).filter((x) => x.label !== 'Dokumen belum lengkap').every((x) => x.status === 'kosong')).toBe(true);
   });
 });
 

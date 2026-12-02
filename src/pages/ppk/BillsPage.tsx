@@ -168,8 +168,20 @@ function PackageReport({ r }: { r: BillPackageResult }) {
   return (
     <div className="mt-3 space-y-2 text-sm">
       <p className="font-medium text-amber-800">Perlu verifikasi: isian terbaca otomatis dari teks dokumen.</p>
-      {!!r.docs.length && <p className="text-slate-600">Dokumen dikenali ({r.docs.length}): {r.docs.map((d, i) =>
-        <span key={i} title={`${d.file}, hal. ${d.pages.join(', ')}`}>{i ? ', ' : ''}{d.label}</span>)}.</p>}
+      <div>
+        <p className="font-medium text-slate-700">Kelengkapan dokumen</p>
+        <ul className="mt-1 flex flex-wrap gap-1.5">
+          {r.completeness.filter((d) => d.required || d.present).map((d) => {
+            const at = r.docs.filter((x) => x.kind === d.kind).map((x) => `${x.file}, hal. ${x.pages.join(', ')}`).join('; ');
+            return (
+              <li key={d.kind} title={at || undefined} className={cn('rounded-full border px-2 py-0.5 text-xs',
+                d.present ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800')}>
+                <span aria-hidden>{d.present ? '✓ ' : '✗ '}</span>{d.label}<span className="sr-only">{d.present ? ' ada' : ' belum ada'}</span>{!d.required && ' (tidak wajib)'}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
       {!!r.unread.length && <p className="text-amber-800">Tidak terbaca: {r.unread.join('; ')}.</p>}
       <ul className="space-y-1">
         {r.checks.map((c, i) => (
