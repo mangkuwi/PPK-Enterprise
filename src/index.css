@@ -4,6 +4,9 @@
 
 html, body, #root { height: 100%; }
 body { @apply bg-slate-100 text-slate-900 antialiased; font-family: Inter, 'Segoe UI', Arial, sans-serif; overflow: hidden; }
+/* iOS: input tanggal punya lebar bawaan yang mengabaikan CSS; ikon tombol tidak boleh menyusut */
+input[type='date'], input[type='time'] { -webkit-appearance: none; appearance: none; min-width: 0; }
+button svg { flex-shrink: 0; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { @apply rounded bg-slate-300; }
 ::-webkit-scrollbar-thumb:hover { @apply bg-slate-400; }

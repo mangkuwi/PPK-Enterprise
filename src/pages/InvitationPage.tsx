@@ -20,7 +20,7 @@ import {
   agendaTime, dayName, emptyInvitation, icsFor, parafRows, shortAlias, hariTanggal, outputs, tokenValues, validateInvitation, waktu,
   type UndanganDetail, type InvitationForm, type JadwalRow, type PenerimaGroup, type ParafRow
 } from '@shared/invitation';
-import { normalizeWaPhone, waLink } from '@shared/whatsapp';
+import { formatWaPhone, normalizeWaPhone, waLink } from '@shared/whatsapp';
 
 export default function InvitationPage() {
   const { id } = useParams();
@@ -46,17 +46,18 @@ function InvitationList() {
       {list.data && !list.data.length && <Empty>Belum ada surat undangan. Klik "Buat Undangan".</Empty>}
       {!!list.data?.length && (
         <Card className="overflow-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm max-sm:!min-w-0">
             <thead className="bg-slate-50 text-xs text-slate-600"><tr>
-              <th className="px-3 py-2 text-left">Kegiatan</th><th className="px-3 py-2 text-left">Tanggal kegiatan</th>
-              <th className="px-3 py-2 text-left">Nomor surat</th><th className="px-3 py-2 text-left">Status</th>
+              <th className="px-3 py-2 text-left">Kegiatan</th><th className="hidden px-3 py-2 text-left sm:table-cell">Tanggal kegiatan</th>
+              <th className="hidden px-3 py-2 text-left sm:table-cell">Nomor surat</th><th className="px-3 py-2 text-left">Status</th>
             </tr></thead>
             <tbody>{list.data.map((r) => (
               <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50">
                 <td className="px-3 py-2"><Link className="font-medium text-navy-800 hover:underline" to={`/undangan/${r.id}`}>{r.judul}</Link>
-                  {r.menunggu && <Badge tone="amber" className="ml-2">{r.menunggu === 'paraf' ? 'Menunggu paraf Anda' : 'Menunggu persetujuan Anda'}</Badge>}</td>
-                <td className="px-3 py-2">{r.tanggal ? formatDateID(r.tanggal) : '-'}</td>
-                <td className="px-3 py-2 font-mono text-xs">{r.letter_number || <span className="text-slate-400">belum bernomor</span>}</td>
+                  {r.menunggu && <Badge tone="amber" className="ml-2">{r.menunggu === 'paraf' ? 'Menunggu paraf Anda' : 'Menunggu persetujuan Anda'}</Badge>}
+                  <div className="mt-0.5 text-xs text-slate-500 sm:hidden">{r.tanggal ? formatDateID(r.tanggal) : '-'} · <span className="font-mono">{r.letter_number || 'belum bernomor'}</span></div></td>
+                <td className="hidden px-3 py-2 sm:table-cell">{r.tanggal ? formatDateID(r.tanggal) : '-'}</td>
+                <td className="hidden px-3 py-2 font-mono text-xs sm:table-cell">{r.letter_number || <span className="text-slate-400">belum bernomor</span>}</td>
                 <td className="px-3 py-2"><Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge></td>
               </tr>))}
             </tbody>
@@ -219,8 +220,8 @@ function Workspace({ id }: { id: string | null }) {
 
       <div className="grid gap-4 xl:grid-cols-2">
         <fieldset disabled={locked} className="min-w-0 space-y-4">
-          <div className="flex flex-wrap gap-2">{tabs.map(([k, l]) => (
-            <Button key={k} size="sm" variant={tab === k ? 'default' : 'outline'} onClick={() => setTab(k)}>{l}</Button>))}
+          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap">{tabs.map(([k, l]) => (
+            <Button key={k} size="sm" className="shrink-0" variant={tab === k ? 'default' : 'outline'} onClick={() => setTab(k)}>{l}</Button>))}
           </div>
 
           {tab === 'A' && <Card className="grid gap-3 p-4 sm:grid-cols-2">
@@ -272,13 +273,13 @@ function Workspace({ id }: { id: string | null }) {
               {f.jadwal.map((j, i) => {
                 const up = (p: Partial<JadwalRow>) => set({ jadwal: f.jadwal.map((x, k) => (k === i ? { ...x, ...p } : x)) });
                 return (
-                  <div key={i} className="mb-2 grid grid-cols-[8.5rem_3.5rem_4.5rem_4.5rem_1fr_auto] rounded border border-slate-200 p-2 items-center gap-1 text-sm">
-                    <Input type="date" value={j.tanggal} onChange={(e) => up({ tanggal: e.target.value })} aria-label="Tanggal" />
-                    <span className="text-slate-500">{dayName(j.tanggal)}</span>
-                    <Input value={j.mulai} onChange={(e) => up({ mulai: e.target.value })} placeholder="10.00" aria-label="Mulai" />
-                    <Input value={j.selesai} onChange={(e) => up({ selesai: e.target.value })} placeholder="Selesai" aria-label="Selesai" />
-                    <span /><Button variant="ghost" size="icon" disabled={f.jadwal.length < 2} onClick={() => set({ jadwal: f.jadwal.filter((_, k) => k !== i) })} aria-label="Hapus hari"><Trash2 size={14} /></Button>
-                    <Input className="col-span-full" value={j.agenda} onChange={(e) => up({ agenda: e.target.value })} placeholder={`Agenda hari ke-${i + 1} (kolom AGENDA di Lampiran II)`} aria-label="Agenda" />
+                  <div key={i} className="mb-2 flex flex-wrap items-center gap-1 rounded border border-slate-200 p-2 text-sm">
+                    <Input className="w-[9.5rem]" type="date" value={j.tanggal} onChange={(e) => up({ tanggal: e.target.value })} aria-label="Tanggal" />
+                    <span className="flex-1 text-slate-500 sm:w-14 sm:flex-none">{dayName(j.tanggal)}</span><span className="basis-full sm:hidden" />
+                    <Input className="w-[4.5rem]" value={j.mulai} onChange={(e) => up({ mulai: e.target.value })} placeholder="10.00" aria-label="Mulai" />
+                    <Input className="w-[4.5rem]" value={j.selesai} onChange={(e) => up({ selesai: e.target.value })} placeholder="Selesai" aria-label="Selesai" />
+                    <span className="flex-1" /><Button variant="ghost" size="icon" disabled={f.jadwal.length < 2} onClick={() => set({ jadwal: f.jadwal.filter((_, k) => k !== i) })} aria-label="Hapus hari"><Trash2 size={14} /></Button>
+                    <Input className="w-full" value={j.agenda} onChange={(e) => up({ agenda: e.target.value })} placeholder={`Agenda hari ke-${i + 1} (kolom AGENDA di Lampiran II)`} aria-label="Agenda" />
                   </div>);
               })}
               <p className="text-xs text-slate-500">Di surat: Hari/ Tanggal: <b>{hariTanggal(f.jadwal.map((j) => j.tanggal)) || '-'}</b> · Waktu: <b>{v.WAKTU || waktu('', '', f.zona)}</b></p>
@@ -319,7 +320,7 @@ function Workspace({ id }: { id: string | null }) {
               <div key={i} className="rounded border border-slate-200 p-2">
                 <div className="flex items-center gap-1">
                   <span className="w-8 text-sm font-semibold text-slate-500">{['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][i] ?? i + 1}.</span>
-                  <Input value={g.nama} onChange={(e) => setGroups(f.penerima.map((x, k) => (k === i ? { ...x, nama: e.target.value } : x)))} placeholder="Nama grup / instansi" aria-label="Nama grup" />
+                  <Input className="min-w-0 flex-1" value={g.nama} onChange={(e) => setGroups(f.penerima.map((x, k) => (k === i ? { ...x, nama: e.target.value } : x)))} placeholder="Nama grup / instansi" aria-label="Nama grup" />
                   <Button variant="ghost" size="icon" onClick={() => setGroups(move(f.penerima, i, -1))} aria-label="Naik"><ArrowUp size={14} /></Button>
                   <Button variant="ghost" size="icon" onClick={() => setGroups(move(f.penerima, i, 1))} aria-label="Turun"><ArrowDown size={14} /></Button>
                   <Button variant="ghost" size="icon" onClick={() => setGroups(f.penerima.filter((_, k) => k !== i))} aria-label="Hapus grup"><Trash2 size={14} /></Button>
@@ -342,13 +343,13 @@ function Workspace({ id }: { id: string | null }) {
               {f.paraf.map((p, i) => {
                 const up = (x: Partial<ParafRow>) => set({ paraf: f.paraf.map((r, k) => (k === i ? { ...r, ...x } : r)) });
                 return (
-                  <div key={i} className="mb-2 flex items-center gap-1">
-                    <Input list="staf-ppk" value={p.nama} onChange={(e) => up({ nama: e.target.value, user_id: users.find((u) => u.name === e.target.value)?.id ?? null })} placeholder="Nama (pilih akun staf atau ketik)" aria-label="Nama paraf" />
-                    <span className={`w-20 shrink-0 text-xs ${p.user_id ? 'text-green-700' : 'text-slate-400'}`} title={p.user_id ? 'Terhubung ke akun: dapat diparaf elektronik' : 'Bukan akun: paraf basah'}>{p.user_id ? 'paraf e' : 'paraf basah'}</span>
-                    <Input value={p.jabatan} onChange={(e) => up({ jabatan: e.target.value })} placeholder="Jabatan" aria-label="Jabatan paraf" />
-                    <Button variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, -1) })} aria-label="Naik"><ArrowUp size={14} /></Button>
-                    <Button variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, 1) })} aria-label="Turun"><ArrowDown size={14} /></Button>
-                    <Button variant="ghost" size="icon" onClick={() => set({ paraf: f.paraf.filter((_, k) => k !== i) })} aria-label="Hapus baris"><Trash2 size={14} /></Button>
+                  <div key={i} className="mb-2 flex flex-wrap items-center gap-1 rounded border border-slate-200 p-2 sm:flex-nowrap sm:border-0 sm:p-0">
+                    <Input className="min-w-0 basis-full sm:flex-1 sm:basis-auto" list="staf-ppk" value={p.nama} onChange={(e) => up({ nama: e.target.value, user_id: users.find((u) => u.name === e.target.value)?.id ?? null })} placeholder="Nama (pilih akun staf atau ketik)" aria-label="Nama paraf" />
+                    <span className={`w-20 shrink-0 text-xs max-sm:order-2 max-sm:flex-1 ${p.user_id ? 'text-green-700' : 'text-slate-400'}`} title={p.user_id ? 'Terhubung ke akun: dapat diparaf elektronik' : 'Bukan akun: paraf basah'}>{p.user_id ? 'paraf e' : 'paraf basah'}</span>
+                    <Input className="min-w-0 flex-1 max-sm:order-1 max-sm:basis-full" value={p.jabatan} onChange={(e) => up({ jabatan: e.target.value })} placeholder="Jabatan" aria-label="Jabatan paraf" />
+                    <Button className="max-sm:order-3" variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, -1) })} aria-label="Naik"><ArrowUp size={14} /></Button>
+                    <Button className="max-sm:order-3" variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, 1) })} aria-label="Turun"><ArrowDown size={14} /></Button>
+                    <Button className="max-sm:order-3" variant="ghost" size="icon" onClick={() => set({ paraf: f.paraf.filter((_, k) => k !== i) })} aria-label="Hapus baris"><Trash2 size={14} /></Button>
                   </div>);
               })}
             </div>
@@ -363,9 +364,9 @@ function Workspace({ id }: { id: string | null }) {
             <Card className="border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><ul className="list-disc pl-5">{errors.map((e) => <li key={e}>{e}</li>)}</ul></Card>)}
         </fieldset>
 
-        <Card className="flex min-h-[70vh] flex-col p-2">
+        <Card className="flex min-h-[70vh] min-w-0 flex-col p-2">
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="flex-1 text-xs text-slate-500">{detail ? detail.pages.join(' · ') : 'Simpan untuk melihat pratinjau.'}</span>
+            <span className="basis-full text-xs text-slate-500 sm:flex-1 sm:basis-auto">{detail ? detail.pages.join(' · ') : 'Simpan untuk melihat pratinjau.'}</span>
             {docId && <>
               <Button size="sm" variant="ghost" onClick={() => loadPreview()}><RefreshCw size={14} />Perbarui</Button>
               <Button size="sm" variant="outline" onClick={() => exportFile('docx')}><Download size={14} />DOCX</Button>
@@ -418,12 +419,19 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
     <Card className="mb-4 space-y-3 p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold text-slate-900">Paraf dan persetujuan PPK</h2>
-        {review && <div className="flex flex-wrap items-center gap-2">
-          {!contacts.data?.[0]?.phone && <Input className="h-8 w-40 text-xs" placeholder="No. WA PPK" value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Nomor WhatsApp PPK" />}
-          <Button size="sm" variant="outline" onClick={sendToPpk}><MessageCircle size={14} />Kirim tautan ke PPK</Button>
-          <Button size="sm" variant="ghost" onClick={copyMessage}><Copy size={14} />Salin pesan</Button>
-        </div>}
       </div>
+      {review && <div className="rounded-lg border border-green-200 bg-green-50 p-3">
+        <div className="mb-2 flex items-center gap-2 font-semibold text-green-900"><MessageCircle size={16} />Kirim ke PPK lewat WhatsApp</div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <label className="sm:w-80">
+            <span className="mb-1 block text-xs font-semibold uppercase text-slate-600">Nomor WhatsApp PPK{contacts.data?.[0]?.name ? ` · ${contacts.data[0].name}` : ''}</span>
+            <Input className="bg-white" inputMode="tel" placeholder={contacts.data?.[0]?.phone ? formatWaPhone(contacts.data[0].phone) : '0812-3456-7890'} value={phone} onChange={(e) => setPhone(e.target.value)} />
+          </label>
+          <Button className="bg-green-600 text-white hover:bg-green-700" onClick={sendToPpk}><MessageCircle size={16} />Kirim tautan ke PPK</Button>
+          <Button variant="outline" className="bg-white" onClick={copyMessage}><Copy size={16} />Salin pesan</Button>
+        </div>
+        <p className="mt-2 text-xs text-slate-600">Membuka WhatsApp Web (komputer) atau aplikasi WhatsApp (HP) dengan pesan berisi tautan surat ini. Tekan Kirim di WhatsApp. Kosongkan nomor untuk memakai nomor PPK yang tersimpan.</p>
+      </div>}
       <ul className="space-y-1">
         {rows.map((p, i) => {
           const s = p.user_id ? d.signoffs.find((x) => x.kind === 'paraf' && x.user_id === p.user_id) : null;
