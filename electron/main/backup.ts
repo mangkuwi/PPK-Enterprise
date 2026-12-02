@@ -84,6 +84,8 @@ export function prepareFullRestore(zipFile: string, workDir: string): string {
     if (res !== 'ok') throw new Error('Pemeriksaan integritas database backup gagal.');
   } finally {
     check.close();
+    // Backup dari DB mode WAL meninggalkan -wal/-shm kosong saat dibuka baca-saja.
+    for (const x of ['-wal', '-shm']) fs.rmSync(tmp + x, { force: true });
   }
   return tmp;
 }

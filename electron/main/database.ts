@@ -21,6 +21,9 @@ function open() {
   fs.mkdirSync(dataDir(), { recursive: true });
   dbFile = path.join(dataDir(), 'naskahdinas.db');
   const handle = openDatabase(dbFile);
+  // WAL: pembaca tidak terblokir saat menulis. Versi portable bisa dijalankan dari folder jaringan, tempat WAL tidak aman.
+  // shortcut: portable selalu mode journal biasa, walau di disk lokal; ubah bila ada cara andal mendeteksi folder jaringan.
+  if (!process.env.PORTABLE_EXECUTABLE_DIR) handle.pragma('journal_mode = WAL');
   runMigrations(handle, {
     // Backup otomatis sebelum migrasi skema (berkas DB disalin utuh).
     beforeMigrate: (from) => {
