@@ -9,6 +9,7 @@ import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync, useDebounced } from '@/hooks/useAsync';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { PpkGate } from '@/features/ppk/PpkGate';
+import { ImportButton } from '@/features/ppk/table';
 import { api } from '@/services/api';
 import { VENDOR_STATUS_LABEL, type Vendor, type VendorInput, type VendorStatus } from '@shared/ppk/vendors';
 
@@ -40,6 +41,7 @@ export default function VendorsPage() {
         <PageHeader title="Database Penyedia" subtitle="Satu data penyedia untuk kontrak, tagihan, dan pembayaran."
           actions={<>
             <Button variant="outline" onClick={exportXlsx}><Download size={16} />Ekspor Excel</Button>
+            {can('master') && <ImportButton />}
             {can('write') && <Button onClick={() => setEdit('new')}><Plus size={16} />Tambah Penyedia</Button>}
           </>} />
         <div className="mb-4 flex flex-wrap gap-3">

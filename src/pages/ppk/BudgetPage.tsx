@@ -13,7 +13,7 @@ import { RupiahInput, rp, useFiscalYears, useWarnings } from '@/features/ppk/inp
 import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
 import { Num } from '@/features/ppk/Num';
-import { ExportButton, TBL } from '@/features/ppk/table';
+import { ExportButton, TBL, ImportButton } from '@/features/ppk/table';
 import { soleActiveUnit, type MasterRow } from '@shared/ppk/master';
 import { spreadEven, MONTH_LABEL } from '@shared/ppk/forecast';
 import { BUDGET_KIND_LABEL, type BudgetAmountInput, type BudgetKind, type BudgetLine, type BudgetLineInput } from '@shared/ppk/budget';
@@ -38,6 +38,7 @@ export default function BudgetPage() {
         <PageHeader title="Database Anggaran" subtitle="Pagu per MAK dan sumber dana, riwayat revisi, dan komitmen kontrak."
           actions={<>
             <ExportButton run={() => api.ppk.budget.exportXlsx({ fiscal_year_id: fyId, include_inactive: inactive })} disabled={!rows.length} />
+            {can('master') && <ImportButton />}
             {can('write') && <Button onClick={() => setDlg({ kind: 'new' })} disabled={!fyId}><Plus size={16} />Tambah Baris Anggaran</Button>}
           </>} />
         <div className="mb-4 flex flex-wrap items-center gap-4">
