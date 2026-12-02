@@ -20,7 +20,7 @@ import {
   agendaTime, dayName, emptyInvitation, icsFor, parafRows, shortAlias, hariTanggal, outputs, tokenValues, validateInvitation, waktu,
   type UndanganDetail, type InvitationForm, type JadwalRow, type PenerimaGroup, type ParafRow
 } from '@shared/invitation';
-import { normalizeWaPhone, waLink } from '@shared/whatsapp';
+import { formatWaPhone, normalizeWaPhone, waLink } from '@shared/whatsapp';
 
 export default function InvitationPage() {
   const { id } = useParams();
@@ -418,12 +418,19 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
     <Card className="mb-4 space-y-3 p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold text-slate-900">Paraf dan persetujuan PPK</h2>
-        {review && <div className="flex flex-wrap items-center gap-2">
-          {!contacts.data?.[0]?.phone && <Input className="h-8 w-40 text-xs" placeholder="No. WA PPK" value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Nomor WhatsApp PPK" />}
-          <Button size="sm" variant="outline" onClick={sendToPpk}><MessageCircle size={14} />Kirim tautan ke PPK</Button>
-          <Button size="sm" variant="ghost" onClick={copyMessage}><Copy size={14} />Salin pesan</Button>
-        </div>}
       </div>
+      {review && <div className="rounded-lg border border-green-200 bg-green-50 p-3">
+        <div className="mb-2 flex items-center gap-2 font-semibold text-green-900"><MessageCircle size={16} />Kirim ke PPK lewat WhatsApp</div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <label className="sm:w-80">
+            <span className="mb-1 block text-xs font-semibold uppercase text-slate-600">Nomor WhatsApp PPK{contacts.data?.[0]?.name ? ` · ${contacts.data[0].name}` : ''}</span>
+            <Input className="bg-white" inputMode="tel" placeholder={contacts.data?.[0]?.phone ? formatWaPhone(contacts.data[0].phone) : '0812-3456-7890'} value={phone} onChange={(e) => setPhone(e.target.value)} />
+          </label>
+          <Button className="bg-green-600 text-white hover:bg-green-700" onClick={sendToPpk}><MessageCircle size={16} />Kirim tautan ke PPK</Button>
+          <Button variant="outline" className="bg-white" onClick={copyMessage}><Copy size={16} />Salin pesan</Button>
+        </div>
+        <p className="mt-2 text-xs text-slate-600">Membuka WhatsApp Web (komputer) atau aplikasi WhatsApp (HP) dengan pesan berisi tautan surat ini. Tekan Kirim di WhatsApp. Kosongkan nomor untuk memakai nomor PPK yang tersimpan.</p>
+      </div>}
       <ul className="space-y-1">
         {rows.map((p, i) => {
           const s = p.user_id ? d.signoffs.find((x) => x.kind === 'paraf' && x.user_id === p.user_id) : null;
