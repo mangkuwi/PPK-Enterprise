@@ -19,6 +19,7 @@ import type { AddendumInput, AllocationRow, Contract, ContractDetail, ContractFi
 import type { Vendor, VendorFilter, VendorInput, VendorStatus } from '@shared/ppk/vendors';
 import type { Task, TaskInput } from '@shared/ppk/tasks';
 import type { ActivityItem } from '@shared/ppk/activity';
+import type { AgendaMessage } from '@shared/ppk/agendaMessage';
 import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryRow, AgendaHome, AgendaInput, InboxCategory, InvitationDetail, InvitationFile, InvitationRow, InvitationStatus } from '@shared/ppk/agenda';
 import type { DeliveryLog, Recipient } from '@shared/whatsapp';
 import type { InvitationForm, PenerimaGroup, Specimen, UndanganDetail, UndanganSummary } from '@shared/invitation';
@@ -321,8 +322,9 @@ export const api = {
       get: (id: string) => call<InvitationDetail>('ppk:invitations:get', { id }),
       mark: (id: string, action: 'diproses' | 'arsip', reason: string) => call<boolean>('ppk:invitations:mark', { id, action, reason }),
       preview: (id: string) => call<{ mime_type: string; data: string }>('ppk:files:preview', { id }),
-      upload: (note = '') => call<{ id: string; duplicate_of: string | null } | null>('ppk:invitations:upload', { note }),
+      upload: (note = '') => call<{ id: string; duplicate_of: string | null; agenda_id: string | null } | null>('ppk:invitations:upload', { note }),
       files: (id: string) => call<InvitationFile[]>('ppk:invitations:files', { id }),
+      readPdf: (id: string) => call<AgendaMessage | null>('ppk:invitations:readPdf', { id }),
       openFile: (id: string) => call<boolean>('ppk:files:open', { id })
     },
     gateway: {
@@ -348,6 +350,7 @@ export const api = {
       archive: (id: string, archived: boolean) => call<Agenda>('ppk:agendas:archive', { id, archived }),
       remove: (id: string, reason: string) => call<Agenda>('ppk:agendas:delete', { id, reason }),
       restore: (id: string) => call<Agenda>('ppk:agendas:restore', { id }),
+      verify: (id: string) => call<Agenda>('ppk:agendas:verify', { id }),
       conflicts: (q: { agenda_date: string; start_time: string; end_time: string; exclude_id?: string; user_ids?: string[] }) => call<AgendaConflict[]>('ppk:agendas:conflicts', q),
       history: (id: string) => call<AgendaHistoryRow[]>('ppk:agendas:history', { id }),
       reports: (id: string) => call<InvitationFile[]>('ppk:agendas:reports', { id }),

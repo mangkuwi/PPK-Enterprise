@@ -5,11 +5,12 @@ import { seedDefaults } from '../electron/main/seed';
 import { createUser, setPin } from '../electron/main/numbering/users';
 import { sqliteStore, type PpkStore } from '../electron/main/ppk/store';
 import { setPpkRole } from '../electron/main/ppk/access';
-import { agendaConflicts, agendaHistory, createAgenda, deleteAgenda, getAgenda, listAgendas, restoreAgenda, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda } from '../electron/main/ppk/agenda';
+import { agendaConflicts, agendaHistory, createAgenda, deleteAgenda, getAgenda, listAgendas, restoreAgenda, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda, verifyAgenda } from '../electron/main/ppk/agenda';
 import { agendaHome } from '../electron/main/ppk/agendaHome';
 import { agendaReports, fileContent, fileKind, getInvitation, invitationFiles, markInvitation, uploadInvitation, uploadReport } from '../electron/main/ppk/inbox';
 import { invitationCounts, listInvitations } from '../electron/main/ppk/agendaHome';
-import { overlaps, type AgendaInput } from '@shared/ppk/agenda';
+import { agendaDisplay, overlaps, type AgendaInput } from '@shared/ppk/agenda';
+import fs from 'node:fs';
 import type { Actor } from '@shared/numbering';
 
 const D = '2026-12-07';
@@ -157,6 +158,26 @@ describe('penugasan dan laporan rapat', () => {
     expect((await fileContent(s, citra, f.id)).content.equals(PDF)).toBe(true);
     expect((await agendaHome(s, admin, '2026-11-05')).needs_report).toEqual([]);
     expect(() => db.prepare('DELETE FROM ppk_files').run()).toThrow();
+  });
+});
+
+describe('agenda otomatis dari PDF undangan', () => {
+  it('PDF bertanggal terbaca → agenda Perlu verifikasi; staf memverifikasi; duplikat dan non-PDF tidak membuat agenda', async () => {
+    const pdf = fs.readFileSync('tests/fixtures/undangan-dinas-contoh.pdf');
+    const u = await uploadInvitation(s, budi, { filename: 'Undangan.pdf', content: pdf });
+    expect(u.agenda_id).toBeTruthy();
+    const a = await getAgenda(s, citra, u.agenda_id!);
+    expect([a.title, a.agenda_date, a.start_time, a.location, a.letter_number, a.invitation_id, a.verified_by, agendaDisplay(a).label]).toEqual(
+      ['Rapat Penelaahan Usul Revisi Anggaran', '2026-12-03', '09:00', 'Ruang Rapat Lantai 5', 'B-1234/UJI.31/KU.01.01/11/2026', u.id, null, 'Perlu verifikasi']);
+    expect((await getInvitation(s, citra, u.id)).status).toBe('diproses');
+    expect((await uploadInvitation(s, budi, { filename: 'lagi.pdf', content: pdf })).agenda_id).toBeNull(); // file sama: tidak ganda
+    expect((await uploadInvitation(s, budi, { filename: 'polos.pdf', content: PDF })).agenda_id).toBeNull(); // tanpa jadwal: manual
+
+    await expect(verifyAgenda(s, citra, a.id)).rejects.toThrow(/tidak mengizinkan/);
+    const v = await verifyAgenda(s, budi, a.id);
+    expect([v.verified_by, agendaDisplay(v).label, (await getInvitation(s, citra, u.id)).status]).toEqual(['Budi', 'Belum ditugaskan', 'dikonversi']);
+    await expect(verifyAgenda(s, budi, a.id)).rejects.toThrow(/tidak perlu/);
+    expect((await agendaHistory(s, admin, a.id)).map((h) => h.action)).toEqual(['agenda.auto', 'agenda.verify']);
   });
 });
 

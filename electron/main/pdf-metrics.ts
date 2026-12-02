@@ -5,6 +5,8 @@ export interface LayoutFinding { level: 'info' | 'warn'; code: string; page: num
 export interface LayoutReport { pages_original: number; pages_generated: number; findings: LayoutFinding[]; material: boolean }
 
 export async function extractMetrics(pdf: Uint8Array): Promise<PageMetrics[]> {
+  // shortcut: pdfjs 6 butuh Promise.withResolvers (ada di Electron 33, tidak di Node 20 biasa/CI), hapus bila CI pindah ke Node 22.
+  (Promise as any).withResolvers ??= () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
   const lib: any = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = lib.getDocument({ data: new Uint8Array(pdf), useSystemFonts: true, isEvalSupported: false, verbosity: 0 });
   const doc = await task.promise;

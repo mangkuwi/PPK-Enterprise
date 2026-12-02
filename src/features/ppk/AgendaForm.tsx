@@ -110,15 +110,16 @@ export function AgendaForm({ initial, existing, parsed, onSaved }: { initial: Ag
 /** Hasil pembacaan format AGENDA PPK: nilai asli, label yang tidak ada, dan nilai yang ditolak. */
 function ParsedBox({ m, programMatched }: { m: AgendaMessage; programMatched: boolean }) {
   const bad = new Map(m.invalid.map((x) => [x.field, x.reason]));
+  const pdf = m.source === 'pdf';
   return (
     <div className="mb-3 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950" role="status">
-      <div className="font-semibold">Terbaca dari format AGENDA PPK</div>
-      <p className="text-xs text-emerald-900">Formulir sudah diisi dari pesan. Periksa setiap kolom; agenda baru tersimpan setelah Anda menekan Simpan.</p>
+      <div className="font-semibold">{pdf ? 'Terbaca dari isi PDF undangan' : 'Terbaca dari format AGENDA PPK'}</div>
+      <p className="text-xs text-emerald-900">Formulir sudah diisi dari {pdf ? 'PDF' : 'pesan'}. Periksa setiap kolom dengan surat aslinya; agenda baru tersimpan setelah Anda menekan Simpan.</p>
       <dl className="mt-2 grid grid-cols-[auto,1fr] gap-x-3 gap-y-0.5">
-        {(Object.keys(AGENDA_MESSAGE_LABEL) as Array<keyof typeof AGENDA_MESSAGE_LABEL>).map((f) => (<Fragment key={f}>
+        {(Object.keys(AGENDA_MESSAGE_LABEL) as Array<keyof typeof AGENDA_MESSAGE_LABEL>).filter((f) => !pdf || !['penyelenggara', 'program'].includes(f)).map((f) => (<Fragment key={f}>
           <dt className="text-emerald-800">{AGENDA_MESSAGE_LABEL[f]}</dt>
           <dd className={cn(!m.raw[f] || bad.has(f) ? 'text-amber-800' : '')}>
-            {m.raw[f] ? m.raw[f] : <i>tidak ada di pesan, isi manual</i>}
+            {m.raw[f] ? m.raw[f] : <i>tidak ada di {pdf ? 'PDF' : 'pesan'}, isi manual</i>}
             {bad.has(f) && <> · <b>{bad.get(f)}</b> Kolom dikosongkan.</>}
             {f === 'program' && m.raw.program && !programMatched && !bad.has(f) && <> · <b>Tidak cocok dengan program PPK, pilih sendiri.</b></>}
           </dd>
@@ -142,4 +143,13 @@ export function agendaFromMessage(invitationId: string, text: string): { input: 
   const m = parseAgendaMessage(text);
   const base = { ...EMPTY_AGENDA, invitation_id: invitationId, agenda_text: text };
   return { parsed: m, input: m ? { ...base, title: m.title, agenda_date: m.agenda_date, start_time: m.start_time, end_time: m.end_time, location: m.location, organizer: m.organizer, meeting_url: m.meeting_url } : base };
+}
+
+/** Isian formulir dari undangan: pesan AGENDA PPK lebih dulu, lalu teks PDF undangan (tanpa AI). Tidak terbaca = teks asli saja. */
+export async function agendaDraft(invitationId: string, text: string): Promise<{ input: AgendaInput; parsed: AgendaMessage | null }> {
+  const t = agendaFromMessage(invitationId, text);
+  if (t.parsed) return t;
+  const m = await api.ppk.invitations.readPdf(invitationId).catch(() => null);
+  return m ? { parsed: m, input: { ...t.input, title: m.title, agenda_date: m.agenda_date, start_time: m.start_time, end_time: m.end_time, location: m.location,
+    meeting_url: m.meeting_url, letter_number: m.letter_number ?? '', letter_date: m.letter_date ?? null, agenda_text: m.agenda_text || text } } : t;
 }

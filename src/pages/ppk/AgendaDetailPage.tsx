@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Archive, ArchiveRestore, ArrowLeft, CheckCircle2, ExternalLink, FileText, FileUp, Pencil, RotateCcw, Trash2, Video, XCircle } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, CheckCircle2, ExternalLink, FileText, FileUp, Pencil, RotateCcw, Trash2, Video, XCircle, ShieldCheck } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -16,12 +16,12 @@ import { AgendaForm, agendaToInput } from '@/features/ppk/AgendaForm';
 import { timeText, useDeleteAgenda } from '@/features/ppk/AgendaViews';
 import { api } from '@/services/api';
 import { formatDateID, jakartaToday } from '@shared/date';
-import { agendaDisplay, ASSIGN_STATUS_LABEL, dayName, joinLabel, type Agenda, type AssignStatus } from '@shared/ppk/agenda';
+import { agendaDisplay, needsVerification, ASSIGN_STATUS_LABEL, dayName, joinLabel, type Agenda, type AssignStatus } from '@shared/ppk/agenda';
 
 const ACTION: Record<string, string> = {
   'agenda.create': 'Agenda dibuat', 'agenda.update': 'Agenda diubah', 'agenda.selesai': 'Ditandai selesai', 'agenda.dibatalkan': 'Dibatalkan',
   'agenda.archive': 'Diarsipkan', 'agenda.unarchive': 'Dikembalikan dari arsip', 'agenda.delete': 'Dihapus', 'agenda.restore': 'Dikembalikan dari hapus',
-  'agenda.assignment': 'Penugasan diubah', 'agenda.report': 'Laporan rapat diunggah'
+  'agenda.auto': 'Dibuat otomatis dari PDF undangan', 'agenda.verify': 'Diverifikasi staf', 'agenda.assignment': 'Penugasan diubah', 'agenda.report': 'Laporan rapat diunggah'
 };
 
 /** Penugasan per orang: tugas (staf PPK) dan status Ditugaskan/Diterima/Selesai (orang itu sendiri atau staf PPK). */
@@ -119,6 +119,7 @@ function Detail({ a, reload }: { a: Agenda; reload: () => void }) {
         <div className="flex flex-wrap gap-2">
           {a.meeting_url && open && <a href={a.meeting_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800"><Video size={16} /> {joinLabel(a.meeting_url)}</a>}
           {a.deleted_at && can('master') && <Button onClick={() => run(() => api.ppk.agendas.restore(a.id), 'Agenda dikembalikan.')}><RotateCcw size={14} /> Kembalikan agenda</Button>}
+          {needsVerification(a) && !a.deleted_at && a.status === 'terjadwal' && can('write') && <Button onClick={() => run(() => api.ppk.agendas.verify(a.id), 'Agenda diverifikasi.')}><ShieldCheck size={14} /> Verifikasi</Button>}
           {can('write') && a.status !== 'dibatalkan' && !a.deleted_at && <Button onClick={() => setEdit(true)}><Pencil size={14} /> Ubah agenda</Button>}
           {can('write') && open && <>
             <Button variant="outline" onClick={() => run(() => api.ppk.agendas.setStatus(a.id, 'selesai'), 'Agenda ditandai selesai.')}><CheckCircle2 size={14} /> Selesai</Button>
@@ -130,6 +131,8 @@ function Detail({ a, reload }: { a: Agenda; reload: () => void }) {
         </div>
       </div>
 
+      {needsVerification(a) && !a.deleted_at && a.status === 'terjadwal' && <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+        <b>Perlu verifikasi.</b> Agenda ini dibuat otomatis dari PDF undangan. Cocokkan tanggal, jam, dan tempat dengan <Link className="underline" to={`/ppk/kotak-masuk/${a.invitation_id}`}>surat aslinya</Link>, ubah bila perlu, lalu tekan Verifikasi.</div>}
       {a.deleted_at && <div className="mb-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="status">
         <b>Agenda ini dihapus</b> oleh {a.deleted_by} pada {formatDateTime(a.deleted_at)}. Alasan: {a.delete_reason}. Agenda tidak tampil di jadwal sampai dikembalikan.</div>}
       {!!clash.data?.length && <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status">

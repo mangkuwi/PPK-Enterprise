@@ -78,11 +78,15 @@ export interface AgendaHome {
 }
 
 /** Label status di layar: Ditugaskan/Belum ditugaskan dihitung dari penanggung jawab, tidak disimpan. */
-export function agendaDisplay(a: Pick<Agenda, 'status' | 'archived_at' | 'pic' | 'deleted_at'>): { label: string; tone: 'navy' | 'amber' | 'green' | 'red' | 'slate' } {
+/** Agenda otomatis dari PDF undangan yang belum diperiksa staf. */
+export const needsVerification = (a: Partial<Pick<Agenda, 'invitation_id' | 'verified_by'>>) => !!a.invitation_id && !a.verified_by;
+
+export function agendaDisplay(a: Pick<Agenda, 'status' | 'archived_at' | 'pic' | 'deleted_at'> & Partial<Pick<Agenda, 'invitation_id' | 'verified_by'>>): { label: string; tone: 'navy' | 'amber' | 'green' | 'red' | 'slate' } {
   if (a.deleted_at) return { label: 'Terhapus', tone: 'red' };
   if (a.archived_at) return { label: 'Diarsipkan', tone: 'slate' };
   if (a.status === 'selesai') return { label: 'Selesai', tone: 'green' };
   if (a.status === 'dibatalkan') return { label: 'Dibatalkan', tone: 'red' };
+  if (needsVerification(a)) return { label: 'Perlu verifikasi', tone: 'amber' };
   return a.pic ? { label: 'Ditugaskan', tone: 'navy' } : { label: 'Belum ditugaskan', tone: 'amber' };
 }
 
