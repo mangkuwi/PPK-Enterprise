@@ -128,16 +128,26 @@ function Workspace({ id }: { id: string | null }) {
   const [shortBusy, setShortBusy] = useState(false);
 
   const docId = detail?.document.id ?? null;
-  // Pratinjau mengikuti isian yang sedang diketik (jeda 1,5 detik); hasil permintaan lama dibuang.
-  const seq = useRef(0);
+  // Pratinjau mengikuti isian yang sedang diketik (jeda 1,5 detik). Satu konversi LibreOffice sekaligus:
+  // permintaan yang datang saat konversi berjalan diganti yang terbaru, lalu dijalankan setelahnya (server kecil tidak antre panjang).
+  const want = useRef<[InvitationForm, string | null, string | null] | null>(null);
+  const running = useRef(false);
+  const [previewing, setPreviewing] = useState(false);
   const loadPreview = async (form = f, target = docId, num = numberId) => {
     if (!form) return;
-    const n = ++seq.current;
-    setPdfErr('');
+    want.current = [form, target, num];
+    if (running.current) return;
+    running.current = true; setPreviewing(true);
     try {
-      const pg = await renderPages(await api.undangan.preview(target, form, num), 1.3);
-      if (n === seq.current) setPages(pg);
-    } catch (e) { if (n === seq.current) setPdfErr(errMsg(e)); }
+      while (want.current) {
+        const [ff, t, n]: [InvitationForm, string | null, string | null] = want.current;
+        try {
+          const pg = await renderPages(await api.undangan.preview(t, ff, n), 1.3);
+          if (want.current?.[0] === ff) { setPages(pg); setPdfErr(''); }
+        } catch (e) { if (want.current?.[0] === ff) setPdfErr(errMsg(e)); }
+        if (want.current?.[0] === ff) want.current = null;
+      }
+    } finally { running.current = false; setPreviewing(false); }
   };
   const draftKey = useDebounced(f ? JSON.stringify([f, numberId]) : '', 1500);
   useEffect(() => { if (draftKey) void loadPreview(); }, [draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -402,15 +412,17 @@ function Workspace({ id }: { id: string | null }) {
         <Card className="flex min-h-[70vh] min-w-0 flex-col p-2">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <span className="basis-full text-xs text-slate-500 sm:flex-1 sm:basis-auto">{[o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter(Boolean).join(' · ')}
-              {dirty && <span className="ml-1 text-amber-700">· pratinjau isian belum disimpan</span>}</span>
-            <Button size="sm" variant="ghost" onClick={() => loadPreview()}><RefreshCw size={14} />Perbarui</Button>
+              {dirty && <span className="ml-1 text-amber-700">· pratinjau isian belum disimpan{detail?.signoffs.length ? '; paraf tidak ditampilkan karena isian berubah dan akan gugur bila disimpan' : ''}</span>}</span>
+            {previewing && <span className="text-xs text-blue-700" role="status">Memperbarui pratinjau…</span>}
+            <Button size="sm" variant="ghost" disabled={previewing} onClick={() => loadPreview()}><RefreshCw size={14} className={cn(previewing && 'animate-spin')} />Perbarui</Button>
             {docId && <>
               <Button size="sm" variant="outline" onClick={() => exportFile('docx')}><Download size={14} />DOCX</Button>
               <Button size="sm" variant="outline" onClick={() => exportFile('pdf')}><Download size={14} />PDF</Button>
             </>}
           </div>
           {pdfErr && <Empty>{pdfErr}</Empty>}
-          {!pdfErr && <div ref={box} aria-label="Pratinjau surat undangan" className="max-h-[80dvh] flex-1 overflow-auto bg-slate-100 p-2" />}
+          {/* Selalu terpasang (disembunyikan saat galat) agar halaman tidak hilang; pudar selama pratinjau lama sedang diganti. */}
+          <div ref={box} aria-label="Pratinjau surat undangan" aria-busy={previewing} className={cn('max-h-[80dvh] flex-1 overflow-auto bg-slate-100 p-2 transition-opacity', pdfErr && 'hidden', previewing && 'opacity-40')} />
         </Card>
       </div>
     </Page>
