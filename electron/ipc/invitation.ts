@@ -16,10 +16,11 @@ import * as inv from '../main/invitation/service';
 import * as sig from '../main/invitation/specimens';
 import { agendasFromInvitation, cancelInvitationAgendas } from '../main/invitation/agenda';
 import { ppkStore } from '../main/ppk/server';
-import { ppkAccess } from '../main/ppk/access';
+import { ppkAccess, ppkAudit } from '../main/ppk/access';
 import { log } from '../main/logger';
 import type { Actor } from '@shared/numbering';
 import { groupsFromRows } from '@shared/invitation';
+import { normalizeWaPhone } from '@shared/whatsapp';
 
 const t = (n: number) => z.string().max(n);
 const form = z.object({
@@ -52,7 +53,23 @@ export function registerInvitationHandlers() {
     const a = actor(); const acc = await ppkAccess(ppkStore(db()), a).catch(() => null);
     return inv.listInvitations(db(), { id: a.id, isPpk: acc?.role === 'ppk' });
   });
-  handle('undangan:paraf', z.object({ id: S.id }), async ({ id }) => { const a = actor(); await signer(a); return inv.parafInvitation(db(), a, id); });
+  handle('undangan:paraf', z.object({ id: S.id, user_id: S.id.optional() }), async ({ id, user_id }) => {
+    const a = actor(); const acc = await signer(a);
+    return inv.parafInvitation(db(), a, id, user_id ?? null, a.role === 'admin' || acc.role === 'admin');
+  });
+  // Nomor WhatsApp Pejabat PPK disimpan dari kotak "Kirim ke PPK" agar tidak perlu diketik ulang.
+  handle('undangan:savePpkPhone', z.object({ user_id: S.id, phone: t(30) }), async ({ user_id, phone }) => {
+    const a = actor(); const acc = await ppkAccess(ppkStore(db()), a);
+    if (acc.role === 'pembaca' || !acc.role) throw new Error('Akun Anda tidak dapat mengubah nomor WhatsApp PPK.');
+    const e164 = normalizeWaPhone(phone);
+    if (!e164) throw new Error('Nomor WhatsApp tidak valid, mis. 0812-3456-7890.');
+    const s = ppkStore(db());
+    if (!(await s.get("SELECT 1 FROM ppk_user_roles WHERE user_id=? AND role='ppk'", [user_id]))) throw new Error('Akun tersebut bukan Pejabat PPK.');
+    await s.run('INSERT INTO ppk_user_phones (user_id, phone, updated_by, updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET phone=excluded.phone, updated_by=excluded.updated_by, updated_at=excluded.updated_at',
+      [user_id, e164, a.id, new Date().toISOString()]);
+    await ppkAudit(s, a, 'ppk.phone.set', 'user', user_id, { phone: e164 });
+    return true;
+  });
   handle('undangan:approve', z.object({ id: S.id, mode: z.enum(['tersimpan', 'basah']) }), async ({ id, mode }) => {
     const a = actor(); const acc = await signer(a);
     const d = inv.approveInvitation(db(), a, id, mode, acc.role === 'ppk');

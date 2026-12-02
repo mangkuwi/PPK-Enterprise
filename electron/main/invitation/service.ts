@@ -4,7 +4,7 @@ import type { DB } from '../db';
 import type { Actor } from '@shared/numbering';
 import type { DocStatus } from '@shared/types';
 import { DEFAULT_SETTINGS, layoutFromSettings } from '@shared/settings';
-import { INVITATION_KEY, cleanGroups, nameMatches, outputs, parafRows, parseInvitation, validateInvitation, type InvitationForm, type SignKind, type Signoff, type UndanganDetail, type UndanganSummary } from '@shared/invitation';
+import { INVITATION_KEY, cleanGroups, nameMatches, outputs, parafRows, parseInvitation, sameForm, validateInvitation, type InvitationForm, type SignKind, type Signoff, type UndanganDetail, type UndanganSummary } from '@shared/invitation';
 import * as repo from '../repo';
 import { audit } from '../numbering/audit';
 import { getRegister } from '../numbering/registers';
@@ -42,8 +42,15 @@ export function getInvitation(db: DB, id: string): UndanganDetail {
   const rec = recordForDocument(db, id, register(db).id);
   const o = outputs(form);
   const pages = [o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter((x): x is string => !!x);
-  const signoffs: Signoff[] = validSignoffs(db, id).map(({ user_id, user_name, kind, created_at }) => ({ user_id, user_name, kind, created_at }));
-  return { document, form, number: rec && { id: rec.id, number_text: rec.number_text, number_date: rec.number_date, status: rec.status, source: rec.source }, pages, signoffs };
+  // Paraf yang dibubuhkan administrator atas nama staf: pembubuhnya dicatat di log audit (tanpa kolom baru).
+  const by = new Map<string, string>();
+  for (const r of db.prepare("SELECT actor_name, detail_json FROM audit_log WHERE action='invitation.paraf' AND entity_id=?").all(id) as Array<{ actor_name: string; detail_json: string }>) {
+    const x = JSON.parse(r.detail_json) as { signoff?: string; atas_nama?: string };
+    if (x.signoff && x.atas_nama) by.set(x.signoff, r.actor_name);
+  }
+  const signoffs: Signoff[] = validSignoffs(db, id).map(({ id: sid, user_id, user_name, kind, created_at }) => ({ user_id, user_name, kind, created_at, ...(by.has(sid) ? { by: by.get(sid) } : {}) }));
+  const paraf_ready = parafRows(form).map((p) => p.user_id).filter((u): u is string => !!u && !!activeSpecimen(db, u, 'paraf'));
+  return { document, form, number: rec && { id: rec.id, number_text: rec.number_text, number_date: rec.number_date, status: rec.status, source: rec.source }, pages, signoffs, paraf_ready };
 }
 
 // ---------- paraf & tanda tangan ----------
@@ -83,20 +90,25 @@ function rebuildDocx(db: DB, id: string) {
 const activeSpecimen = (db: DB, userId: string, kind: 'paraf' | 'ttd') =>
   db.prepare('SELECT id FROM signature_specimens WHERE user_id=? AND kind=? AND revoked_at IS NULL').get(userId, kind) as { id: string } | undefined;
 
-/** Staf membubuhkan parafnya sendiri pada baris paraf yang terikat ke akunnya. */
-export function parafInvitation(db: DB, actor: Actor, id: string): UndanganDetail {
+/** Staf membubuhkan parafnya sendiri pada baris paraf yang terikat ke akunnya.
+ *  forUserId: administrator/Admin PPK membubuhkan paraf tersimpan staf lain atas namanya (keputusan pemilik 2026-12-02); pembubuhnya dicatat di audit. */
+export function parafInvitation(db: DB, actor: Actor, id: string, forUserId: string | null = null, canProxy = false): UndanganDetail {
+  const target = forUserId ?? actor.id; const proxy = target !== actor.id;
+  if (proxy && !canProxy) throw new Error('Hanya administrator atau Admin PPK yang dapat membubuhkan paraf staf lain.');
   db.transaction(() => {
     const d = getInvitation(db, id);
     if (d.document.status !== 'review') throw new Error('Paraf hanya dapat dibubuhkan saat surat diajukan ke PPK (Dalam Pemeriksaan).');
-    if (!parafRows(d.form).some((p) => p.user_id === actor.id)) throw new Error('Nama Anda tidak ada di tabel paraf surat ini (baris paraf harus dipilih dari akun staf).');
-    if (d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === actor.id)) throw new Error('Anda sudah membubuhkan paraf pada surat ini.');
-    const sp = activeSpecimen(db, actor.id, 'paraf');
-    if (!sp) throw new Error('Anda belum menyimpan gambar paraf. Unggah di Pengaturan → Paraf & Tanda Tangan.');
-    const h = hashOf(db, id);
+    const row = parafRows(d.form).find((p) => p.user_id === target);
+    if (!row) throw new Error(proxy ? 'Staf tersebut tidak ada di tabel paraf surat ini.' : 'Nama Anda tidak ada di tabel paraf surat ini (baris paraf harus dipilih dari akun staf).');
+    if (d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === target)) throw new Error(proxy ? `${row.nama.trim()} sudah diparaf pada surat ini.` : 'Anda sudah membubuhkan paraf pada surat ini.');
+    const sp = activeSpecimen(db, target, 'paraf');
+    if (!sp) throw new Error(proxy ? `${row.nama.trim()} belum menyimpan gambar paraf. Ia perlu mengunggahnya di Paraf & Tanda Tangan dari akunnya.` : 'Anda belum menyimpan gambar paraf. Unggah di Pengaturan → Paraf & Tanda Tangan.');
+    const name = proxy ? ((db.prepare('SELECT name FROM app_users WHERE id=?').get(target) as { name: string } | undefined)?.name ?? row.nama.trim()) : actor.name;
+    const h = hashOf(db, id); const sid = randomUUID();
     db.prepare('INSERT INTO document_signoffs (id, document_id, user_id, user_name, kind, specimen_id, content_sha256, created_at) VALUES (?,?,?,?,?,?,?,?)')
-      .run(randomUUID(), id, actor.id, actor.name, 'paraf', sp.id, h, new Date().toISOString());
+      .run(sid, id, target, name, 'paraf', sp.id, h, new Date().toISOString());
     rebuildDocx(db, id);
-    audit(db, actor, 'invitation.paraf', 'document', id, { specimen: sp.id, content_sha256: h });
+    audit(db, actor, 'invitation.paraf', 'document', id, { specimen: sp.id, content_sha256: h, signoff: sid, ...(proxy ? { atas_nama: target, atas_nama_name: name } : {}) });
   })();
   return getInvitation(db, id);
 }
@@ -127,8 +139,9 @@ export function approveInvitation(db: DB, actor: Actor, id: string, mode: 'tersi
 /** DOCX pratinjau dari isian yang belum disimpan. Paraf/tanda tangan hanya ikut bila isian + nomor sama persis dengan saat dibubuhkan. */
 export function previewInvitationDocx(db: DB, id: string | null, f: InvitationForm, numberId: string | null): Buffer {
   const want = numberId ? getRecord(db, numberId) : null;
-  const h = contentHash(JSON.stringify(f), want?.id ?? null);
-  const valid = id ? validSignoffs(db, id).filter((r) => r.content_sha256 === h) : [];
+  const d = id ? getInvitation(db, id) : null;
+  // Dibandingkan secara isi, bukan sidik JSON: isian dari layar bisa berbeda urutan kunci dengan yang tersimpan.
+  const valid = d && sameForm(f, d.form) && (want?.id ?? null) === (d.number?.id ?? null) ? validSignoffs(db, d.document.id) : [];
   return buildInvitationDocx(f, want && { number_text: want.number_text, number_date: want.number_date }, signsFor(db, f, valid)).buf;
 }
 

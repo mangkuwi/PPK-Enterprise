@@ -17,7 +17,7 @@ import { api, isWeb } from '@/services/api';
 import { renderPages } from '@/features/importer/ReportDialog';
 import { jakartaToday, formatDateID } from '@shared/date';
 import {
-  agendaTime, dayName, emptyInvitation, icsFor, parafRows, shortAlias, hariTanggal, outputs, tokenValues, validateInvitation, waktu,
+  agendaTime, dayName, emptyInvitation, icsFor, parafRows, sameForm, shortAlias, hariTanggal, outputs, tokenValues, validateInvitation, waktu,
   type UndanganDetail, type InvitationForm, type JadwalRow, type PenerimaGroup, type ParafRow, type Specimen
 } from '@shared/invitation';
 import { formatWaPhone, normalizeWaPhone, waLink } from '@shared/whatsapp';
@@ -69,17 +69,18 @@ function InvitationList() {
 }
 
 /** Keterangan per baris paraf: siapa membubuhkan, kapan, dan tombol untuk pemilik baris. */
-function ParafStatus({ row, me, spec, detail, dirty, onParaf }: { row: ParafRow; me: string | null; spec: Specimen | null; detail: UndanganDetail | null; dirty: boolean; onParaf: () => void }) {
+function ParafStatus({ row, me, spec, detail, dirty, canProxy, onParaf }: { row: ParafRow; me: string | null; spec: Specimen | null; detail: UndanganDetail | null; dirty: boolean; canProxy: boolean; onParaf: (userId?: string) => void }) {
   const done = row.user_id && detail?.signoffs.find((x) => x.kind === 'paraf' && x.user_id === row.user_id);
   const review = detail?.document.status === 'review';
   const mine = !!row.user_id && row.user_id === me;
   let body: React.ReactNode;
   if (!row.user_id) body = <span className="text-slate-500">Paraf basah: diparaf di kertas setelah dicetak. Pilih nama dari daftar akun staf untuk paraf elektronik.</span>;
-  else if (done) body = <span className="text-green-700"><Check size={12} className="mr-1 inline" />Paraf elektronik dibubuhkan {new Date(done.created_at).toLocaleString('id-ID')}</span>;
-  else if (!mine) body = <span className="text-slate-500">Paraf elektronik: dibubuhkan sendiri oleh {row.nama.trim() || 'pemilik akun'} setelah surat diajukan ke PPK.</span>;
+  else if (done) body = <span className="text-green-700"><Check size={12} className="mr-1 inline" />Paraf elektronik dibubuhkan {new Date(done.created_at).toLocaleString('id-ID')}{done.by && ` oleh ${done.by} atas nama ${row.nama.trim()}`}</span>;
+  else if (!mine && review && canProxy && detail?.paraf_ready?.includes(row.user_id)) body = <Button size="sm" variant="outline" disabled={dirty} title={dirty ? 'Simpan perubahan dulu' : undefined} onClick={() => onParaf(row.user_id!)}><PenLine size={14} />Bubuhkan paraf {row.nama.trim()}</Button>;
+  else if (!mine) body = <span className="text-slate-500">Paraf elektronik: dibubuhkan oleh {row.nama.trim() || 'pemilik akun'} dari akunnya setelah surat diajukan ke PPK{canProxy ? ' (tombol muncul di sini bila ia sudah menyimpan gambar paraf)' : ''}.</span>;
   else if (!spec) body = <span className="text-amber-700">Anda belum menyimpan gambar paraf. <Link className="underline" to="/tanda-tangan">Unggah di Paraf &amp; Tanda Tangan</Link>.</span>;
   else if (!review) body = <span className="text-slate-500">Paraf Anda tersimpan; tombol bubuhkan muncul setelah surat disimpan dan diajukan ke PPK.</span>;
-  else body = <Button size="sm" disabled={dirty} title={dirty ? 'Simpan perubahan dulu' : undefined} onClick={onParaf}><PenLine size={14} />Bubuhkan paraf saya</Button>;
+  else body = <Button size="sm" disabled={dirty} title={dirty ? 'Simpan perubahan dulu' : undefined} onClick={() => onParaf()}><PenLine size={14} />Bubuhkan paraf saya</Button>;
   return (
     <div className="mt-1 flex items-center gap-2 text-xs">
       {mine && spec?.data_url && <img src={spec.data_url} alt="Paraf tersimpan Anda" className="h-8 w-16 shrink-0 rounded border bg-white object-contain" />}
@@ -98,6 +99,8 @@ function Workspace({ id }: { id: string | null }) {
   const nav = useNavigate();
   const { settings } = useSettings();
   const { actor, users, isAdmin } = useActor();
+  const { access } = usePpkAccess();
+  const canProxy = isAdmin || access?.role === 'admin';
   const { toast } = useFeedback();
   const [detail, setDetail] = useState<UndanganDetail | null>(null);
   const [f, setF] = useState<InvitationForm | null>(null);
@@ -147,7 +150,7 @@ function Workspace({ id }: { id: string | null }) {
   const set = (p: Partial<InvitationForm>) => setF({ ...f, ...p });
   const o = outputs(f);
   const v = tokenValues(f, null);
-  const dirty = JSON.stringify(f) !== JSON.stringify(detail?.form) || numberId !== (detail?.number?.id ?? null);
+  const dirty = !sameForm(f, detail?.form) || numberId !== (detail?.number?.id ?? null);
   const current = detail?.number;
   const numberChoices = [...(current && current.status !== 'available' ? [current] : []), ...(available.data ?? []).filter((n) => n.id !== current?.id)];
 
@@ -364,6 +367,7 @@ function Workspace({ id }: { id: string | null }) {
               <Field label="Jabatan penanda tangan" required><Input value={f.penanda_jabatan} onChange={(e) => set({ penanda_jabatan: e.target.value })} /></Field>
               <Field label="Nama penanda tangan" required><Input value={f.penanda_nama} onChange={(e) => set({ penanda_nama: e.target.value })} /></Field>
             </div>
+            <p className="text-xs text-slate-500">Tanda tangan {f.penanda_nama.trim() || 'Pejabat PPK'} tidak dipasang saat menyusun surat. Gambar tanda tangan masuk otomatis setelah semua paraf lengkap dan Pejabat PPK, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan". Nama di sini harus sama dengan nama akun Pejabat PPK.</p>
             <div>
               <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold uppercase text-slate-600">Tabel paraf</span>
                 <Button size="sm" variant="ghost" onClick={() => set({ paraf: [...f.paraf, { nama: '', jabatan: '' }] })}><Plus size={14} />Tambah baris</Button></div>
@@ -379,8 +383,8 @@ function Workspace({ id }: { id: string | null }) {
                       <Button variant="ghost" size="icon" onClick={() => set({ paraf: move(f.paraf, i, 1) })} aria-label="Turun"><ArrowDown size={14} /></Button>
                       <Button variant="ghost" size="icon" onClick={() => set({ paraf: f.paraf.filter((_, k) => k !== i) })} aria-label="Hapus baris"><Trash2 size={14} /></Button>
                     </div>
-                    <ParafStatus row={p} me={actor?.id ?? null} spec={mySpec.data?.find((s) => s.kind === 'paraf') ?? null} detail={detail} dirty={dirty}
-                      onParaf={() => run(() => api.undangan.paraf(docId!), 'Paraf Anda dibubuhkan.')} />
+                    <ParafStatus row={p} me={actor?.id ?? null} spec={mySpec.data?.find((s) => s.kind === 'paraf') ?? null} detail={detail} dirty={dirty} canProxy={canProxy}
+                      onParaf={(u) => run(() => api.undangan.paraf(docId!, u), u ? `Paraf ${p.nama.trim()} dibubuhkan atas namanya.` : 'Paraf Anda dibubuhkan.')} />
                   </div>);
               })}
             </div>
@@ -424,23 +428,29 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
   const [phone, setPhone] = useState('');
   const id = d.document.id; const review = d.document.status === 'review';
   const isPpk = access?.role === 'ppk';
+  const { isAdmin } = useActor();
+  const canProxy = isAdmin || access?.role === 'admin';
   const rows = parafRows(d.form);
   const mineDone = d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === actor?.id);
   const pending = rows.filter((p) => p.user_id && !d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === p.user_id));
-  const notMine = review && !!pending.length && !rows.some((p) => p.user_id === actor?.id);
+  const others = pending.filter((p) => p.user_id !== actor?.id);
+  const inTable = rows.some((p) => p.user_id === actor?.id);
   const parafMe = () => run(() => api.undangan.paraf(id), 'Paraf Anda dibubuhkan.');
+  const parafFor = (p: ParafRow) => run(() => api.undangan.paraf(id, p.user_id!), `Paraf ${p.nama.trim()} dibubuhkan atas namanya.`);
+  const ppk = contacts.data?.[0];
   const ppkMessage = async () => {
     const base = isWeb() ? location.origin : (await api.web.status()).urls[0];
     if (!base) throw new Error('Nyalakan Akses dari HP / Browser (Pengaturan → Umum) agar PPK bisa membuka tautan.');
-    const ppk = contacts.data?.[0];
     return `Yth. ${ppk?.name ?? 'Bapak/Ibu PPK'}, mohon persetujuan Surat Undangan "${d.form.judul}" (${d.number?.number_text ?? 'belum bernomor'}). Buka: ${base}/#/undangan/${id}`;
   };
   const sendToPpk = async () => {
     // Tab dibuka sebelum await agar tidak diblokir browser; wa:open tidak dipakai karena di mode browser membuka WA di komputer server.
     const tab = window.open('', '_blank');
     try {
-      const e164 = normalizeWaPhone(phone || contacts.data?.[0]?.phone || '');
-      if (!e164) throw new Error('Isi nomor WhatsApp PPK yang valid, mis. 0812-3456-7890 (atau simpan di Pengaturan PPK → Akun Staf).');
+      if (!ppk) throw new Error('Belum ada akun Pejabat PPK. Administrator mengatur peran "Pejabat PPK" di Pengaturan PPK → Akun Staf.');
+      const e164 = normalizeWaPhone(phone || ppk.phone || '');
+      if (!e164) throw new Error(`Nomor WhatsApp ${ppk.name} belum tersimpan. Ketik nomornya di kolom "Nomor WhatsApp PPK" di kotak hijau ini (mis. 0812-3456-7890), lalu tekan Kirim lagi. Nomor itu disimpan untuk pengiriman berikutnya.`);
+      if (phone.trim() && e164 !== ppk.phone) await api.undangan.savePpkPhone(ppk.id, phone).then(() => contacts.reload()).catch((err) => toast(`Nomor tidak tersimpan: ${errMsg(err)}`, 'error'));
       const url = waLink(e164, await ppkMessage(), /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'web');
       if (tab) tab.location.href = url; else window.open(url, '_blank');
     } catch (e) { tab?.close(); toast(errMsg(e), 'error'); }
@@ -458,13 +468,13 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
         <div className="mb-2 flex items-center gap-2 font-semibold text-green-900"><MessageCircle size={16} />Kirim ke PPK lewat WhatsApp</div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <label className="sm:w-80">
-            <span className="mb-1 block text-xs font-semibold uppercase text-slate-600">Nomor WhatsApp PPK{contacts.data?.[0]?.name ? ` · ${contacts.data[0].name}` : ''}</span>
-            <Input className="bg-white" inputMode="tel" placeholder={contacts.data?.[0]?.phone ? formatWaPhone(contacts.data[0].phone) : '0812-3456-7890'} value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <span className="mb-1 block text-xs font-semibold uppercase text-slate-600">Nomor WhatsApp PPK{ppk ? ` · ${ppk.name}` : ''}</span>
+            <Input className="bg-white" inputMode="tel" placeholder={ppk?.phone ? formatWaPhone(ppk.phone) : '0812-3456-7890'} value={phone} onChange={(e) => setPhone(e.target.value)} />
           </label>
           <Button className="bg-green-600 text-white hover:bg-green-700" onClick={sendToPpk}><MessageCircle size={16} />Kirim tautan ke PPK</Button>
           <Button variant="outline" className="bg-white" onClick={copyMessage}><Copy size={16} />Salin pesan</Button>
         </div>
-        <p className="mt-2 text-xs text-slate-600">Membuka WhatsApp Web (komputer) atau aplikasi WhatsApp (HP) dengan pesan berisi tautan surat ini. Tekan Kirim di WhatsApp. Kosongkan nomor untuk memakai nomor PPK yang tersimpan.</p>
+        <p className="mt-2 text-xs text-slate-600">Membuka WhatsApp Web (komputer) atau aplikasi WhatsApp (HP) dengan pesan berisi tautan surat ini. Tekan Kirim di WhatsApp. {ppk?.phone ? 'Kosongkan nomor untuk memakai nomor PPK yang tersimpan.' : 'Nomor yang diketik disimpan untuk pengiriman berikutnya.'}</p>
       </div>}
       <ul className="space-y-1">
         {rows.map((p, i) => {
@@ -474,14 +484,18 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
             <span className="font-medium">{p.nama}</span>
             {p.user_id === actor?.id && <Badge tone="navy">Anda</Badge>}
             <span className="text-slate-500">{s ? `paraf ${new Date(s.created_at).toLocaleString('id-ID')}` : p.user_id ? 'menunggu paraf' : 'paraf basah setelah dicetak'}</span>
+            {s?.by && <span className="text-xs text-slate-500">dibubuhkan oleh {s.by} atas nama {p.nama.trim()}</span>}
             {review && !s && !mineDone && p.user_id === actor?.id && <Button size="sm" disabled={busy} onClick={parafMe}><PenLine size={14} />Bubuhkan paraf saya</Button>}
+            {review && !s && canProxy && p.user_id && p.user_id !== actor?.id && d.paraf_ready?.includes(p.user_id) && <Button size="sm" variant="outline" disabled={busy} onClick={() => parafFor(p)}><PenLine size={14} />Bubuhkan paraf {p.nama.trim()}</Button>}
           </li>;
         })}
         {d.signoffs.filter((x) => x.kind !== 'paraf').map((x) => <li key={x.kind} className="flex items-center gap-2"><Check size={14} className="text-green-700" /><span className="font-medium">{x.user_name}</span><span className="text-slate-500">{KIND_LABEL[x.kind]} {new Date(x.created_at).toLocaleString('id-ID')}</span></li>)}
       </ul>
-      {notMine && <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-        Anda masuk sebagai <b>{actor?.name ?? 'tamu'}</b>, yang tidak ada di tabel paraf. Paraf elektronik hanya dapat dibubuhkan pemilik akunnya: <b>{pending.map((p) => p.nama.trim()).join(', ')}</b>.
-        Minta mereka membuka surat ini lalu menekan "Bubuhkan paraf saya", atau keluar dan masuk dengan akun tersebut.</p>}
+      {review && !!others.length && <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+        {!inTable && <>Anda masuk sebagai <b>{actor?.name ?? 'tamu'}</b>, yang tidak ada di tabel paraf. </>}
+        Menunggu paraf: <b>{others.map((p) => p.nama.trim()).join(', ')}</b>. Paraf elektronik dibubuhkan pemilik akunnya: minta mereka membuka surat ini lalu menekan "Bubuhkan paraf saya".
+        {canProxy && ' Sebagai administrator, Anda juga dapat membubuhkan paraf tersimpan mereka dengan tombol di baris namanya (tercatat atas nama Anda di log audit). Tombol tidak muncul bila staf itu belum mengunggah gambar paraf.'}</p>}
+      <p className="text-xs text-slate-500">{d.signoffs.some((x) => x.kind !== 'paraf') ? 'Surat sudah disetujui Pejabat PPK.' : `Tanda tangan ${d.form.penanda_nama.trim() || 'Pejabat PPK'} masuk otomatis setelah semua paraf lengkap dan Pejabat PPK, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan".`}</p>
       {review && <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
         {isPpk && <>
           <Button size="sm" disabled={busy} onClick={() => run(() => api.undangan.approve(id, 'tersimpan'), 'Disetujui dan ditandatangani. Nomor terbit; agenda dibuat.')}>Setujui dengan tanda tangan tersimpan</Button>
