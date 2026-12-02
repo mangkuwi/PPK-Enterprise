@@ -67,7 +67,7 @@ export function previewBatch(db: DB, registerId: string, date: string, quantity:
  * Membuat nomor massal (status AVAILABLE) dalam SATU transaksi: semua terdaftar atau tidak sama sekali.
  * `expect_first/expect_last` (dari pratinjau yang dikonfirmasi pengguna) mencegah pendaftaran bila keadaan berubah setelah pratinjau.
  */
-export function generateBatch(db: DB, actor: Actor, i: { register_id: string; number_date: string; quantity: number; expect_first?: string; expect_last?: string; note?: string }): { batch: NumberBatch; records: NumberRecord[] } {
+export function generateBatch(db: DB, actor: Actor, i: { register_id: string; number_date: string; quantity: number; expect_first?: string; expect_last?: string; note?: string; subject?: string; counterparty?: string; notes?: string }): { batch: NumberBatch; records: NumberRecord[] } {
   const reg = getRegister(db, i.register_id);
   if (!reg.is_active) throw new NumberingError('STATE', `Register ${reg.name} dinonaktifkan.`);
   if (!Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > MAX_BATCH) throw new NumberingError('INVALID', `Jumlah nomor harus 1–${MAX_BATCH}.`);
@@ -80,12 +80,13 @@ export function generateBatch(db: DB, actor: Actor, i: { register_id: string; nu
     const bid = randomUUID(); const ts = nowIso();
     db.prepare('INSERT INTO number_batches (id, register_id, number_date, quantity, first_number, last_number, created_by, created_by_name, created_at, note) VALUES (?,?,?,?,?,?,?,?,?,?)')
       .run(bid, reg.id, i.number_date, plan.length, plan[0].text, plan[plan.length - 1].text, actor.id, actor.name, ts, clip(i.note, 300));
-    const ins = db.prepare(`INSERT INTO number_records (id, register_id, year, day, seq, seq_scheme, number_text, status, number_date, creator, creator_id, source, batch_id, generated_at, generated_by, created_at, updated_at)
-      VALUES (?,?,?,?,?,'daily',?,'available',?,?,?,'app',?,?,?,?,?)`);
+    const ins = db.prepare(`INSERT INTO number_records (id, register_id, year, day, seq, seq_scheme, number_text, status, number_date, subject, counterparty, notes, creator, creator_id, source, batch_id, generated_at, generated_by, created_at, updated_at)
+      VALUES (?,?,?,?,?,'daily',?,'available',?,?,?,?,?,?,'app',?,?,?,?,?)`);
+    const meta = [clip(i.subject, 500), clip(i.counterparty, 300), clip(i.notes, 1000)];
     const ids: string[] = [];
     for (const p of plan) {
       const id = randomUUID(); ids.push(id);
-      ins.run(id, reg.id, year, i.number_date.slice(8, 10), p.seq, p.text, i.number_date, actor.name, actor.id, bid, ts, actor.name, ts, ts);
+      ins.run(id, reg.id, year, i.number_date.slice(8, 10), p.seq, p.text, i.number_date, ...meta, actor.name, actor.id, bid, ts, actor.name, ts, ts);
       event(db, { id, register_id: reg.id }, actor, 'generated', { number: p.text, batch_id: bid });
     }
     bumpCounter(db, reg.id, i.number_date, plan[plan.length - 1].seq + 1);

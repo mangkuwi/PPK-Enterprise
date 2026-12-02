@@ -137,6 +137,11 @@ describe('pembuatan massal', () => {
     expect(e).toContain('COLLISION'); expect(e).toContain('pratinjau');
     expect(queryRecords(db, { register_id: BA(), date: '2026-11-25' }).total).toBe(2);
   });
+  it('perihal, tujuan, dan keterangan saat menambah nomor tersimpan di setiap nomor batch', () => {
+    const rs = generateBatch(db, op, { register_id: BA(), number_date: '2026-11-26', quantity: 2, subject: ' Rapat kontrak ', counterparty: 'PT Contoh', notes: 'cadangan' }).records;
+    expect(rs.map((r) => [r.subject, r.counterparty, r.notes])).toEqual([['Rapat kontrak', 'PT Contoh', 'cadangan'], ['Rapat kontrak', 'PT Contoh', 'cadangan']]);
+    expect(gen('2026-11-26', 1)[0].subject).toBe('');
+  });
   it('jumlah tidak valid ditolak; register nonaktif ditolak', () => {
     expect(err(() => previewBatch(db, BA(), '2026-11-25', 0))).toContain('INVALID');
     expect(err(() => previewBatch(db, BA(), '2026-11-25', 501))).toContain('INVALID');
