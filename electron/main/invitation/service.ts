@@ -8,7 +8,7 @@ import { INVITATION_KEY, cleanGroups, nameMatches, outputs, parafRows, parseInvi
 import * as repo from '../repo';
 import { audit } from '../numbering/audit';
 import { getRegister } from '../numbering/registers';
-import { assignNumber, getRecord, recordForDocument, releaseNumber } from '../numbering/records';
+import { assignNumber, getRecord, linkDocument, recordForDocument, releaseNumber } from '../numbering/records';
 import { onDocumentDeleting, onDocumentStatus } from '../numbering/integration';
 import { renditionFrom } from '../importer-service';
 import { Zip } from '../ooxml/zip';
@@ -43,7 +43,7 @@ export function getInvitation(db: DB, id: string): UndanganDetail {
   const o = outputs(form);
   const pages = [o.konsep && 'Surat (paraf)', o.bersih && 'Surat bersih', o.lampiranI && 'Lampiran I', o.lampiranII && 'Lampiran II'].filter((x): x is string => !!x);
   const signoffs: Signoff[] = validSignoffs(db, id).map(({ user_id, user_name, kind, created_at }) => ({ user_id, user_name, kind, created_at }));
-  return { document, form, number: rec && { id: rec.id, number_text: rec.number_text, number_date: rec.number_date, status: rec.status }, pages, signoffs };
+  return { document, form, number: rec && { id: rec.id, number_text: rec.number_text, number_date: rec.number_date, status: rec.status, source: rec.source }, pages, signoffs };
 }
 
 // ---------- paraf & tanda tangan ----------
@@ -140,7 +140,7 @@ export function saveInvitation(db: DB, actor: Actor, i: { id?: string | null; fo
     if (i.id && !cur) throw new Error('Surat undangan tidak ditemukan.');
     if (cur?.status === 'final') throw new Error('Surat undangan Final terkunci. Administrator dapat membukanya kembali sebagai draf.');
     const prev = cur ? recordForDocument(db, cur.id, reg.id) : null;
-    if (prev?.status === 'issued' && prev.id !== i.number_record_id) throw new Error(`Nomor ${prev.number_text} sudah terbit dan tidak dapat diganti.`);
+    if (prev?.status === 'issued' && prev.source !== 'manual' && prev.id !== i.number_record_id) throw new Error(`Nomor ${prev.number_text} sudah terbit dan tidak dapat diganti.`);
     if (i.number_record_id && getRecord(db, i.number_record_id).register_id !== reg.id) throw new Error('Nomor harus dari register Surat Keluar.');
 
     const f = i.form; const o = outputs(f);
@@ -162,7 +162,11 @@ export function saveInvitation(db: DB, actor: Actor, i: { id?: string | null; fo
     });
     // Nomor diikat setelah dokumen ada (FK); bila nomor sudah diambil orang lain, seluruh penyimpanan dibatalkan.
     if (prev && prev.id !== want?.id && prev.status === 'assigned') releaseNumber(db, actor, prev.id, 'Nomor surat undangan diganti/dikosongkan');
-    const rec = want && prev?.id !== want.id ? assignNumber(db, actor, want.id, { document_id: doc.id }) : want;
+    if (prev && prev.id !== want?.id && prev.status === 'issued') linkDocument(db, actor, prev.id, null); // nomor Catat Nomor dilepas dari surat, tetap terbit
+    // Nomor dari Catat Nomor sudah terbit: cukup ditautkan, asal belum dipakai surat lain.
+    const manual = want && want.status === 'issued' && want.source === 'manual';
+    if (manual && prev?.id !== want.id && want.document_id) throw new Error(`Nomor ${want.number_text} sudah dipakai surat lain.`);
+    const rec = want && prev?.id !== want.id ? (manual ? (linkDocument(db, actor, want.id, doc.id), getRecord(db, want.id)) : assignNumber(db, actor, want.id, { document_id: doc.id })) : want;
     db.prepare("UPDATE documents SET source_kind='docx', docx_blob=?, docx_state='pristine', validation_json=? WHERE id=?").run(built.buf, JSON.stringify(built.report), doc.id);
     audit(db, actor, cur ? 'invitation.update' : 'invitation.create', 'document', doc.id, { number: rec?.number_text ?? null, pages: built.pages });
     return doc.id;

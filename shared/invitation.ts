@@ -181,7 +181,7 @@ export interface UndanganSummary { id: string; title: string; letter_number: str
 export type SignKind = 'paraf' | 'ttd' | 'ttd_basah';
 export interface Signoff { user_id: string; user_name: string; kind: SignKind; created_at: string }
 export interface Specimen { id: string; user_id: string; user_name: string; kind: 'paraf' | 'ttd'; created_at: string; data_url?: string }
-export interface UndanganDetail { document: DocumentRecord; form: InvitationForm; number: { id: string; number_text: string; number_date: string; status: string } | null; pages: string[]; signoffs: Signoff[] }
+export interface UndanganDetail { document: DocumentRecord; form: InvitationForm; number: { id: string; number_text: string; number_date: string; status: string; source?: string } | null; pages: string[]; signoffs: Signoff[] }
 
 /** Baris paraf yang dicetak (nama terisi), urut seperti di surat. */
 export const parafRows = (f: InvitationForm) => f.paraf.filter((p) => p.nama.trim());
