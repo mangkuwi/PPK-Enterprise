@@ -180,7 +180,7 @@ function CreateDialog({ open, onClose, registerId, isAdmin, actorName, onDone }:
   };
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent title="Catat nomor" description="Untuk nomor yang digunakan di luar aplikasi. Nomor berikutnya otomatis; nomor langsung berstatus Terbit."
+      <DialogContent title="Catat nomor" description="Untuk nomor yang digunakan di luar aplikasi. Nomor berikutnya otomatis; nomor langsung berstatus Terbit. Nomor Surat Keluar yang dicatat di sini tetap bisa dipilih di Surat Undangan selama belum dipakai surat lain."
         footer={<><Button variant="outline" onClick={onClose}>Batal</Button><Button onClick={submit} disabled={busy}>Catat</Button></>}>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Tanggal penomoran" required><Input type="date" value={v.number_date} onChange={(e) => setV({ ...v, number_date: e.target.value })} /></Field>

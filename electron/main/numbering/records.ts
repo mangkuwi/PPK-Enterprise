@@ -327,7 +327,7 @@ function collectAll(db: DB, q: RecordQuery): NumberRecord[] {
 /** Nomor AVAILABLE yang siap dipilih untuk draf (tanpa catatan migrasi yang belum ditinjau). include_all menampilkan status lain (hanya baca). */
 export function listAvailable(db: DB, q: AvailableQuery): NumberRecord[] {
   const w = ['n.register_id=?']; const a: unknown[] = [q.register_id];
-  if (!q.include_all) w.push("n.status='available' AND n.legacy_review=0");
+  if (!q.include_all) w.push(`((n.status='available' AND n.legacy_review=0)${q.include_manual ? " OR (n.status='issued' AND n.source='manual' AND n.document_id IS NULL)" : ''})`);
   if (q.date) { w.push('n.number_date=?'); a.push(q.date); }
   if (q.date_from) { w.push('n.number_date>=?'); a.push(q.date_from); }
   if (q.search?.trim()) { w.push('n.number_text LIKE ?'); a.push(`%${q.search.trim()}%`); }

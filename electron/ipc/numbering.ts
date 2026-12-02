@@ -102,7 +102,7 @@ export function registerNumberingHandlers() {
   handle('numbering:forTemplate', z.object({ template_id: S.id }), ({ template_id }) => contextForTemplate(db(), template_id));
   handle('numbering:assign', z.object({ template_id: S.id, record_id: S.id, previous_id: S.id.nullish() }), (i) => selectNumber(db(), actor(), i.template_id, i.record_id, i.previous_id));
   handle('numbering:releaseDraft', z.object({ record_id: S.id }), (i) => releaseDraft(db(), actor(), i.record_id));
-  handle('numbering:available', z.object({ register_id: S.id, search: z.string().max(100).optional(), date: date.optional(), date_from: date.optional(), include_all: z.boolean().optional(), limit: z.number().int().min(1).max(500).optional() }), (q) => listAvailable(db(), q));
+  handle('numbering:available', z.object({ register_id: S.id, search: z.string().max(100).optional(), date: date.optional(), date_from: date.optional(), include_all: z.boolean().optional(), include_manual: z.boolean().optional(), limit: z.number().int().min(1).max(500).optional() }), (q) => listAvailable(db(), q));
 
   // ----- bank nomor -----
   handle('numbering:previewBatch', z.object({ register_id: S.id, number_date: date, quantity: z.number().int().min(1).max(500) }), (i) => previewBatch(db(), i.register_id, i.number_date, i.quantity));

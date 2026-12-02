@@ -6,7 +6,7 @@ import * as repo from '../electron/main/repo';
 import type { Actor } from '../shared/numbering';
 import { createUser, listUsers } from '../electron/main/numbering/users';
 import { ensureDefaultMappings, getRegister } from '../electron/main/numbering/registers';
-import { generateBatch, getRecord } from '../electron/main/numbering/records';
+import { createManual, generateBatch, getRecord, listAvailable } from '../electron/main/numbering/records';
 import { approveInvitation, assertEditable, clearInvitations, duplicateInvitation, getInvitation, listInvitations, noteCancellation, saveInvitation, setInvitationStatus } from '../electron/main/invitation/service';
 import { emptyInvitation, type InvitationForm } from '../shared/invitation';
 
@@ -61,6 +61,21 @@ describe('layanan surat undangan', () => {
     expect(repo.listVersions(db, d0.document.id)[0].note).toMatch(/DIBATALKAN: Rapat ditunda/);
   });
 
+  it('nomor dari Catat Nomor (terbit, belum dipakai) bisa dipilih, ditautkan, dan dilepas saat diganti', () => {
+    const reg = getRegister(db, 'SURAT_KELUAR').id;
+    const m = createManual(db, admin, { register_id: reg, number_date: '2026-11-16', subject: 'Undangan' });
+    expect(listAvailable(db, { register_id: reg }).map((r) => r.id)).not.toContain(m.id);
+    expect(listAvailable(db, { register_id: reg, include_manual: true }).map((r) => r.id)).toContain(m.id);
+    const d = saveInvitation(db, op, { form: form(), number_record_id: m.id });
+    expect(d.number?.id).toBe(m.id); expect(d.document.letter_number).toBe(m.number_text);
+    expect(getRecord(db, m.id)).toMatchObject({ status: 'issued', document_id: d.document.id });
+    expect(listAvailable(db, { register_id: reg, include_manual: true }).map((r) => r.id)).not.toContain(m.id);
+    expect(err(() => saveInvitation(db, op, { form: form(), number_record_id: m.id }))).toMatch(/sudah dipakai surat lain/);
+    const n = newNumber();
+    saveInvitation(db, op, { id: d.document.id, form: form(), number_record_id: n.id });
+    expect(getRecord(db, m.id)).toMatchObject({ status: 'issued', document_id: null });
+    expect(getRecord(db, n.id).status).toBe('assigned');
+  });
   it('nomor yang sudah dipakai dokumen lain ditolak tanpa menyimpan apa pun', () => {
     const n = newNumber();
     saveInvitation(db, op, { form: form(), number_record_id: n.id });

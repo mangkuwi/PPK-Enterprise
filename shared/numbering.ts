@@ -62,7 +62,8 @@ export interface MigrationReview {
   counts: { issued: number; void: number; assigned_with_document: number; pending_review: number };
   pending: NumberRecord[];
 }
-export interface AvailableQuery { register_id: string; search?: string; date?: string; date_from?: string; include_all?: boolean; limit?: number }
+export interface AvailableQuery { register_id: string; search?: string; date?: string; date_from?: string; include_all?: boolean; limit?: number;
+  /** juga nomor terbit hasil Catat Nomor yang belum terhubung ke surat (untuk Surat Undangan) */ include_manual?: boolean }
 
 export interface ConfigHistoryRow { id: string; register_id: string; changed_at: string; changed_by_name: string; old: Partial<Register>; next: Partial<Register>; reason: string }
 export interface AuditRow { id: string; at: string; actor_name: string; action: string; entity: string; entity_id: string | null; detail: Record<string, unknown> }
