@@ -23,7 +23,7 @@ const isIso = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 export default function BankNomorPage() {
   const { toast, confirm } = useFeedback();
   const { actor, isAdmin } = useActor();
-  const [code, setCode] = useState<RegisterCode>('BERITA_ACARA');
+  const [code, setCode] = useState<RegisterCode>('SURAT_KELUAR');
   const year0 = new Date().getFullYear();
   const regs = useAsync(() => api.numbering.registers(), []);
   const reg = regs.data?.find((r) => r.code === code);

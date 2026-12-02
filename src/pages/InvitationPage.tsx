@@ -95,7 +95,8 @@ function Workspace({ id }: { id: string | null }) {
 
   const registers = useAsync(() => api.numbering.registers(), []);
   const regId = registers.data?.find((r) => r.code === 'SURAT_KELUAR')?.id;
-  const available = useAsync(() => (regId ? api.numbering.available({ register_id: regId, limit: 100 }) : Promise.resolve([])), [regId]);
+  // Nomor terbaru dulu: daftar lama (urut naik, 100 pertama) bisa menyembunyikan nomor yang baru dibuat di Bank Nomor.
+  const available = useAsync(() => (regId ? api.numbering.available({ register_id: regId, limit: 500 }).then((r) => r.reverse()) : Promise.resolve([])), [regId]);
   const others = useAsync(() => api.undangan.list(), []);
   const vendors = useAsync(() => api.ppk.vendors.list({ status: 'aktif' }).catch(() => []), []);
   const sid = useAsync(() => api.sid.status().catch(() => null), []);
@@ -223,11 +224,15 @@ function Workspace({ id }: { id: string | null }) {
           </div>
 
           {tab === 'A' && <Card className="grid gap-3 p-4 sm:grid-cols-2">
-            <Field label="Nomor (Bank Nomor · Surat Keluar)" className="sm:col-span-2" hint="Tanggal surat mengikuti tanggal nomor. Boleh dikosongkan untuk draf.">
-              <Select value={numberId ?? ''} onChange={(e) => setNumberId(e.target.value || null)} disabled={current?.status === 'issued'}>
-                <option value="">— belum dipilih —</option>
-                {numberChoices.map((n) => <option key={n.id} value={n.id}>{n.number_text} · {formatDateID(n.number_date)}{n.id === current?.id ? ' (dipakai surat ini)' : ''}</option>)}
-              </Select>
+            <Field label="Nomor (Bank Nomor · Surat Keluar)" className="sm:col-span-2"
+              hint="Hanya nomor Tersedia di register Surat Keluar yang muncul; nomor dari Catat Nomor sudah terbit dan tidak bisa dipakai. Tanggal surat mengikuti tanggal nomor; boleh dikosongkan untuk draf. Belum ada? Buat di menu Bank Nomor, tab Surat Keluar, lalu tekan tombol muat ulang di samping.">
+              <div className="flex gap-2">
+                <Select value={numberId ?? ''} onChange={(e) => { const id = e.target.value || null; setNumberId(id); const n = available.data?.find((x) => x.id === id); if (n?.subject && !f.perihal.trim()) set({ perihal: n.subject }); }} disabled={current?.status === 'issued'}>
+                  <option value="">— belum dipilih —</option>
+                  {numberChoices.map((n) => <option key={n.id} value={n.id}>{n.number_text} · {formatDateID(n.number_date)}{'subject' in n && n.subject ? ` · ${n.subject}` : ''}{n.id === current?.id ? ' (dipakai surat ini)' : ''}</option>)}
+                </Select>
+                <Button type="button" variant="outline" size="icon" title="Muat ulang daftar nomor" aria-label="Muat ulang daftar nomor" onClick={available.reload} disabled={current?.status === 'issued'}><RefreshCw size={14} /></Button>
+              </div>
             </Field>
             <Field label="Tempat surat"><Input value={f.tempat_surat} onChange={(e) => set({ tempat_surat: e.target.value })} /></Field>
             <Field label="Klasifikasi"><Select value={f.klasifikasi} onChange={(e) => set({ klasifikasi: e.target.value })}>
