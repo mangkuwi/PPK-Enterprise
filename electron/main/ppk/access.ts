@@ -34,8 +34,8 @@ export async function ppkAudit(s: PpkStore, actor: Actor, action: string, entity
 
 export async function listPpkUsers(s: PpkStore, actor: Actor): Promise<PpkUserRow[]> {
   await requirePpk(s, actor, 'accounts');
-  const rows = await s.all<any>('SELECT u.id, u.name, u.role, u.is_active, u.pin_hash, r.role AS ppk_role FROM app_users u LEFT JOIN ppk_user_roles r ON r.user_id = u.id ORDER BY u.name');
-  return rows.map((r) => ({ id: r.id, name: r.name, app_role: r.role, is_active: !!r.is_active, has_pin: !!r.pin_hash, ppk_role: r.role === 'admin' ? 'admin' : r.ppk_role }));
+  const rows = await s.all<any>('SELECT u.id, u.name, u.role, u.is_active, u.pin_hash, r.role AS ppk_role, p.phone FROM app_users u LEFT JOIN ppk_user_roles r ON r.user_id = u.id LEFT JOIN ppk_user_phones p ON p.user_id = u.id ORDER BY u.name');
+  return rows.map((r) => ({ id: r.id, name: r.name, app_role: r.role, is_active: !!r.is_active, has_pin: !!r.pin_hash, ppk_role: r.role === 'admin' ? 'admin' : r.ppk_role, phone: r.phone ?? null }));
 }
 
 export async function setPpkRole(s: PpkStore, actor: Actor, userId: string, role: PpkRole | null) {

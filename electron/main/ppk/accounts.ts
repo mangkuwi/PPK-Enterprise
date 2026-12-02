@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { PASSWORD_RULE, validPassword, type Actor } from '@shared/numbering';
 import { PPK_ROLES, type PpkRole } from '@shared/ppk/access';
 import { hash, verifySecret } from '../numbering/users';
+import { normalizeWaPhone } from '@shared/whatsapp';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import type { PpkStore } from './store';
 
@@ -48,6 +49,21 @@ export async function setAccountActive(s: PpkStore, actor: Actor, id: string, ac
       throw new PpkError('INVALID', 'Harus ada minimal satu administrator aktif.');
     await t.run('UPDATE app_users SET is_active = ? WHERE id = ?', [active ? 1 : 0, id]);
     await ppkAudit(t, actor, 'account.active', 'user', id, { before: !!u.is_active, after: active });
+  });
+}
+
+/** Nomor WhatsApp akun (dipakai kotak "Kirim ke PPK" untuk Pejabat PPK). Kosong = dihapus. */
+export async function setAccountPhone(s: PpkStore, actor: Actor, id: string, phone: string) {
+  const e164 = phone.trim() ? normalizeWaPhone(phone) : null;
+  if (phone.trim() && !e164) throw new PpkError('INVALID', 'Nomor WhatsApp tidak valid, mis. 0812-3456-7890.');
+  await s.tx(async (t) => {
+    await requirePpk(t, actor, 'accounts');
+    await target(t, actor, id);
+    if (e164 && await t.get('SELECT 1 FROM ppk_user_phones WHERE phone = ? AND user_id <> ?', [e164, id])) throw new PpkError('DUPLICATE', 'Nomor WhatsApp itu sudah dipakai akun lain.');
+    const before = (await t.get<{ phone: string }>('SELECT phone FROM ppk_user_phones WHERE user_id = ?', [id]))?.phone ?? null;
+    if (e164) await t.run('INSERT INTO ppk_user_phones (user_id, phone, updated_by, updated_at) VALUES (?,?,?,?) ON CONFLICT (user_id) DO UPDATE SET phone = excluded.phone, updated_by = excluded.updated_by, updated_at = excluded.updated_at', [id, e164, actor.id, now()]);
+    else await t.run('DELETE FROM ppk_user_phones WHERE user_id = ?', [id]);
+    await ppkAudit(t, actor, 'account.phone', 'user', id, { before, after: e164 });
   });
 }
 

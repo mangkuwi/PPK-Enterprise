@@ -14,4 +14,4 @@ const PERMS: Record<PpkRole, PpkPerm[]> = {
 export const permsOf = (role: PpkRole | null): PpkPerm[] => (role ? PERMS[role] : []);
 
 export interface PpkAccess { user_id: string; user_name: string; role: PpkRole | null; perms: PpkPerm[]; has_pin: boolean }
-export interface PpkUserRow { id: string; name: string; app_role: string; is_active: boolean; has_pin: boolean; ppk_role: PpkRole | null }
+export interface PpkUserRow { id: string; name: string; app_role: string; is_active: boolean; has_pin: boolean; ppk_role: PpkRole | null; phone?: string | null }

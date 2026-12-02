@@ -250,6 +250,7 @@ export const api = {
     accounts: {
       create: (name: string, password: string, ppk_role: PpkRole) => call<{ id: string; name: string }>('ppk:accounts:create', { name, password, ppk_role }),
       setActive: (user_id: string, active: boolean) => call<boolean>('ppk:accounts:setActive', { user_id, active }),
+      setPhone: (user_id: string, phone: string) => call<boolean>('ppk:accounts:setPhone', { user_id, phone }),
       resetPassword: (user_id: string, password: string) => call<boolean>('ppk:accounts:resetPassword', { user_id, password }),
       changeOwn: (old_password: string, password: string) => call<boolean>('ppk:accounts:changeOwn', { old_password, password })
     },
