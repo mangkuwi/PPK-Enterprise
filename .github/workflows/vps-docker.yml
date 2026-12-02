@@ -3,7 +3,7 @@ name: VPS Docker
 on:
   push:
     branches: ['**']
-    paths: ['Dockerfile', '.dockerignore', 'deploy/**', 'gateway/**', 'package.json', 'package-lock.json', 'electron/main/index.ts', 'electron/ipc/web.ts', '.github/workflows/vps-docker.yml']
+    paths: ['Dockerfile', '.dockerignore', 'deploy/**', 'gateway/**', 'package.json', 'package-lock.json', 'scripts/rebuild-electron-abi.mjs', 'electron/main/index.ts', 'electron/ipc/web.ts', '.github/workflows/vps-docker.yml']
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: 'vps-${{ github.ref }}', cancel-in-progress: true }
