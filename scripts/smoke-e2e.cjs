@@ -86,7 +86,9 @@ const UNICODE = 'Surat Undangan – Rapat Ñ ä ẞ';
   const countBefore = (await call('documents:list', {})).length;
   await stubOpen(bak.path);
   await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }); });
-  const res = await call('backup:restore').catch((e) => ({ error: String(e) }));
+  // Restore penuh memuat ulang jendela; bila muat ulang lebih cepat dari jawaban IPC, panggilan terputus (bukan galat). Data dicek di bawah.
+  const reloaded = (e) => (/context was destroyed/.test(String(e)) ? {} : { error: String(e) });
+  const res = await call('backup:restore').catch(reloaded);
   await w.waitForLoadState('domcontentloaded'); await w.waitForTimeout(1500);
   const after = await call('documents:list', {});
   check('Restore backup penuh', !res.error && after.length === countBefore - 1 && !after.some((d) => d.title === 'Sesudah backup'),
@@ -97,7 +99,7 @@ const UNICODE = 'Surat Undangan – Rapat Ñ ä ẞ';
   const foreign = process.env.SMOKE_FOREIGN_BACKUP;
   if (foreign) {
     await stubOpen(path.resolve(foreign));
-    const fr = await call('backup:restore').catch((e) => ({ error: String(e) }));
+    const fr = await call('backup:restore').catch(reloaded);
     await w.waitForLoadState('domcontentloaded'); await w.waitForTimeout(1500);
     const docs = await call('documents:list', {});
     check(`Restore backup dari OS lain (${path.basename(foreign)})`, !fr.error && docs.some((d) => d.title === UNICODE), fr.error ?? `${docs.length} dokumen`);

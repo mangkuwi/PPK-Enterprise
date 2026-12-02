@@ -27,7 +27,7 @@
     "postinstall": "node scripts/rebuild-electron-abi.mjs"
   },
   "dependencies": {
-    "better-sqlite3": "^11.7.0",
+    "better-sqlite3": "^13.1.1",
     "pdfjs-dist": "^6.2.108",
     "pg": "^8.16.3"
   },
@@ -61,7 +61,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "docx": "^9.0.3",
-    "electron": "^33.2.0",
+    "electron": "^45.5.0",
     "electron-builder": "^25.1.8",
     "esbuild": "^0.24.0",
     "eslint": "^9.15.0",

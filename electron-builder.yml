@@ -13,7 +13,7 @@ asar: true
 asarUnpack:
   - "**/node_modules/better-sqlite3/**"
   - "**/node_modules/pdfjs-dist/**"
-npmRebuild: true
+npmRebuild: false # better-sqlite3 membawa biner N-API siap pakai; rebuild butuh Visual Studio
 afterPack: scripts/after-pack.cjs
 # Ikon dari build/icon.png (1024x1024); electron-builder membuat .ico dan .icns darinya.
 icon: build/icon.png
