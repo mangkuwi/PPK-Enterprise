@@ -23,6 +23,7 @@ services:
     init: true # xvfb-run dan proses anak Electron butuh init yang meneruskan sinyal dan membersihkan proses
     environment:
       PPK_ADMIN_PASSWORD: ${PPK_ADMIN_PASSWORD:-}
+      PPK_BACKUP_PASSWORD: ${PPK_BACKUP_PASSWORD:-}
     volumes:
       - ppk-data:/data
     stop_grace_period: 30s

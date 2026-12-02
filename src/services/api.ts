@@ -153,7 +153,8 @@ export const api = {
     get: () => call<Settings>('settings:get'),
     set: (v: Record<string, string>) => call<Settings>('settings:set', v),
     chooseDir: (purpose: 'export' | 'backup') => call<{ canceled: boolean; path?: string }>('settings:chooseDir', { purpose }),
-    setAiKey: (key: string) => call<Settings>('settings:setAiKey', { key })
+    setAiKey: (key: string) => call<Settings>('settings:setAiKey', { key }),
+    setBackupPassword: (password: string) => call<Settings>('settings:setBackupPassword', { password })
   },
   undangan: {
     list: () => call<UndanganSummary[]>('undangan:list'),

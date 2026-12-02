@@ -20,6 +20,7 @@ export default function SettingsPage() {
   const [form, setForm] = useState<Record<string, string>>(settings);
   const [busy, setBusy] = useState('');
   const [aiKey, setAiKey] = useState('');
+  const [backupPw, setBackupPw] = useState('');
   const history = useAsync(() => api.backup.history(), []);
   const info = useAsync(() => api.info(), []);
   useEffect(() => setForm(settings), [settings]);
@@ -28,7 +29,7 @@ export default function SettingsPage() {
   const guard = async (name: string, fn: () => Promise<void>) => { setBusy(name); try { await fn(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(''); } };
 
   const save = () => guard('save', async () => {
-    const { ai_key_set: _k, ...rest } = form;
+    const { ai_key_set: _k, backup_pw_set: _b, ...rest } = form;
     await update(rest);
     toast('Pengaturan tersimpan.', 'success');
   });
@@ -58,6 +59,12 @@ export default function SettingsPage() {
       history.reload();
     });
   };
+
+  const saveBackupPw = (pw: string) => guard('bpw', async () => {
+    if (!pw && !(await confirm({ title: 'Hapus kata sandi backup?', confirmLabel: 'Hapus', destructive: true, message: 'Backup berikutnya tidak lagi dienkripsi. Backup terenkripsi yang sudah ada tetap butuh kata sandi lama untuk di-restore.' }))) return;
+    await api.settings.setBackupPassword(pw); setBackupPw(''); await refresh();
+    toast(pw ? 'Kata sandi backup disimpan. Backup berikutnya dienkripsi.' : 'Kata sandi backup dihapus.', 'success');
+  });
 
   const saveKey = (key: string) => guard('key', async () => { await api.settings.setAiKey(key); setAiKey(''); await refresh(); toast(key ? 'Kunci API disimpan terenkripsi.' : 'Kunci API dihapus.', 'success'); });
 
@@ -120,6 +127,12 @@ export default function SettingsPage() {
             <Button variant="destructive" onClick={restore} disabled={!!busy}>Restore dari Backup…</Button>
           </div>
           <p className="text-xs text-slate-500">Berkas backup (.zip) dapat dipindahkan ke komputer Windows lain lalu di-restore dari menu ini.</p>
+          <Field label="Kata sandi enkripsi backup" hint={settings.backup_pw_set === 'true'
+            ? 'Aktif: semua backup baru (termasuk otomatis dan backup server) dienkripsi. Isi untuk mengganti.'
+            : 'Belum diatur: backup tidak dienkripsi. Minimal 8 karakter. Catat di tempat aman: tanpa kata sandi ini backup terenkripsi tidak bisa dipulihkan. Untuk restore di komputer lain, isi kata sandi yang sama di sana dulu.'}>
+            <div className="flex flex-wrap gap-2"><Input type="password" autoComplete="new-password" className="max-w-xs" value={backupPw} onChange={(e) => setBackupPw(e.target.value)} placeholder={settings.backup_pw_set === 'true' ? '••••••••' : ''} />
+              <Button variant="outline" disabled={backupPw.length < 8 || !!busy} onClick={() => saveBackupPw(backupPw)}>Simpan kata sandi</Button>
+              {settings.backup_pw_set === 'true' && <Button variant="ghost" disabled={!!busy} onClick={() => saveBackupPw('')}>Hapus</Button>}</div></Field>
           <div className="flex flex-wrap items-start gap-4 rounded border border-slate-200 p-3">
             <div className="mt-7"><Switch checked={form.auto_backup === 'true'} onChange={(v) => set('auto_backup', String(v))} label="Backup lengkap otomatis setiap hari" /></div>
             <Field label="Simpan backup otomatis terakhir" hint="Yang lebih lama dihapus otomatis">

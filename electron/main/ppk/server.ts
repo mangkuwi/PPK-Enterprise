@@ -14,6 +14,8 @@ import { currentActor } from '../numbering/session';
 import { webCtx } from '../webContext';
 import { sqliteStore, type PpkStore } from './store';
 import { PpkError, ppkAccess, requirePpk } from './access';
+import { readBackupFile, writeBackupFile } from '../backupCrypt';
+import { backupPassword } from '../backupKey';
 import { createPool, dumpServer, pgStatus, pgStore, PG_SCHEMA_VERSION, PG_TABLES, type PgConfig, type PgStatus } from './pg';
 
 export type PpkDbMode = 'lokal' | 'server';
@@ -107,23 +109,24 @@ const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace('T', '-'
 export interface ServerBackup { format: 'ppk-server-backup'; schema: number; created_at: string; tables: Record<string, Record<string, unknown>[]> }
 
 /** Tulis backup server (JSON gzip) lalu baca ulang dan cocokkan jumlah baris sebelum dianggap jadi. */
-export async function writeServerBackup(p: pg.Pool, dir: string, now = new Date()): Promise<{ path: string; size: number; rows: number }> {
+export async function writeServerBackup(p: pg.Pool, dir: string, now = new Date(), pw?: string | null): Promise<{ path: string; size: number; rows: number }> {
   const tables = await dumpServer(p);
   const data: ServerBackup = { format: 'ppk-server-backup', schema: PG_SCHEMA_VERSION, created_at: now.toISOString(), tables };
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `ppk-server-${stamp(now)}.json.gz`);
-  fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(data)));
-  const back = readServerBackup(file);
+  writeBackupFile(file, zlib.gzipSync(JSON.stringify(data)), pw);
+  const back = readServerBackup(file, pw);
   const rows = PG_TABLES.reduce((a, t) => a + (tables[t]?.length ?? 0), 0);
   if (PG_TABLES.some((t) => (back.tables[t]?.length ?? 0) !== (tables[t]?.length ?? 0))) { fs.rmSync(file, { force: true }); throw new Error('Backup server gagal diverifikasi.'); }
   return { path: file, size: fs.statSync(file).size, rows };
 }
 
-export function readServerBackup(file: string): ServerBackup {
+export function readServerBackup(file: string, pw?: string | null): ServerBackup {
   let b: ServerBackup;
   // JSON.stringify menulis BYTEA (lampiran) sebagai {"type":"Buffer","data":[...]}; kembalikan ke Buffer agar file tidak rusak saat dipulihkan.
   const revive = (_k: string, v: unknown) => (v && typeof v === 'object' && (v as { type?: unknown }).type === 'Buffer' && Array.isArray((v as { data?: unknown }).data) ? Buffer.from((v as { data: number[] }).data) : v);
-  try { b = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'), revive); } catch { throw new PpkError('INVALID', 'Berkas bukan backup server PPK yang valid.'); }
+  const raw = readBackupFile(file, pw); // kata sandi salah: pesan aslinya diteruskan
+  try { b = JSON.parse(zlib.gunzipSync(raw).toString('utf8'), revive); } catch { throw new PpkError('INVALID', 'Berkas bukan backup server PPK yang valid.'); }
   if (b?.format !== 'ppk-server-backup' || typeof b.tables !== 'object') throw new PpkError('INVALID', 'Berkas bukan backup server PPK yang valid.');
   // Backup versi lama boleh: tabel yang belum ada saat itu dipulihkan kosong.
   if (!(b.schema <= PG_SCHEMA_VERSION)) throw new PpkError('INVALID', `Backup dari aplikasi versi lebih baru (data ${b.schema}); aplikasi ini versi ${PG_SCHEMA_VERSION}.`);
@@ -135,7 +138,7 @@ export async function autoServerBackup(db: DB, dir: string, keep: number, now = 
   if (dbMode(db) !== 'server') return null;
   const last = getRawSetting(db, 'ppk_server_backup_at');
   if (last && now.getTime() - Date.parse(last) < 24 * 3600_000) return null;
-  const r = await writeServerBackup(serverPool(db), dir, now);
+  const r = await writeServerBackup(serverPool(db), dir, now, backupPassword(db));
   setSettings(db, { ppk_server_backup_at: now.toISOString() });
   for (const n of fs.readdirSync(dir).filter((x) => SERVER_RE.test(x)).sort().reverse().slice(Math.max(1, keep))) fs.rmSync(path.join(dir, n), { force: true });
   return r;

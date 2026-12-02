@@ -1,5 +1,6 @@
 import { dialog } from 'electron';
 import fs from 'node:fs';
+import { backupPassword } from '../main/backupKey';
 import { z } from 'zod';
 import { PASSWORD_RULE, validSecret } from '@shared/numbering';
 import { handle } from './handle';
@@ -97,14 +98,14 @@ export function registerPpkServerHandlers() {
     const pool = serverPool(db());
     await requirePpk(pgStore(pool), ppkActor(db()), 'roles');
     const s = getSettings(db());
-    return writeServerBackup(pool, s.backup_dir && fs.existsSync(s.backup_dir) ? s.backup_dir : defaultBackupDir());
+    return writeServerBackup(pool, s.backup_dir && fs.existsSync(s.backup_dir) ? s.backup_dir : defaultBackupDir(), new Date(), backupPassword(db()));
   });
   // Pulihkan hanya ke server kosong (tidak ada data yang tertimpa); dilakukan administrator lokal sebelum server dipakai.
   handle('ppk:server:restore', S.empty, async () => {
     await requireLocalAdmin(db());
     const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'Backup server PPK', extensions: ['gz'] }] });
     if (res.canceled || !res.filePaths[0]) return { canceled: true as const };
-    const b = readServerBackup(res.filePaths[0]);
+    const b = readServerBackup(res.filePaths[0], backupPassword(db()));
     const pool = serverPool(db());
     await installPgSchema(pool);
     const r = await copyIntoServer(pool, async (t) => b.tables[t] ?? []);

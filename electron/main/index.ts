@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { dataDir, defaultBackupDir, getDb, initDatabase } from './database';
 import { restoreFullFile } from './backup';
+import { backupPassword } from './backupKey';
 import { AUTO_DIR, runAutoBackup } from './autoBackup';
 import { autoServerBackup } from './ppk/server';
 import { getSettings } from './repo';
@@ -70,7 +71,7 @@ async function restoreDropped() {
   if (!fs.existsSync(zip)) return;
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
   try {
-    const safety = await restoreFullFile(zip, path.join(dataDir(), 'naskahdinas.db'), defaultBackupDir(), path.join(dataDir(), 'tmp'));
+    const safety = await restoreFullFile(zip, path.join(dataDir(), 'naskahdinas.db'), defaultBackupDir(), path.join(dataDir(), 'tmp'), backupPassword(null));
     fs.renameSync(zip, path.join(app.getPath('userData'), `pulihkan-selesai-${stamp}.zip`));
     console.log(`\nData dari pulihkan.zip berhasil dipulihkan.${safety ? ` Data sebelumnya disimpan di ${safety}` : ''}\n`);
     log('info', `Restore pulihkan.zip berhasil; pengaman: ${safety ?? '-'}`);
@@ -113,7 +114,7 @@ async function autoBackup() {
   const s = getSettings(getDb());
   if (s.auto_backup !== 'true' && !SERVER) return; // server selalu backup harian
   const dir = s.backup_dir && fs.existsSync(s.backup_dir) ? s.backup_dir : defaultBackupDir();
-  const r = await runAutoBackup(getDb(), dir, Number(s.auto_backup_keep) || 14);
+  const r = await runAutoBackup(getDb(), dir, Number(s.auto_backup_keep) || 14, new Date(), backupPassword(getDb()));
   if (r) log('info', `Backup otomatis: ${r.path}${r.pruned.length ? `, dihapus ${r.pruned.length} lama` : ''}`);
   // Mode server: data PPK ada di server, jadi server juga di-backup (tiap komputer yang membuka aplikasi, sekali sehari).
   const sr = await autoServerBackup(getDb(), path.join(dir, AUTO_DIR), Number(s.auto_backup_keep) || 14);

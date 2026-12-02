@@ -34,7 +34,7 @@ const LOGIN_CHANNELS = new Set(['numbering:login', 'ppk:server:login']);
 
 /** Channel yang tidak boleh dipanggil dari browser: pengaturan komputer server, backup/restore, dan dialog berkas. */
 export const WEB_DENIED = new Set([
-  'backup:create', 'backup:restore', 'settings:set', 'settings:chooseDir', 'settings:setAiKey', 'export:print', 'app:showInFolder',
+  'backup:create', 'backup:restore', 'settings:set', 'settings:chooseDir', 'settings:setAiKey', 'settings:setBackupPassword', 'export:print', 'app:showInFolder',
   'ppk:server:test', 'ppk:server:configure', 'ppk:server:setup', 'ppk:server:useLocal', 'ppk:server:backup', 'ppk:server:restore',
   'ppk:gateway:configure', 'web:status', 'web:set'
 ]);
