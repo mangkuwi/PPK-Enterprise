@@ -41,6 +41,16 @@ export async function renderPages(data: string | Uint8Array, scale: number, runs
   return out;
 }
 
+/** Hanya tulisan (tanpa render) halaman tertentu, untuk memeriksa hasil Edit PDF. */
+export async function pageStrings(data: Uint8Array, pages: number[]): Promise<Map<number, string[]>> {
+  const doc = await pdfjs.getDocument({ data: data.slice() }).promise; const out = new Map<number, string[]>();
+  for (const p of pages) {
+    const page = await doc.getPage(p + 1); const v1 = page.getViewport({ scale: 1 }); const tc = await page.getTextContent();
+    out.set(p, tc.items.flatMap((it) => ('str' in it ? [textRun(it.str, it.transform, it.width, v1.transform, v1.width, v1.height)?.str] : [])).filter((x): x is string => !!x));
+  }
+  return out;
+}
+
 function diffRatio(a: HTMLCanvasElement, b: HTMLCanvasElement): number {
   const w = Math.min(a.width, b.width); const h = Math.min(a.height, b.height);
   const da = a.getContext('2d')!.getImageData(0, 0, w, h).data; const db = b.getContext('2d')!.getImageData(0, 0, w, h).data;
