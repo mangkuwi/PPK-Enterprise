@@ -53,13 +53,13 @@ function StatCard({ to, icon: Icon, label, value, hint, color, i }: { to?: strin
   const r = rise(i);
   const body = <>
     <div className="flex items-center justify-between gap-2">
-      <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-slate-600"><span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-xl text-white shadow-sm', color)}><Icon size={16} /></span><span className="truncate" title={label}>{label}</span></span>
-      {to && <ArrowRight size={16} className="shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-indigo-600" />}
+      <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-slate-600"><span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-xl text-white shadow-sm', color)}><Icon size={16} /></span><span className="leading-tight max-sm:line-clamp-2 sm:truncate" title={label}>{label}</span></span>
+      {to && <ArrowRight size={16} className="shrink-0 text-slate-400 max-sm:hidden transition group-hover:translate-x-0.5 group-hover:text-indigo-600" />}
     </div>
     <div className="mt-2 text-3xl font-bold tracking-tight text-navy-950">{value === null ? '–' : <CountUp value={value} />}</div>
     <div className="truncate text-xs text-slate-500" title={typeof hint === 'string' ? hint : undefined}>{hint}</div>
   </>;
-  const cls = cn(GLASS, r.className, 'group block h-full min-w-0 p-4 transition duration-200', to && 'hover:-translate-y-1 hover:bg-white hover:shadow-[0_16px_36px_-14px_rgba(67,56,202,0.35)]');
+  const cls = cn(GLASS, r.className, 'group block h-full min-w-0 p-4 transition duration-200', 'sm:col-span-3', /* bento: 2x2 di samping Agenda Hari Ini */ to && 'hover:-translate-y-1 hover:bg-white hover:shadow-[0_16px_36px_-14px_rgba(67,56,202,0.35)]');
   return to ? <Link to={to} className={cls} style={r.style}>{body}</Link> : <div className={cls} style={r.style}>{body}</div>;
 }
 
@@ -101,7 +101,7 @@ function Hero({ name, today, now, late, near, todayCount, pending, agendaDays, c
 /** Panel kartu kaca dengan judul, ikon, tautan "Lihat semua", dan tombol tambahan di kanan. */
 function Panel({ icon: Icon, title, to, action, children, className }: { icon: typeof Hash; title: ReactNode; to?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <Card className={cn(GLASS, 'p-4 sm:p-5', className)}>
+    <Card className={cn(GLASS, 'h-full min-w-0 p-4 sm:p-5', className)}>
       <div className="mb-3 flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><Icon size={18} /></span> {title}</h2>
         <div className="flex items-center gap-3">{action}{to && <Link to={to} className="flex items-center gap-1 whitespace-nowrap text-sm font-semibold text-blue-700 hover:underline">Lihat Semua <ArrowRight size={14} /></Link>}</div></div>
       {children}
@@ -141,9 +141,9 @@ function AgendaItems({ list, today, now, me }: { list: Agenda[]; today: string; 
 }
 
 /** Agenda Hari Ini: panel tersendiri di kolom kanan (dan paling atas di HP). */
-function TodayAgendaPanel({ list, focus, today, now, me }: { list: Agenda[]; focus: Agenda | null; today: string; now: string; me?: string }) {
+function TodayAgendaPanel({ list, focus, today, now, me, className }: { list: Agenda[]; focus: Agenda | null; today: string; now: string; me?: string; className?: string }) {
   return (
-    <Panel icon={CalendarDays} title="Agenda Hari Ini" action={<span className="hidden text-sm font-medium text-navy-900 sm:inline">{dayName(today)}, {formatDateID(today)}</span>}>
+    <Panel className={className} icon={CalendarDays} title="Agenda Hari Ini" action={<span className="hidden text-sm font-medium text-navy-900 sm:inline">{dayName(today)}, {formatDateID(today)}</span>}>
       {!list.length && <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Tidak ada agenda hari ini.
         {focus && <> Berikutnya: <Link className="font-semibold text-blue-700 hover:underline" to={`/ppk/agenda/${focus.id}`}>{focus.title}</Link> · {shortDate(focus.agenda_date)} {timeText(focus)}.</>}</div>}
       <AgendaItems list={list} today={today} now={now} me={me} />
@@ -152,7 +152,7 @@ function TodayAgendaPanel({ list, focus, today, now, me }: { list: Agenda[]; foc
 }
 
 /** Kalender & Agenda Mendatang: kalender bulan ringkas di kiri, daftar mendatang (atau agenda tanggal yang diklik) di kanan. */
-function KalenderMendatangPanel({ upcoming, today, canAdd }: { upcoming: Agenda[]; today: string; canAdd: boolean }) {
+function KalenderMendatangPanel({ upcoming, today, canAdd, className }: { upcoming: Agenda[]; today: string; canAdd: boolean; className?: string }) {
   const [sel, setSel] = useState<string | null>(null);
   const [cursor, setCursor] = useState(today);
   const days = calendarDays('bulan', cursor);
@@ -160,7 +160,7 @@ function KalenderMendatangPanel({ upcoming, today, canAdd }: { upcoming: Agenda[
   const month = (cal.data ?? []).filter((a) => !a.archived_at);
   const list = sel ? month.filter((a) => a.agenda_date === sel) : upcoming.filter((a) => a.status === 'terjadwal').slice(0, 4);
   return (
-    <Panel icon={CalendarDays} title="Kalender & Agenda Mendatang" action={canAdd && <Link to="/ppk/agenda?baru=1" aria-label="Tambah Agenda" title="Tambah Agenda" className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-sm font-semibold text-white hover:bg-blue-700"><Plus size={15} /><span className="max-sm:hidden">Tambah</span></Link>}>
+    <Panel className={className} icon={CalendarDays} title="Kalender & Agenda Mendatang" action={canAdd && <Link to="/ppk/agenda?baru=1" aria-label="Tambah Agenda" title="Tambah Agenda" className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-sm font-semibold text-white hover:bg-blue-700"><Plus size={15} /><span className="max-sm:hidden">Tambah</span></Link>}>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="min-w-0">
           <div className="mb-2 flex items-center gap-1">
@@ -199,12 +199,12 @@ const ACT_ICON: Record<ActivityKind, [typeof Hash, string]> = {
 };
 
 /** Aktivitas Terbaru: log audit PPK + naskah dinas terbaru, digabung dan diurutkan waktu. */
-function ActivityPanel({ ppk, docs }: { ppk: boolean; docs: Array<{ id: string; title: string; category_name: string; created_at: string }> }) {
+function ActivityPanel({ ppk, docs, className }: { ppk: boolean; className?: string; docs: Array<{ id: string; title: string; category_name: string; created_at: string }> }) {
   const act = useAsync(() => (ppk ? api.ppk.activity() : Promise.resolve([])), [ppk]);
   const items = [...(act.data ?? []), ...docs.map((d) => ({ at: d.created_at, actor: '', kind: 'dokumen' as const, text: `${d.category_name || 'Naskah'} dibuat: ${d.title}` }))]
     .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
   return (
-    <Panel icon={Activity} title="Aktivitas Terbaru" to={ppk ? undefined : '/archive'}>
+    <Panel className={className} icon={Activity} title="Aktivitas Terbaru" to={ppk ? undefined : '/archive'}>
       {act.error && <p className="text-sm text-red-700">{act.error}</p>}
       {!items.length && !act.loading && <Empty>Belum ada aktivitas.</Empty>}
       <ul className="space-y-2">{items.map((x, i) => {
@@ -225,7 +225,7 @@ const PROGRAM_ICON: Record<string, [typeof Hash, string]> = {
 };
 
 /** Monitoring Program: realisasi anggaran nyata per program dipantau (+ program lain), dan ringkasan kontrak/tagihan. */
-function MonitoringPanel({ o, today }: { o: ReturnType<typeof usePpkOverview>; today: string }) {
+function MonitoringPanel({ o, today, className }: { o: ReturnType<typeof usePpkOverview>; today: string; className?: string }) {
   const lines = o.budget.data ?? [];
   const years = [...new Set(lines.map((l) => l.year))].sort((a, b) => b - a);
   const [chosen, setYear] = useState<number | null>(null);
@@ -249,7 +249,7 @@ function MonitoringPanel({ o, today }: { o: ReturnType<typeof usePpkOverview>; t
     </li>);
   const COLORS = ['bg-green-600', 'bg-blue-600', 'bg-violet-600', 'bg-amber-500'];
   return (
-    <Panel icon={BarChart3} title="Monitoring Program" className="relative overflow-hidden"
+    <Panel icon={BarChart3} title="Monitoring Program" className={cn('relative overflow-hidden', className)}
       action={years.length > 1 ? <select aria-label="Tahun anggaran" value={year} onChange={(e) => setYear(Number(e.target.value))} className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm font-medium">
         {years.map((y) => <option key={y} value={y}>Tahun Anggaran {y}</option>)}</select> : <span className="rounded-lg border border-slate-200 px-2 py-1 text-sm font-medium text-slate-700">Tahun Anggaran {year}</span>}>
       <img src={networkAccent} alt="" aria-hidden loading="lazy" className="pointer-events-none absolute -right-6 top-2 w-64 select-none opacity-40" />
@@ -304,12 +304,14 @@ export default function DashboardPage() {
       {ppk && <Hero name={actor?.name} today={today} now={now} late={t?.late ?? 0} near={t?.near ?? 0} todayCount={todayList.length}
         pending={h ? h.inbox.belum_pdf + h.inbox.belum_teks + h.inbox.gagal : 0} agendaDays={agendaDays} canAdd={!!access?.perms.includes('write')} />}
 
-      {/* HP: agenda hari ini langsung di bawah sapaan, tombol Join besar selebar layar. */}
-      {ppk && <div className="mb-5 md:hidden"><TodayAgendaPanel list={todayList} focus={focus} today={today} now={now} me={access?.user_id} /></div>}
+      <PpkGate>{null}</PpkGate>
+      {o.error && <div className="mb-3 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800" role="alert">{o.error}</div>}
 
-      <PpkGate>
-        {o.error && <div className="mb-3 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800" role="alert">{o.error}</div>}
-        <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Bento grid: satu grid 12 kolom (6 di tablet, 2 di HP: angka ringkas 2x2, panel selebar layar); ubin besar = isi utama, ubin kecil = angka ringkas.
+          Urutan DOM = urutan di HP, jadi Agenda Hari Ini tetap paling atas. `dense` menutup celah bila ubin PPK disembunyikan. */}
+      <div className="grid grid-flow-row-dense grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-6 xl:grid-cols-12 xl:gap-5">
+        {ppk && <TodayAgendaPanel className="col-span-2 sm:col-span-6 xl:row-span-2" list={todayList} focus={focus} today={today} now={now} me={access?.user_id} />}
+        {ppk && <>
           <StatCard i={1} icon={CheckCircle2} color="bg-gradient-to-br from-blue-500 to-indigo-600" label="Tugas Saya" value={mine ? mine.length : null}
             hint={t ? (t.near ? `${t.near} mendekati deadline${t.late ? ` · ${t.late} terlambat` : ''}` : 'Perlu ditindaklanjuti') : 'Memuat…'} />
           {/* Semua angka dari agendaHome (query ppk_invitations); belum_pdf dan belum_teks tidak beririsan. */}
@@ -319,43 +321,34 @@ export default function DashboardPage() {
             hint={s ? `${s.inReview} verifikasi · ${s.activeDrafts} draf` : 'Memuat…'} />
           <StatCard i={4} to="/ppk/kontrak" icon={Layers} color="bg-gradient-to-br from-emerald-500 to-teal-700" label="Kontrak Aktif" value={o.contracts.data ? o.contracts.data.length : null}
             hint={o.contracts.data?.length ? [...new Set(o.contracts.data.map((c) => c.program_code))].join(', ') : 'Belum ada kontrak aktif'} />
-        </div>
-      </PpkGate>
-
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <div className="min-w-0 space-y-5">
-          {ppk && <Card className={cn(GLASS, 'p-4 sm:p-5')}><TodoList today={today} tasks={o.tasks} title={<h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><ListTodo size={18} /></span> To Do List</h2>} /></Card>}
-          {ppk && <MonitoringPanel o={o} today={today} />}
-          <Panel icon={FilePlus2} title="Dokumen Terbaru" to="/archive">
-            {s?.recentDocuments.length ? <ul className="divide-y divide-slate-100">{s.recentDocuments.map((d) => (
-              <li key={d.id} className="flex items-center gap-3 py-2">
-                <Link to={`/documents/${d.id}`} className="min-w-0 flex-1"><div className="truncate text-sm font-medium hover:underline">{d.title}</div><div className="text-xs text-slate-500">{d.category_name} · {formatDateTime(d.created_at)}</div></Link>
-                <Badge tone={STATUS_TONE[d.status]}>{STATUS_LABEL[d.status]}</Badge>
-              </li>))}</ul> : <Empty>Belum ada dokumen. Mulai dari “Buat Surat”.</Empty>}
-            {admin && !!s?.favoriteTemplates.length && <div className="mt-3 border-t border-slate-100 pt-3">
-              <div className="mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-500"><Star size={13} className="text-amber-500" /> Template favorit</div>
-              <div className="flex flex-wrap gap-2">{s.favoriteTemplates.map((f) => <Button key={f.id} size="sm" variant="outline" onClick={() => navigate(`/generator?template=${f.id}`)}>{f.name}</Button>)}</div>
-            </div>}
-          </Panel>
-        </div>
-
-        <div className="min-w-0 space-y-5">
-          {ppk && <div className="max-md:hidden"><TodayAgendaPanel list={todayList} focus={focus} today={today} now={now} me={access?.user_id} /></div>}
-          {ppk && h && <KalenderMendatangPanel upcoming={h.upcoming} today={today} canAdd={!!access?.perms.includes('write')} />}
-          <Panel icon={Zap} title="Quick Access">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4">
-              {([['/generator?cat=ND', FileText, 'Buat Nota Dinas', 'bg-blue-50 text-blue-700'], ['/generator', Mail, 'Buat Surat', 'bg-violet-50 text-violet-700'],
-                ['/ppk/rekonsiliasi', TrendingUp, 'Input SAKTI', 'bg-emerald-50 text-emerald-700'], ['/ppk/laporan', Gauge, 'Prognosis', 'bg-orange-50 text-orange-700']] as const).filter(([to]) => admin || !to.startsWith('/generator')).map(([to, Icon, label, c]) => (
-                <Link key={label} to={to} className={cn('flex flex-col items-center gap-1.5 rounded-2xl px-2 py-3 text-center text-sm font-semibold transition hover:-translate-y-1 hover:shadow-md', c)}><Icon size={24} />{label}</Link>
-              ))}
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2 text-sm">
-              {([['/bank-nomor', Hash, 'Tambahkan Nomor'], ['/ppk/tagihan', Receipt, 'Catat Tagihan'], ['/ppk/laporan', TrendingUp, 'Prognosis']] as const).map(([to, Icon, label]) => (
-                <Link key={label} to={to} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700 hover:bg-slate-200"><Icon size={14} />{label}</Link>))}
-            </div>
-          </Panel>
-          <ActivityPanel ppk={ppk} docs={s?.recentDocuments ?? []} />
-        </div>
+        </>}
+        {ppk && <MonitoringPanel className="col-span-2 sm:col-span-6 xl:col-span-7 xl:row-span-2" o={o} today={today} />}
+        <Panel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-5' : 'col-span-2 sm:col-span-6'} icon={Zap} title="Quick Access">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-2">
+            {([['/generator?cat=ND', FileText, 'Buat Nota Dinas', 'bg-blue-50 text-blue-700'], ['/generator', Mail, 'Buat Surat', 'bg-violet-50 text-violet-700'],
+              ['/ppk/rekonsiliasi', TrendingUp, 'Input SAKTI', 'bg-emerald-50 text-emerald-700'], ['/ppk/laporan', Gauge, 'Prognosis', 'bg-orange-50 text-orange-700']] as const).filter(([to]) => admin || !to.startsWith('/generator')).map(([to, Icon, label, c]) => (
+              <Link key={label} to={to} className={cn('flex flex-col items-center gap-1.5 rounded-2xl px-2 py-3 text-center text-sm font-semibold transition hover:-translate-y-1 hover:shadow-md', c)}><Icon size={24} />{label}</Link>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2 text-sm">
+            {([['/bank-nomor', Hash, 'Tambahkan Nomor'], ['/ppk/tagihan', Receipt, 'Catat Tagihan'], ['/ppk/laporan', TrendingUp, 'Prognosis']] as const).map(([to, Icon, label]) => (
+              <Link key={label} to={to} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700 hover:bg-slate-200"><Icon size={14} />{label}</Link>))}
+          </div>
+        </Panel>
+        <ActivityPanel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-5' : 'col-span-2 sm:col-span-6'} ppk={ppk} docs={s?.recentDocuments ?? []} />
+        {ppk && <Card className={cn(GLASS, 'h-full min-w-0 p-4 col-span-2 sm:col-span-6 sm:p-5 xl:col-span-5')}><TodoList today={today} tasks={o.tasks} title={<h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><ListTodo size={18} /></span> To Do List</h2>} /></Card>}
+        {ppk && h && <KalenderMendatangPanel className="col-span-2 sm:col-span-6 xl:col-span-7" upcoming={h.upcoming} today={today} canAdd={!!access?.perms.includes('write')} />}
+        <Panel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-12' : 'col-span-2 sm:col-span-6'} icon={FilePlus2} title="Dokumen Terbaru" to="/archive">
+          {s?.recentDocuments.length ? <ul className="divide-y divide-slate-100">{s.recentDocuments.map((d) => (
+            <li key={d.id} className="flex items-center gap-3 py-2">
+              <Link to={`/documents/${d.id}`} className="min-w-0 flex-1"><div className="truncate text-sm font-medium hover:underline">{d.title}</div><div className="text-xs text-slate-500">{d.category_name} · {formatDateTime(d.created_at)}</div></Link>
+              <Badge tone={STATUS_TONE[d.status]}>{STATUS_LABEL[d.status]}</Badge>
+            </li>))}</ul> : <Empty>Belum ada dokumen. Mulai dari “Buat Surat”.</Empty>}
+          {admin && !!s?.favoriteTemplates.length && <div className="mt-3 border-t border-slate-100 pt-3">
+            <div className="mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-500"><Star size={13} className="text-amber-500" /> Template favorit</div>
+            <div className="flex flex-wrap gap-2">{s.favoriteTemplates.map((f) => <Button key={f.id} size="sm" variant="outline" onClick={() => navigate(`/generator?template=${f.id}`)}>{f.name}</Button>)}</div>
+          </div>}
+        </Panel>
       </div>
     </Page>
   );
