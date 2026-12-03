@@ -183,6 +183,8 @@ export interface UndanganSummary { id: string; title: string; letter_number: str
 export type SignKind = 'paraf' | 'ttd' | 'ttd_basah';
 /** by: akun yang membubuhkan atas nama pemilik paraf (administrator); kosong bila dibubuhkan sendiri. */
 export interface Signoff { user_id: string; user_name: string; kind: SignKind; created_at: string; by?: string }
+/** Tanda tangan di tampungan bersama (modul Tempel TTD). */
+export interface BankSignature { id: string; nama: string; jabatan: string; created_by_name: string; created_at: string; data_url: string }
 export interface Specimen { id: string; user_id: string; user_name: string; kind: 'paraf' | 'ttd'; created_at: string; data_url?: string }
 export interface UndanganDetail { document: DocumentRecord; form: InvitationForm; number: { id: string; number_text: string; number_date: string; status: string; source?: string } | null; pages: string[]; signoffs: Signoff[]; paraf_ready?: string[] }
 

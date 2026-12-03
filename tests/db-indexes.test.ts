@@ -8,7 +8,7 @@ describe('migrasi 17 (indeks)', () => {
     const db = openDatabase(':memory:');
     runMigrations(db);
     db.pragma('user_version = 16');
-    db.exec('DROP TABLE document_signoffs; DROP TABLE signature_specimens'); // v18 dijalankan ulang
+    db.exec('DROP TABLE document_signoffs; DROP TABLE signature_specimens; DROP TABLE signature_bank'); // v18–v19 dijalankan ulang
     for (const i of ['idx_audit_entity', 'idx_ppk_agenda_asg_user', 'idx_ppk_tasks_assignee', 'idx_ppk_contracts_program', 'idx_ppk_bl_account']) db.exec(`DROP INDEX ${i}`);
     db.prepare("INSERT INTO audit_log (id, at, actor_name, action, entity, entity_id) VALUES ('a1','t','x','ppk.agenda.create','ppk_agendas','g1')").run();
     expect(runMigrations(db)).toBe(LATEST_SCHEMA);
