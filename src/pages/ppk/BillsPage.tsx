@@ -22,7 +22,7 @@ import { budgetLabel } from '@shared/ppk/budget';
 import { activePpk } from '@shared/ppk/master';
 import { proposeTax, type FakturCode } from '@shared/ppk/tax';
 import { jakartaToday } from '@shared/date';
-import type { BillPackageResult, CheckStatus } from '@shared/ppk/billPackage';
+import { pageRanges, type BillPackageResult, type CheckStatus } from '@shared/ppk/billPackage';
 import {
   BILL_STATUS_LABEL, PAYMENT_CHANNELS, billStage, fundingOrder, splitByRemaining,
   type Bill, type BillFundingRow, type BillFundingView, type BillInput, type BillStatus, type PaymentChannel, type PaymentInput
@@ -173,16 +173,22 @@ function PackageReport({ r }: { r: BillPackageResult }) {
         <ul className="mt-1 flex flex-wrap gap-1.5">
           {r.completeness.filter((d) => d.required || d.present).map((d) => {
             const at = r.docs.filter((x) => x.kind === d.kind).map((x) => `${x.file}, hal. ${x.pages.join(', ')}`).join('; ');
+            // Kuning: dikenali dari nama file saja, atau belum terbaca tapi mungkin ada di halaman hasil pindai.
+            const unsure = d.present ? d.by_name : d.maybe_scanned;
             return (
               <li key={d.kind} title={at || undefined} className={cn('rounded-full border px-2 py-0.5 text-xs',
-                d.present ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800')}>
-                <span aria-hidden>{d.present ? '✓ ' : '✗ '}</span>{d.label}<span className="sr-only">{d.present ? ' ada' : ' belum ada'}</span>{!d.required && ' (tidak wajib)'}
+                unsure ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : d.present ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800')}>
+                <span aria-hidden>{d.present ? '✓ ' : unsure ? '? ' : '✗ '}</span>{d.label}
+                <span className="sr-only">{d.present ? ' ada' : unsure ? ' belum terbaca' : ' belum ada'}</span>
+                {d.present && d.by_name && ' (dari nama file)'}{!d.present && unsure && ' (cek halaman pindai)'}{!d.required && ' (tidak wajib)'}
               </li>
             );
           })}
         </ul>
       </div>
-      {!!r.unread.length && <p className="text-amber-800">Tidak terbaca: {r.unread.join('; ')}.</p>}
+      {!!r.unread.length && <p className="text-red-700">Tidak bisa dibuka: {r.unread.join('; ')}.</p>}
+      {!!r.scanned.length && <p className="text-amber-800">Halaman hasil pindai, isinya tidak terbaca (periksa dan isi manual): {r.scanned.map((x) => `${x.file} hal. ${pageRanges(x.pages)}`).join('; ')}.</p>}
       <ul className="space-y-1">
         {r.checks.map((c, i) => (
           <li key={i} className="flex gap-2">
