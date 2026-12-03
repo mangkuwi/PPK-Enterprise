@@ -44,6 +44,9 @@ export const GROUPS: NavGroup[] = [
   { label: null, sections: ['prognosis', 'pengaturan'] }
 ];
 
+/** Menu yang hanya tampil (dan hanya bisa dibuka) untuk Administrator. */
+export const ADMIN_ONLY = ['buat', 'template'];
+
 export const sectionByKey = (key: string) => SECTIONS.find((s) => s.key === key)!;
 
 /** Bagian yang memuat path ini. Pola diakhiri `$` = path persis; selain itu awalan per segmen. */

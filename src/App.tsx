@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { Sidebar } from './components/layout/Sidebar';
+import { AdminOnly } from './features/AdminOnly';
 import { TopBar } from './components/layout/TopBar';
 import DashboardPage from './pages/DashboardPage';
 const TemplatesPage = lazy(() => import('./pages/TemplatesPage'));
@@ -47,23 +48,23 @@ export default function App() {
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Memuat…</div>}>
         <Routes>
           <Route path="/" element={<DashboardPage />} />
-          <Route path="/generator" element={<GeneratorPage />} />
-          <Route path="/templates" element={<TemplatesPage />} />
-          <Route path="/templates/new" element={<TemplateEditorPage />} />
-          <Route path="/templates/:id" element={<TemplateEditorPage />} />
+          <Route path="/generator" element={<AdminOnly><GeneratorPage /></AdminOnly>} />
+          <Route path="/templates" element={<AdminOnly><TemplatesPage /></AdminOnly>} />
+          <Route path="/templates/new" element={<AdminOnly><TemplateEditorPage /></AdminOnly>} />
+          <Route path="/templates/:id" element={<AdminOnly><TemplateEditorPage /></AdminOnly>} />
           <Route path="/archive" element={<ArchivePage />} />
           <Route path="/documents/:id" element={<DocumentPage />} />
           <Route path="/undangan" element={<InvitationPage />} />
           <Route path="/undangan/:id" element={<InvitationPage />} />
           <Route path="/tanda-tangan" element={<SignaturePage />} />
           <Route path="/tempel-ttd" element={<StampPdfPage />} />
-          <Route path="/importer" element={<ImporterUploadPage />} />
-          <Route path="/importer/analyze" element={<ImporterUploadPage pendingOnly />} />
-          <Route path="/importer/review" element={<ImporterLatestPage />} />
-          <Route path="/importer/review/:id" element={<ImporterReviewPage />} />
-          <Route path="/importer/preview" element={<ImporterLatestPage tab="compare" />} />
-          <Route path="/importer/templates" element={<ImportListPage mode="templates" />} />
-          <Route path="/importer/history" element={<ImportListPage mode="history" />} />
+          <Route path="/importer" element={<AdminOnly><ImporterUploadPage /></AdminOnly>} />
+          <Route path="/importer/analyze" element={<AdminOnly><ImporterUploadPage pendingOnly /></AdminOnly>} />
+          <Route path="/importer/review" element={<AdminOnly><ImporterLatestPage /></AdminOnly>} />
+          <Route path="/importer/review/:id" element={<AdminOnly><ImporterReviewPage /></AdminOnly>} />
+          <Route path="/importer/preview" element={<AdminOnly><ImporterLatestPage tab="compare" /></AdminOnly>} />
+          <Route path="/importer/templates" element={<AdminOnly><ImportListPage mode="templates" /></AdminOnly>} />
+          <Route path="/importer/history" element={<AdminOnly><ImportListPage mode="history" /></AdminOnly>} />
           <Route path="/bank-nomor" element={<BankNomorPage />} />
           <Route path="/penomoran" element={<NumberingDashboardPage />} />
           <Route path="/penomoran/pengaturan" element={<NumberingSettingsPage />} />

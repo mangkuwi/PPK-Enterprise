@@ -7,6 +7,7 @@ import { Badge, Card, Empty, STATUS_LABEL, STATUS_TONE } from '@/components/ui/c
 import { PpkGate } from '@/features/ppk/PpkGate';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { useActor } from '@/features/numbering/NumberingContext';
+import { useIsAdmin } from '@/features/AdminOnly';
 import { AgendaCalendar, shortDate, timeText } from '@/features/ppk/AgendaViews';
 import { TodoList } from '@/features/ppk/TodoList';
 import { useAsync } from '@/hooks/useAsync';
@@ -294,6 +295,7 @@ export default function DashboardPage() {
   const mine = o.tasks.data?.filter((x) => x.status === 'berjalan' && x.assignee_user_id === access?.user_id);
   const s = stats.data;
   const { actor } = useActor();
+  const { admin } = useIsAdmin();
   const agendaDays = new Map<string, number>();
   for (const a of [...todayList, ...(h?.upcoming ?? [])]) if (a.status !== 'dibatalkan') agendaDays.set(a.agenda_date, (agendaDays.get(a.agenda_date) ?? 0) + 1);
 
@@ -330,7 +332,7 @@ export default function DashboardPage() {
                 <Link to={`/documents/${d.id}`} className="min-w-0 flex-1"><div className="truncate text-sm font-medium hover:underline">{d.title}</div><div className="text-xs text-slate-500">{d.category_name} · {formatDateTime(d.created_at)}</div></Link>
                 <Badge tone={STATUS_TONE[d.status]}>{STATUS_LABEL[d.status]}</Badge>
               </li>))}</ul> : <Empty>Belum ada dokumen. Mulai dari “Buat Surat”.</Empty>}
-            {!!s?.favoriteTemplates.length && <div className="mt-3 border-t border-slate-100 pt-3">
+            {admin && !!s?.favoriteTemplates.length && <div className="mt-3 border-t border-slate-100 pt-3">
               <div className="mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-500"><Star size={13} className="text-amber-500" /> Template favorit</div>
               <div className="flex flex-wrap gap-2">{s.favoriteTemplates.map((f) => <Button key={f.id} size="sm" variant="outline" onClick={() => navigate(`/generator?template=${f.id}`)}>{f.name}</Button>)}</div>
             </div>}
@@ -343,7 +345,7 @@ export default function DashboardPage() {
           <Panel icon={Zap} title="Quick Access">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4">
               {([['/generator?cat=ND', FileText, 'Buat Nota Dinas', 'bg-blue-50 text-blue-700'], ['/generator', Mail, 'Buat Surat', 'bg-violet-50 text-violet-700'],
-                ['/ppk/rekonsiliasi', TrendingUp, 'Input SAKTI', 'bg-emerald-50 text-emerald-700'], ['/ppk/laporan', Gauge, 'Prognosis', 'bg-orange-50 text-orange-700']] as const).map(([to, Icon, label, c]) => (
+                ['/ppk/rekonsiliasi', TrendingUp, 'Input SAKTI', 'bg-emerald-50 text-emerald-700'], ['/ppk/laporan', Gauge, 'Prognosis', 'bg-orange-50 text-orange-700']] as const).filter(([to]) => admin || !to.startsWith('/generator')).map(([to, Icon, label, c]) => (
                 <Link key={label} to={to} className={cn('flex flex-col items-center gap-1.5 rounded-2xl px-2 py-3 text-center text-sm font-semibold transition hover:-translate-y-1 hover:shadow-md', c)}><Icon size={24} />{label}</Link>
               ))}
             </div>
