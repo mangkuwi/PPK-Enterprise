@@ -13,6 +13,7 @@ import { onDocumentDeleting, onDocumentStatus } from '../numbering/integration';
 import { renditionFrom } from '../importer-service';
 import { Zip } from '../ooxml/zip';
 import { buildInvitationDocx, type SignImage, type Signs } from './docx';
+import { trimSign } from './trim';
 import { parseImage } from '../image';
 
 const register = (db: DB) => getRegister(db, 'SURAT_KELUAR');
@@ -75,7 +76,7 @@ function voidSignoffs(db: DB, id: string, reason: string, keepHash: string | nul
 const specimenImage = (db: DB, specimenId: string | null): SignImage | null => {
   const r = specimenId ? db.prepare('SELECT mime, image FROM signature_specimens WHERE id=?').get(specimenId) as { mime: string; image: Uint8Array } | undefined : undefined;
   const img = r && parseImage(`data:${r.mime};base64,${Buffer.from(r.image).toString('base64')}`);
-  return img && (img.type === 'png' || img.type === 'jpg') ? { data: img.data, type: img.type, width: img.width, height: img.height } : null;
+  return img && (img.type === 'png' || img.type === 'jpg') ? trimSign({ data: img.data, type: img.type, width: img.width, height: img.height }) : null;
 };
 function signsFor(db: DB, f: InvitationForm, valid: SignoffRow[]): Signs {
   const paraf = parafRows(f).map((p) => { const s = p.user_id && valid.find((x) => x.kind === 'paraf' && x.user_id === p.user_id); return s ? specimenImage(db, s.specimen_id) : null; });

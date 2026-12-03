@@ -96,10 +96,18 @@ function ttdSpace(xml: string, sect: string, ttd: SignImage | null): string {
   if (t < 0 || p < 0 || xml.slice(p + 5, p + 5 + pPr.length) !== pPr) throw new Error('Template undangan rusak: paragraf tanda tangan tidak ditemukan.');
   const page = Number(/<w:pgSz w:w="(\d+)"/.exec(sect)?.[1] ?? 12240);
   const margins = Number(/<w:pgMar[^>]*w:right="(\d+)"/.exec(sect)?.[1] ?? 820) + Number(/<w:pgMar[^>]*w:left="(\d+)"/.exec(sect)?.[1] ?? 860);
-  const width = ttd ? Math.round((Math.min((5 * EMU_CM) / ttd.width, (1.8 * EMU_CM) / ttd.height) * ttd.width) / 635) : 0; // EMU → twip
+  const k = ttd ? Math.min((5 * EMU_CM) / ttd.width, (1.8 * EMU_CM) / ttd.height) / 635 : 0; // EMU → twip
+  const width = ttd ? Math.round(ttd.width * k) : 0; const height = ttd ? Math.round(ttd.height * k) : 0;
   const right = Math.max(0, Math.round((page - margins - 5670 - width) / 2));
-  const own = `<w:pPr><w:spacing w:before="0" w:after="0" w:line="1020" w:lineRule="atLeast"/><w:ind w:left="5670" w:right="${right}"/><w:jc w:val="${ttd ? 'right' : 'center'}"/></w:pPr>`;
-  return xml.slice(0, p + 5) + own + xml.slice(p + 5 + pPr.length);
+  // Dengan gambar: sisa ruang 1,8 cm ditaruh di bawah gambar (bukan di atasnya) agar tanda tangan berada di tengah antara jabatan dan nama.
+  const spacing = ttd ? `<w:spacing w:before="160" w:after="${Math.max(0, 1020 - height)}"/>` : '<w:spacing w:before="0" w:after="0" w:line="1020" w:lineRule="atLeast"/>';
+  const own = `<w:pPr>${spacing}<w:ind w:left="5670" w:right="${right}"/><w:jc w:val="${ttd ? 'right' : 'center'}"/></w:pPr>`;
+  const out = xml.slice(0, p + 5) + own + xml.slice(p + 5 + pPr.length);
+  // Baris kosong sebelum tanda tangan dipindah ke sesudahnya: jarak jabatan–tanda tangan dan tanda tangan–nama jadi seimbang (tanda tangan di tengah).
+  const b = out.lastIndexOf('<w:p>', p - 1); const blank = out.slice(b, p);
+  if (b < 0 || blank.includes('<w:t') || !blank.endsWith('</w:p>')) return out;
+  const end = out.indexOf('</w:p>', p) + '</w:p>'.length;
+  return out.slice(0, b) + out.slice(p, end) + blank + out.slice(end);
 }
 
 export function buildInvitationDocx(f: InvitationForm, nomor: { number_text: string; number_date: string } | null, signs: Signs = { paraf: [], ttd: null }): BuiltInvitation {
@@ -110,7 +118,9 @@ export function buildInvitationDocx(f: InvitationForm, nomor: { number_text: str
   const o = outputs(f);
   const groups = cleanGroups(f.penerima);
 
-  const surat = ttdSpace(keep(inner(doc, 'SURAT'), 'DAFTAR_BADAN', o.daftarDiBadan), sect, signs.ttd);
+  // Gambar paraf rata tengah di kolom Paraf.
+  const surat = ttdSpace(keep(inner(doc, 'SURAT'), 'DAFTAR_BADAN', o.daftarDiBadan), sect, signs.ttd)
+    .replace(/<w:pStyle w:val="BodyText"\/>((?:(?!<\/w:p>)[\s\S])*?\{\{PARAF\.TTD\}\})/, '<w:pStyle w:val="BodyText"/><w:jc w:val="center"/>$1');
   const parts: Array<[string, string]> = [];
   // Tabel paraf mengapung di kiri blok tanda tangan. Nama penanda tangan dipaksa mulai di bawah tabel (pemutus "clear" dalam
   // paragraf 1 pt) agar tidak ikut membungkus tabel dan bergeser bila tabel paraf lebih tinggi dari ruang tanda tangan.
