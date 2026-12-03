@@ -59,7 +59,7 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
 
   return (<>
     {phone && mobileOpen && <div className="fixed inset-0 z-40 bg-slate-900/50" onClick={onClose} aria-hidden />}
-    <aside className={cn('flex shrink-0 flex-col bg-gradient-to-b from-[#0b1d4a] to-[#0a2a6b] text-slate-200 transition-[width,transform] duration-150', collapsed ? 'w-16' : 'w-64', !phone && 'relative',
+    <aside className={cn('flex shrink-0 flex-col bg-gradient-to-b from-[#0b1d4a] to-[#0a2a6b] text-slate-200 transition-[width,transform] duration-150', collapsed ? 'w-16' : 'w-64', !phone && 'relative', 'overflow-hidden',
       phone && 'fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] shadow-2xl', phone && !mobileOpen && 'invisible -translate-x-full')} aria-label="Navigasi utama">
       <div className={cn('relative z-10 flex items-center gap-1 py-4', collapsed ? 'flex-col px-2' : 'px-3')}>
         <BrandLogos compact={collapsed} />
@@ -91,8 +91,8 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
           );
         })}
       </nav>
-      {/* Ilustrasi di bawah menu, tidak menimpa tulisan; tingginya ikut tinggi layar dan menu yang panjang bisa digulir. */}
-      {!collapsed && <img src={satelliteArt} alt="" aria-hidden decoding="async" className="pointer-events-none h-[clamp(56px,14vh,200px)] w-full shrink-0 select-none object-contain object-bottom [mask-image:linear-gradient(to_right,transparent,#000_22%,#000_78%,transparent)]" />}
+      {/* Ilustrasi jadi latar transparan di belakang menu: tidak memakan tinggi, jadi menu tidak perlu digulir. Redup supaya tulisan tetap jelas. */}
+      {!collapsed && <img src={satelliteArt} alt="" aria-hidden decoding="async" className="pointer-events-none absolute inset-x-0 bottom-7 h-[clamp(120px,30vh,260px)] w-full select-none object-contain object-bottom opacity-25 [mask-image:linear-gradient(to_right,transparent,#000_22%,#000_78%,transparent)]" />}
       {!collapsed && <div className="relative z-10 flex items-center justify-between border-t border-white/10 py-1 pl-5 pr-2 text-[11px] text-slate-400">{serverUser ? 'Terhubung ke server PPK' : 'Data tersimpan lokal · offline'}{!phone && toggle}</div>}
     </aside>
   </>);
