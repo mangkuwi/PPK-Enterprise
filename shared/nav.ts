@@ -14,7 +14,7 @@ export const SECTIONS: NavSection[] = [
     { to: '/ppk/agenda', label: 'Agenda' }, { to: '/ppk/kotak-masuk', label: 'Kotak Masuk WhatsApp' }]),
   sec('buat', 'Buat Surat / Dokumen', '/generator', ['/generator']),
   sec('undangan', 'Surat Undangan', '/undangan', ['/undangan']),
-  sec('tempel', 'Tempel Tanda Tangan', '/tempel-ttd', ['/tempel-ttd']),
+  sec('tempel', 'Tempel TTD & Edit PDF', '/tempel-ttd', ['/tempel-ttd']),
   sec('dokumen', 'Dokumen & Arsip', '/archive', ['/archive', '/documents'], [
     { to: '/archive', label: 'Semua' }, { to: '/archive?status=draft', label: 'Draf & Riwayat' }, { to: '/archive?status=final', label: 'Final (Arsip)' }]),
   sec('template', 'Template', '/templates', ['/templates', '/importer'], [

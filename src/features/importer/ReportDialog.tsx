@@ -8,13 +8,15 @@ import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
 import type { ValidationReport, VisualCompareResult } from '@shared/importer';
+import { textRun, type TextRun } from '@shared/pdfStamp';
 
 // ?v=2: browser yang pernah menerima worker dengan tipe salah (server lama) menyimpannya setahun; alamat baru melewati cache itu.
 pdfjs.GlobalWorkerOptions.workerSrc = `${workerUrl}?v=2`;
 
 const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-export async function renderPages(data: string | Uint8Array, scale: number): Promise<HTMLCanvasElement[]> {
+/** `runs` (opsional) diisi tulisan per halaman, untuk Edit PDF. */
+export async function renderPages(data: string | Uint8Array, scale: number, runs?: TextRun[][]): Promise<HTMLCanvasElement[]> {
   // slice: pdfjs memindahkan buffer ke worker, salinan menjaga byte milik pemanggil tetap utuh
   const doc = await pdfjs.getDocument({ data: typeof data === 'string' ? b64(data) : data.slice() }).promise;
   const out: HTMLCanvasElement[] = [];
@@ -25,6 +27,16 @@ export async function renderPages(data: string | Uint8Array, scale: number): Pro
     c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
     await page.render({ canvasContext: c.getContext('2d') as CanvasRenderingContext2D, viewport: vp, canvas: c }).promise;
     out.push(c);
+    if (runs) {
+      const v1 = page.getViewport({ scale: 1 }); const tc = await page.getTextContent();
+      // nama font asli baru tersedia setelah render; tanpa nama, gaya ditebak dari keluarga huruf pdfjs
+      const name = (id: string) => {
+        let f: { name?: string; loadedName?: string; fallbackName?: string; bold?: boolean; black?: boolean } = {};
+        try { f = page.commonObjs.get(id) ?? {}; } catch { /* belum dimuat: pakai keluarga huruf saja */ }
+        return [f.name, f.loadedName, f.fallbackName, tc.styles[id]?.fontFamily, f.bold || f.black ? 'Bold' : ''].filter(Boolean).join(' ');
+      };
+      runs.push(tc.items.flatMap((it) => ('str' in it ? [textRun(it.str, it.transform, it.width, v1.transform, v1.width, v1.height, name(it.fontName))] : [])).filter((r): r is TextRun => !!r));
+    }
   }
   return out;
 }
