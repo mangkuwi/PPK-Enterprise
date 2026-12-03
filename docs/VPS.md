@@ -121,6 +121,34 @@ cd /opt/ppk && git pull && cd deploy && docker compose up -d --build
 
 Staf perlu masuk lagi setelah pembaruan (sesi disimpan di memori server).
 
+### Pembaruan otomatis (penyiapan sekali)
+
+Setelah ini, setiap perubahan di cabang `claude/project-thread-4uz3y2` membuat VPS memperbarui diri sendiri
+(workflow **Perbarui VPS**, sekitar 5–20 menit). Kunci yang dipakai GitHub hanya boleh menjalankan
+`deploy/perbarui.sh`, tidak bisa dipakai untuk masuk ke VPS.
+
+1. Di terminal VPS (sebagai root), tempel dan jalankan:
+
+   ```
+   cd /opt/ppk && git pull
+   ssh-keygen -t ed25519 -N "" -C github-perbarui -f ~/.ssh/github_perbarui
+   echo "command=\"sh /opt/ppk/deploy/perbarui.sh\",restrict $(cat ~/.ssh/github_perbarui.pub)" >> ~/.ssh/authorized_keys
+   cat ~/.ssh/github_perbarui
+   ```
+
+   Salin semua teks yang muncul terakhir, dari `-----BEGIN OPENSSH PRIVATE KEY-----` sampai
+   `-----END OPENSSH PRIVATE KEY-----`.
+2. Di GitHub buka repositori → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**,
+   buat tiga secret:
+   - `VPS_HOST` = domain VPS, misalnya `ppk-satelit.tech`
+   - `VPS_USER` = `root`
+   - `VPS_SSH_KEY` = teks kunci yang disalin di langkah 1
+3. Kembali ke terminal VPS, hapus salinan kunci rahasia: `rm ~/.ssh/github_perbarui`
+4. Uji: GitHub → **Actions** → **Perbarui VPS** → **Run workflow**. Centang hijau = VPS sudah terbaru dan situs terbuka.
+
+Memakai Gateway WhatsApp? Tambahkan baris `COMPOSE_PROFILES=whatsapp` di `deploy/.env` agar gateway ikut diperbarui.
+Untuk mematikan pembaruan otomatis, hapus secret `VPS_SSH_KEY`.
+
 ## Gateway WhatsApp (opsional)
 
 1. Isi bagian Gateway di `.env` (`GATEWAY_DB_PASSWORD` dan `GATEWAY_API_KEY` buat dengan `openssl rand -hex 32`;
