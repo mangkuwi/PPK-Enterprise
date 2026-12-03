@@ -84,8 +84,12 @@ export function registerInvitationHandlers() {
   handle('tandatangan:revoke', z.object({ id: S.id, reason: t(500) }), ({ id, reason }) => { sig.revokeSpecimen(db(), actor(), id, reason); return true; });
   handle('tandatangan:all', S.empty, () => sig.allSpecimens(db(), actor()));
   // Modul Tempel TTD: PDF tidak disimpan, hanya pemakaian spesimen yang dicatat.
-  handle('tandatangan:stamped', z.object({ specimen_ids: z.array(S.id).max(100), other_images: z.number().int().min(0).max(100), filename: t(300), pages: z.array(z.number().int().min(1)).max(100) }),
+  handle('tandatangan:stamped', z.object({ specimen_ids: z.array(S.id).max(100), bank_ids: z.array(S.id).max(100).default([]), other_images: z.number().int().min(0).max(100), filename: t(300), pages: z.array(z.number().int().min(1)).max(100) }),
     (i) => { const a = actor(); if (!a) throw new Error('Masuk dulu.'); sig.logStamp(db(), a, i); return true; });
+  const signedIn = () => { const a = actor(); if (!a) throw new Error('Masuk dulu.'); return a; };
+  handle('tandatangan:bank', S.empty, () => { signedIn(); return sig.bankList(db()); });
+  handle('tandatangan:bankAdd', z.object({ nama: t(200), jabatan: t(300), data_url: z.string().max(1_500_000) }), (i) => sig.bankAdd(db(), signedIn(), i));
+  handle('tandatangan:bankArchive', z.object({ id: S.id, reason: t(500) }), ({ id, reason }) => { sig.bankArchive(db(), signedIn(), id, reason); return true; });
   handle('undangan:get', z.object({ id: S.id }), ({ id }) => inv.getInvitation(db(), id));
   handle('undangan:save', z.object({ id: S.id.nullish(), form, number_record_id: S.id.nullable() }), (i) => inv.saveInvitation(db(), actor(), { id: i.id, form: i.form, number_record_id: i.number_record_id }));
   handle('undangan:setStatus', z.object({ id: S.id, status: z.enum(['draft', 'review', 'final']), reason: t(1000).optional() }), async (i) => {

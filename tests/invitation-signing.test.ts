@@ -13,7 +13,7 @@ import { listAgendas } from '../electron/main/ppk/agenda';
 import { getDocumentDocx } from '../electron/main/importer-service';
 import { Zip } from '../electron/main/ooxml/zip';
 import { approveInvitation, getInvitation, listInvitations, noteCancellation, parafInvitation, previewInvitationDocx, saveInvitation, setInvitationStatus } from '../electron/main/invitation/service';
-import { allSpecimens, logStamp, mySpecimens, revokeSpecimen, uploadSpecimen } from '../electron/main/invitation/specimens';
+import { allSpecimens, bankAdd, bankArchive, bankList, logStamp, mySpecimens, revokeSpecimen, uploadSpecimen } from '../electron/main/invitation/specimens';
 import { agendasFromInvitation, cancelInvitationAgendas } from '../electron/main/invitation/agenda';
 import { emptyInvitation, icsFor, nameMatches, type InvitationForm } from '../shared/invitation';
 
@@ -178,5 +178,26 @@ describe('Tempel TTD: catatan pemakaian', () => {
     expect(JSON.parse(row.detail_json)).toMatchObject({ specimen_ids: [s.id], filename: 'BA.pdf', pages: [2] });
     revokeSpecimen(db, budi, s.id, 'ganti');
     expect(() => logStamp(db, budi, i)).toThrow(/tidak ditemukan/);
+  });
+});
+
+describe('Tempel TTD: tampungan bersama (v19)', () => {
+  it('hanya administrator yang menambah/mengarsipkan; semua dapat memakai; tidak bisa dihapus atau diubah', () => {
+    expect(() => bankAdd(db, budi, { nama: 'Mohamad Sobari', jabatan: 'PPK', data_url: png() })).toThrow(/administrator/);
+    expect(() => bankAdd(db, admin, { nama: ' ', jabatan: '', data_url: png() })).toThrow(/nama/);
+    expect(() => bankAdd(db, admin, { nama: 'X', jabatan: '', data_url: 'data:image/png;base64,AAAA' })).toThrow(/PNG atau JPG/);
+    const id = bankAdd(db, admin, { nama: 'Mohamad Sobari', jabatan: 'PPK', data_url: png() });
+    expect(bankList(db)).toMatchObject([{ id, nama: 'Mohamad Sobari', jabatan: 'PPK' }]);
+    expect(bankList(db)[0].data_url).toMatch(/^data:image\/png;base64,/);
+    logStamp(db, citra, { specimen_ids: [], bank_ids: [id], other_images: 0, filename: 'BA.pdf', pages: [1] });
+    expect(JSON.parse((db.prepare("SELECT detail_json FROM audit_log WHERE action='signature.stamp'").get() as { detail_json: string }).detail_json)).toMatchObject({ bank_ids: [id] });
+    expect(() => db.prepare('DELETE FROM signature_bank WHERE id=?').run(id)).toThrow(/tidak boleh dihapus/);
+    expect(() => db.prepare("UPDATE signature_bank SET nama='Lain' WHERE id=?").run(id)).toThrow(/diarsipkan sekali/);
+    expect(() => bankArchive(db, budi, id, 'pindah')).toThrow(/administrator/);
+    expect(() => bankArchive(db, admin, id, ' ')).toThrow(/alasan/);
+    bankArchive(db, admin, id, 'pindah tugas');
+    expect(bankList(db)).toEqual([]);
+    expect(() => bankArchive(db, admin, id, 'lagi')).toThrow(/sudah diarsipkan/);
+    expect(() => logStamp(db, citra, { specimen_ids: [], bank_ids: [id], other_images: 0, filename: 'BA.pdf', pages: [1] })).toThrow(/diarsipkan/);
   });
 });

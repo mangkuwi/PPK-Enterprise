@@ -23,7 +23,7 @@ import type { ActivityItem } from '@shared/ppk/activity';
 import type { AgendaMessage } from '@shared/ppk/agendaMessage';
 import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryRow, AgendaHome, AgendaInput, InboxCategory, InvitationDetail, InvitationFile, InvitationRow, InvitationStatus } from '@shared/ppk/agenda';
 import type { DeliveryLog, Recipient } from '@shared/whatsapp';
-import type { InvitationForm, PenerimaGroup, Specimen, UndanganDetail, UndanganSummary } from '@shared/invitation';
+import type { BankSignature, InvitationForm, PenerimaGroup, Specimen, UndanganDetail, UndanganSummary } from '@shared/invitation';
 import type { ZoomMeeting, ZoomMeetingInput } from '@shared/zoom';
 
 export interface PpkServerConf { host: string; port: number; database: string; user: string; password: string }
@@ -178,7 +178,10 @@ export const api = {
     upload: (kind: 'paraf' | 'ttd', data_url: string) => call<Specimen>('tandatangan:upload', { kind, data_url }),
     revoke: (id: string, reason: string) => call<boolean>('tandatangan:revoke', { id, reason }),
     all: () => call<Specimen[]>('tandatangan:all'),
-    stamped: (i: { specimen_ids: string[]; other_images: number; filename: string; pages: number[] }) => call<boolean>('tandatangan:stamped', i)
+    stamped: (i: { specimen_ids: string[]; bank_ids: string[]; other_images: number; filename: string; pages: number[] }) => call<boolean>('tandatangan:stamped', i),
+    bank: () => call<BankSignature[]>('tandatangan:bank'),
+    bankAdd: (nama: string, jabatan: string, data_url: string) => call<string>('tandatangan:bankAdd', { nama, jabatan, data_url }),
+    bankArchive: (id: string, reason: string) => call<boolean>('tandatangan:bankArchive', { id, reason })
   },
   numbering: {
     whoami: () => call<{ actor: Actor | null; users: AppUser[]; setup: boolean }>('numbering:whoami'),

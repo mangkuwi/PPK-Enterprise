@@ -957,6 +957,24 @@ CREATE TRIGGER trg_signoffs_noupd BEFORE UPDATE ON document_signoffs
   WHEN OLD.voided_at IS NOT NULL OR NEW.voided_at IS NULL OR NEW.id <> OLD.id OR NEW.document_id <> OLD.document_id OR NEW.user_id <> OLD.user_id
     OR NEW.kind <> OLD.kind OR NEW.content_sha256 <> OLD.content_sha256 OR NEW.created_at <> OLD.created_at OR NEW.specimen_id IS NOT OLD.specimen_id
   BEGIN SELECT RAISE(ABORT, 'Paraf/tanda tangan hanya dapat digugurkan sekali.'); END;`
+  },
+  {
+    version: 19,
+    name: 'signature_bank',
+    sql: `
+-- Tampungan tanda tangan bersama untuk modul Tempel TTD (disetujui pemilik 2026-12-03). Hanya menambah. Tidak dihapus/ditimpa, hanya diarsipkan sekali.
+CREATE TABLE signature_bank (
+  id TEXT PRIMARY KEY, nama TEXT NOT NULL, jabatan TEXT NOT NULL DEFAULT '',
+  mime TEXT NOT NULL CHECK (mime IN ('image/png','image/jpeg')),
+  image BLOB NOT NULL, sha256 TEXT NOT NULL,
+  created_by TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL,
+  archived_at TEXT, archived_by TEXT, archive_reason TEXT NOT NULL DEFAULT ''
+);
+CREATE TRIGGER trg_sigbank_nodel BEFORE DELETE ON signature_bank BEGIN SELECT RAISE(ABORT, 'Tanda tangan di tampungan tidak boleh dihapus; arsipkan.'); END;
+CREATE TRIGGER trg_sigbank_noupd BEFORE UPDATE ON signature_bank
+  WHEN OLD.archived_at IS NOT NULL OR NEW.archived_at IS NULL OR NEW.id <> OLD.id OR NEW.nama <> OLD.nama OR NEW.jabatan <> OLD.jabatan
+    OR NEW.image <> OLD.image OR NEW.sha256 <> OLD.sha256 OR NEW.mime <> OLD.mime OR NEW.created_at <> OLD.created_at OR NEW.created_by <> OLD.created_by
+  BEGIN SELECT RAISE(ABORT, 'Tanda tangan di tampungan hanya dapat diarsipkan sekali.'); END;`
   }
 ];
 

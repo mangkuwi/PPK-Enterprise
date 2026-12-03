@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, FileUp, ImagePlus, Trash2, X } from 'lucide-react';
+import { Archive, Download, FileUp, ImagePlus, Trash2, Upload, X } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Button } from '@/components/ui/button';
 import { Card, Empty, PageHeader } from '@/components/ui/card';
+import { Input } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { renderPages } from '@/features/importer/ReportDialog';
 import { useActor } from '@/features/numbering/NumberingContext';
@@ -12,8 +13,8 @@ import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
 import { stampedName, toPdfPlacement } from '@shared/pdfStamp';
 
-/** Gambar di tampungan: spesimen tersimpan (specimen_id) atau gambar lain yang hanya ada di halaman ini. */
-interface Img { key: string; label: string; data_url: string; ratio: number; specimen_id?: string }
+/** Gambar di tampungan: spesimen pribadi (specimen_id), tampungan bersama (bank_id), atau gambar lain yang hanya ada di halaman ini. */
+interface Img { key: string; label: string; sub?: string; data_url: string; ratio: number; specimen_id?: string; bank_id?: string }
 /** Satu TTD yang ditempel. Posisi dalam pecahan halaman (0–1), kiri-atas. */
 interface Stamp { id: number; img: Img; page: number; x: number; y: number; w: number; h: number }
 interface Doc { name: string; bytes: Uint8Array; pages: { url: string; ratio: number }[] }
@@ -26,9 +27,10 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 let seq = 0;
 
 export default function StampPdfPage() {
-  const { actor } = useActor();
-  const { toast } = useFeedback();
+  const { actor, isAdmin } = useActor();
+  const { toast, confirm } = useFeedback();
   const mine = useAsync(() => (actor ? api.tandatangan.mine() : Promise.resolve([])), [actor?.id]);
+  const shared = useAsync(() => (actor ? api.tandatangan.bank() : Promise.resolve([])), [actor?.id]);
   const [others, setOthers] = useState<Img[]>([]);
   const [saved, setSaved] = useState<Img[]>([]);
   const [pick, setPick] = useState<string | null>(null);
@@ -38,10 +40,12 @@ export default function StampPdfPage() {
 
   useEffect(() => {
     let live = true;
-    Promise.all((mine.data ?? []).filter((s) => s.data_url).map(async (s) => ({ key: s.id, specimen_id: s.id, label: s.kind === 'ttd' ? 'Tanda tangan saya' : 'Paraf saya', data_url: s.data_url!, ratio: await ratioOf(s.data_url!) })))
-      .then((l) => { if (live) { setSaved(l); setPick((p) => p ?? l.find((i) => i.label.startsWith('Tanda'))?.key ?? l[0]?.key ?? null); } }, () => undefined);
+    const own: Omit<Img, 'ratio'>[] = (mine.data ?? []).filter((s) => s.data_url).map((s) => ({ key: s.id, specimen_id: s.id, label: s.kind === 'ttd' ? 'Tanda tangan saya' : 'Paraf saya', data_url: s.data_url! }));
+    const bank: Omit<Img, 'ratio'>[] = (shared.data ?? []).map((b) => ({ key: b.id, bank_id: b.id, label: b.nama, sub: b.jabatan, data_url: b.data_url }));
+    Promise.all([...own, ...bank].map(async (i) => ({ ...i, ratio: await ratioOf(i.data_url) })))
+      .then((l) => { if (live) { setSaved(l); setPick((p) => (p && (p.startsWith('lain-') || l.some((i) => i.key === p)) ? p : l.find((i) => i.label.startsWith('Tanda'))?.key ?? l[0]?.key ?? null)); } }, () => undefined);
     return () => { live = false; };
-  }, [mine.data]);
+  }, [mine.data, shared.data]);
   const bank = [...saved, ...others];
   const chosen = bank.find((i) => i.key === pick) ?? null;
 
@@ -49,6 +53,32 @@ export default function StampPdfPage() {
     if (!f) return;
     if (!/^image\/(png|jpeg)$/.test(f.type)) return toast('Gambar harus PNG atau JPG.', 'error');
     try { const data_url = await readAs(f, 'readAsDataURL'); const img = { key: `lain-${++seq}`, label: f.name, data_url, ratio: await ratioOf(data_url) }; setOthers((o) => [...o, img]); setPick(img.key); }
+    catch (e) { toast(errMsg(e), 'error'); }
+  };
+
+  const form = useRef({ nama: '', jabatan: '', reason: '' });
+  const addShared = async (f?: File) => {
+    if (!f) return;
+    form.current = { nama: '', jabatan: '', reason: '' };
+    try {
+      const data_url = await readAs(f, 'readAsDataURL');
+      const ok = await confirm({ title: 'Simpan ke tampungan bersama?', confirmLabel: 'Simpan', message: <div className="space-y-2">
+        <img src={data_url} alt="Pratinjau tanda tangan" className="mx-auto h-20 max-w-full rounded border bg-white object-contain" />
+        <Input autoFocus placeholder="Nama pemilik tanda tangan (wajib)" onChange={(e) => { form.current.nama = e.target.value; }} />
+        <Input placeholder="Jabatan (boleh kosong)" onChange={(e) => { form.current.jabatan = e.target.value; }} />
+        <p className="text-xs text-muted-foreground">Semua akun yang masuk dapat memakainya, dan setiap pemakaian dicatat.</p></div> });
+      if (!ok) return;
+      const id = await api.tandatangan.bankAdd(form.current.nama, form.current.jabatan, data_url);
+      toast('Tanda tangan disimpan di tampungan bersama.', 'success'); setPick(id); shared.reload();
+    } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  const archiveShared = async (i: Img) => {
+    form.current.reason = '';
+    const ok = await confirm({ title: `Arsipkan tanda tangan ${i.label}?`, confirmLabel: 'Arsipkan', destructive: true, message: <div className="space-y-2">
+      <p>Tanda tangan tidak muncul lagi di tampungan. Datanya tetap tersimpan untuk riwayat.</p>
+      <Input autoFocus placeholder="Alasan (wajib), mis. pejabat sudah pindah" onChange={(e) => { form.current.reason = e.target.value; }} /></div> });
+    if (!ok) return;
+    try { await api.tandatangan.bankArchive(i.bank_id!, form.current.reason); toast('Tanda tangan diarsipkan.', 'success'); shared.reload(); }
     catch (e) { toast(errMsg(e), 'error'); }
   };
 
@@ -91,7 +121,7 @@ export default function StampPdfPage() {
       }
       const out = await pdf.save();
       // Pemakaian spesimen dicatat dulu (sama seperti di surat); PDF-nya sendiri tidak dikirim atau disimpan.
-      if (actor) await api.tandatangan.stamped({ specimen_ids: stamps.flatMap((s) => (s.img.specimen_id ? [s.img.specimen_id] : [])), other_images: stamps.filter((s) => !s.img.specimen_id).length, filename: doc.name.slice(0, 300), pages: [...new Set(stamps.map((s) => s.page + 1))].sort((a, b) => a - b) });
+      if (actor) await api.tandatangan.stamped({ specimen_ids: stamps.flatMap((s) => (s.img.specimen_id ? [s.img.specimen_id] : [])), bank_ids: stamps.flatMap((s) => (s.img.bank_id ? [s.img.bank_id] : [])), other_images: stamps.filter((s) => !s.img.specimen_id && !s.img.bank_id).length, filename: doc.name.slice(0, 300), pages: [...new Set(stamps.map((s) => s.page + 1))].sort((a, b) => a - b) });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([out as BlobPart], { type: 'application/pdf' }));
       a.download = stampedName(doc.name); document.body.append(a); a.click(); a.remove();
@@ -110,20 +140,30 @@ export default function StampPdfPage() {
             <div className="font-medium">1. Tampungan tanda tangan</div>
             <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
               {bank.map((i) => (
-                <button key={i.key} type="button" onClick={() => setPick(i.key)} aria-pressed={pick === i.key}
-                  className={cn('flex w-40 shrink-0 flex-col items-center gap-1 rounded-md border bg-white p-2 text-xs lg:w-auto', pick === i.key ? 'border-navy-600 ring-2 ring-navy-200' : 'hover:bg-muted')}>
-                  <img src={i.data_url} alt={i.label} className="h-14 max-w-full object-contain" />
-                  <span className="max-w-full truncate">{i.label}</span>
-                </button>
+                <div key={i.key} className="relative w-40 shrink-0 lg:w-auto">
+                  <button type="button" onClick={() => setPick(i.key)} aria-pressed={pick === i.key}
+                    className={cn('flex w-full flex-col items-center gap-1 rounded-md border bg-white p-2 text-xs', pick === i.key ? 'border-navy-600 ring-2 ring-navy-200' : 'hover:bg-muted')}>
+                    <img src={i.data_url} alt={i.label} className="h-14 max-w-full object-contain" />
+                    <span className="max-w-full truncate font-medium">{i.label}</span>
+                    {i.sub && <span className="max-w-full truncate text-muted-foreground">{i.sub}</span>}
+                  </button>
+                  {isAdmin && i.bank_id && <button type="button" aria-label={`Arsipkan tanda tangan ${i.label}`} title="Arsipkan" onClick={() => void archiveShared(i)}
+                    className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded text-slate-500 hover:bg-muted hover:text-red-700"><Archive size={14} /></button>}
+                </div>
               ))}
               {!bank.length && <p className="text-muted-foreground">Belum ada tanda tangan.</p>}
             </div>
+            {isAdmin && <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 hover:bg-muted">
+              <Upload size={14} /> Unggah ke tampungan bersama
+              <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => { void addShared(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>}
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 hover:bg-muted">
-              <ImagePlus size={14} /> Tambah gambar lain
+              <ImagePlus size={14} /> Pakai gambar sekali
               <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => { void addOther(e.target.files?.[0]); e.target.value = ''; }} />
             </label>
             <p className="text-xs text-muted-foreground">
-              Gambar lain hanya dipakai di halaman ini dan tidak disimpan. {actor ? <>Tanda tangan dan paraf Anda sendiri dikelola di <Link className="underline" to="/tanda-tangan">Paraf &amp; Tanda Tangan</Link>.</> : 'Masuk untuk memakai tanda tangan tersimpan Anda.'}
+              {isAdmin ? 'Tampungan bersama dipakai semua akun; hanya administrator yang menambah atau mengarsipkan. ' : 'Tampungan bersama diisi administrator. '}
+              "Pakai gambar sekali" tidak disimpan. {actor ? <>Tanda tangan dan paraf Anda sendiri dikelola di <Link className="underline" to="/tanda-tangan">Paraf &amp; Tanda Tangan</Link>.</> : 'Masuk untuk memakai tanda tangan tersimpan Anda.'}
             </p>
           </Card>
           <Card className="space-y-3 p-4 text-sm">
