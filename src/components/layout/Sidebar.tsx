@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { BarChart3, Building2, CalendarDays, Database, ChevronDown, ChevronsLeft, ChevronsRight, FilePlus2, FileSignature, Files, FileText, Hash, LayoutDashboard, Layers, Library, Receipt, Settings, Wallet, X, type LucideIcon, MailOpen, PenTool } from 'lucide-react';
 import { GROUPS, sectionByKey, sectionFor } from '@shared/nav';
@@ -31,6 +31,9 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
   const loc = useLocation();
   const { serverUser } = useActor();
   const current = sectionFor(loc.pathname)?.key;
+  const navRef = useRef<HTMLElement>(null);
+  // Menu aktif selalu terlihat (layar pendek / laci HP), tanpa menggeser halaman.
+  useEffect(() => { navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); }, [current, mobileOpen]);
   useEffect(() => { onClose(); }, [loc.pathname, loc.search]); // eslint-disable-line react-hooks/exhaustive-deps -- tutup laci setelah pindah halaman
   useEffect(() => { try { localStorage.setItem(KEY, collapsed ? '1' : '0'); localStorage.setItem(OPEN_KEY, JSON.stringify(open)); } catch { /* penyimpanan tidak tersedia */ } }, [collapsed, open]);
 
@@ -38,9 +41,10 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
     const s = sectionByKey(key); const Icon = ICON[key] ?? Layers; const on = current === key;
     return (
       <NavLink key={key} to={s.to} title={collapsed ? s.label : undefined} aria-label={s.label} aria-current={on ? 'page' : undefined}
-        className={cn('flex items-center gap-3 rounded-lg px-3 text-sm transition-colors', sub && !collapsed ? 'py-1.5 pl-9' : 'py-2.5 font-medium', collapsed && 'justify-center px-0',
-          on ? 'bg-blue-600 font-semibold text-white shadow-sm' : 'text-slate-300 hover:bg-white/10 hover:text-white')}>
-        {(!sub || collapsed) && <Icon size={18} className="shrink-0" />}{!collapsed && <span className="truncate">{s.label}</span>}
+        className={cn('group/l relative flex items-center gap-3 rounded-lg px-3 text-sm transition-all duration-200', sub && !collapsed ? 'py-1.5 pl-4' : 'py-2.5 font-medium', collapsed && 'justify-center px-0',
+          on ? 'bg-gradient-to-r from-blue-600 to-sky-500 font-semibold text-white shadow-lg shadow-blue-900/40' : 'text-slate-300 hover:translate-x-0.5 hover:bg-white/10 hover:text-white')}>
+        {sub && !collapsed && <span aria-hidden className={cn('h-1.5 w-1.5 shrink-0 rounded-full transition-colors', on ? 'bg-white' : 'bg-slate-500 group-hover/l:bg-sky-300')} />}
+        {(!sub || collapsed) && <Icon size={18} className={cn('shrink-0 transition-colors', on ? 'text-white' : 'text-slate-400 group-hover/l:text-sky-300')} />}{!collapsed && <span className="truncate">{s.label}</span>}
       </NavLink>
     );
   };
@@ -59,27 +63,33 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
         {collapsed && toggle}
         {phone && <button onClick={onClose} className="ml-auto rounded p-1.5 text-slate-300 hover:bg-white/10 hover:text-white" aria-label="Tutup menu"><X size={20} /></button>}
       </div>
-      <nav className="relative z-10 flex-1 space-y-1 overflow-auto px-2 pb-3">
+      <nav ref={navRef} className="sidebar-scroll relative z-10 min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-3 pt-1">
         {GROUPS.map((g, i) => {
           if (!g.label) return <div key={i} className="space-y-1">{g.sections.map((k) => link(k, false))}</div>;
           const label = g.label;
           const hasCurrent = g.sections.includes(current ?? '');
-          const isOpen = collapsed || hasCurrent || !!open[label];
+          // Grup berisi halaman aktif terbuka bawaan, tapi tetap bisa ditutup (dulu tombolnya dinonaktifkan sehingga tidak bisa diklik).
+          const isOpen = collapsed || (open[label] ?? hasCurrent);
           return (
             <div key={label}>
               {collapsed ? <div className="mx-3 my-2 border-t border-white/10" />
-                : <button onClick={() => setOpen({ ...open, [label]: !open[label] })} aria-expanded={isOpen} disabled={hasCurrent}
-                  className={cn('flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium', hasCurrent ? 'text-white' : 'text-slate-300 hover:bg-white/10 hover:text-white')}>
-                  <span className="flex items-center gap-3">{(() => { const Icon = GROUP_ICON[label] ?? Layers; return <Icon size={18} />; })()}{label}</span>
-                  <ChevronDown size={15} className={cn('transition-transform', isOpen ? 'rotate-180' : '', hasCurrent && 'opacity-40')} />
+                : <button onClick={() => setOpen({ ...open, [label]: !isOpen })} aria-expanded={isOpen}
+                  className={cn('group/g flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors', hasCurrent ? 'bg-white/5 text-white' : 'text-slate-300 hover:bg-white/10 hover:text-white')}>
+                  <span className="flex items-center gap-3">{(() => { const Icon = GROUP_ICON[label] ?? Layers; return <Icon size={18} className={cn('transition-colors', hasCurrent ? 'text-sky-300' : 'text-slate-400 group-hover/g:text-sky-300')} />; })()}{label}</span>
+                  <ChevronDown size={15} className={cn('transition-transform duration-300', isOpen && 'rotate-180')} />
                 </button>}
-              {isOpen && <div className={cn('space-y-0.5', !collapsed && 'mb-1')}>{g.sections.map((k) => link(k, true))}</div>}
+              {/* Buka/tutup beranimasi (grid 0fr→1fr); isi yang tertutup tidak bisa difokus/diklik. */}
+              <div className={cn('grid transition-[grid-template-rows,opacity] duration-300 ease-out', isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')} {...(!isOpen && { inert: '' })}>
+                <div className="min-h-0 overflow-hidden">
+                  <div className={cn('space-y-0.5', !collapsed && 'mb-1 ml-[1.35rem] mt-0.5 border-l border-white/10 pl-2')}>{g.sections.map((k) => link(k, true))}</div>
+                </div>
+              </div>
             </div>
           );
         })}
       </nav>
       {/* Ilustrasi di bawah menu, tidak menimpa tulisan; tingginya ikut tinggi layar dan menu yang panjang bisa digulir. */}
-      {!collapsed && <img src={satelliteArt} alt="" aria-hidden decoding="async" className="pointer-events-none h-[clamp(72px,20vh,220px)] w-full shrink-0 select-none object-contain object-bottom [mask-image:linear-gradient(to_right,transparent,#000_22%,#000_78%,transparent)]" />}
+      {!collapsed && <img src={satelliteArt} alt="" aria-hidden decoding="async" className="pointer-events-none h-[clamp(56px,14vh,200px)] w-full shrink-0 select-none object-contain object-bottom [mask-image:linear-gradient(to_right,transparent,#000_22%,#000_78%,transparent)]" />}
       {!collapsed && <div className="relative z-10 flex items-center justify-between border-t border-white/10 py-1 pl-5 pr-2 text-[11px] text-slate-400">{serverUser ? 'Terhubung ke server PPK' : 'Data tersimpan lokal · offline'}{!phone && toggle}</div>}
     </aside>
   </>);
