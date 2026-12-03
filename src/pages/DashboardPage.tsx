@@ -322,6 +322,8 @@ export default function DashboardPage() {
           <StatCard i={4} to="/ppk/kontrak" icon={Layers} color="bg-gradient-to-br from-emerald-500 to-teal-700" label="Kontrak Aktif" value={o.contracts.data ? o.contracts.data.length : null}
             hint={o.contracts.data?.length ? [...new Set(o.contracts.data.map((c) => c.program_code))].join(', ') : 'Belum ada kontrak aktif'} />
         </>}
+        {ppk && <Card className={cn(GLASS, 'h-full min-w-0 p-4 col-span-2 sm:col-span-6 sm:p-5 xl:col-span-5')}><TodoList today={today} tasks={o.tasks} title={<h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><ListTodo size={18} /></span> To Do List</h2>} /></Card>}
+        {ppk && h && <KalenderMendatangPanel className="col-span-2 sm:col-span-6 xl:col-span-7" upcoming={h.upcoming} today={today} canAdd={!!access?.perms.includes('write')} />}
         {ppk && <MonitoringPanel className="col-span-2 sm:col-span-6 xl:col-span-7 xl:row-span-2" o={o} today={today} />}
         <Panel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-5' : 'col-span-2 sm:col-span-6'} icon={Zap} title="Quick Access">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-2">
@@ -336,8 +338,6 @@ export default function DashboardPage() {
           </div>
         </Panel>
         <ActivityPanel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-5' : 'col-span-2 sm:col-span-6'} ppk={ppk} docs={s?.recentDocuments ?? []} />
-        {ppk && <Card className={cn(GLASS, 'h-full min-w-0 p-4 col-span-2 sm:col-span-6 sm:p-5 xl:col-span-5')}><TodoList today={today} tasks={o.tasks} title={<h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><ListTodo size={18} /></span> To Do List</h2>} /></Card>}
-        {ppk && h && <KalenderMendatangPanel className="col-span-2 sm:col-span-6 xl:col-span-7" upcoming={h.upcoming} today={today} canAdd={!!access?.perms.includes('write')} />}
         <Panel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-12' : 'col-span-2 sm:col-span-6'} icon={FilePlus2} title="Dokumen Terbaru" to="/archive">
           {s?.recentDocuments.length ? <ul className="divide-y divide-slate-100">{s.recentDocuments.map((d) => (
             <li key={d.id} className="flex items-center gap-3 py-2">
