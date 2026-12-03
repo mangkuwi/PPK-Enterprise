@@ -1,23 +1,26 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, Download, FileUp, ImagePlus, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Archive, Bold, Check, Download, FileUp, ImagePlus, Minus, Move, PenLine, Plus, RotateCw, Square, Trash2, Type, Upload, X } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Button } from '@/components/ui/button';
 import { Card, Empty, PageHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
-import { renderPages } from '@/features/importer/ReportDialog';
+import { pageStrings, renderPages } from '@/features/importer/ReportDialog';
 import { useActor } from '@/features/numbering/NumberingContext';
 import { useAsync } from '@/hooks/useAsync';
 import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
-import { stampedName, toPdfPlacement } from '@shared/pdfStamp';
+import { applyPageOp, drawItems, LINE, removalSafe, unchanged, stampedName, TEXT_PAD, type Item, type PageOp, type Frac, type TextRun } from '@shared/pdfStamp';
 
 /** Gambar di tampungan: spesimen pribadi (specimen_id), tampungan bersama (bank_id), atau gambar lain yang hanya ada di halaman ini. */
 interface Img { key: string; label: string; sub?: string; data_url: string; ratio: number; specimen_id?: string; bank_id?: string }
-/** Satu TTD yang ditempel. Posisi dalam pecahan halaman (0–1), kiri-atas. */
-interface Stamp { id: number; img: Img; page: number; x: number; y: number; w: number; h: number }
-interface Doc { name: string; bytes: Uint8Array; pages: { url: string; ratio: number }[] }
+type TextItem = Extract<Item, { kind: 'text' }>;
+/** PDF yang sedang dikerjakan (hanya di memori). wPt = lebar halaman tampil dalam poin; runs = tulisan asli yang bisa diklik. */
+interface Doc { name: string; bytes: Uint8Array; pages: { url: string; ratio: number; wPt: number }[]; runs: TextRun[][]; changed: boolean }
+type Tool = 'ttd' | 'teks' | 'tutup';
+const FONT_CSS = { times: '"Times New Roman", Times, "Liberation Serif", serif', helvetica: 'Arial, Helvetica, "Liberation Sans", sans-serif' };
+const SCALE = 1.5;
 
 const readAs = <T extends 'readAsDataURL' | 'readAsArrayBuffer'>(f: File, how: T) =>
   new Promise<T extends 'readAsDataURL' ? string : ArrayBuffer>((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result as never); r.onerror = () => fail(r.error); r[how](f); });
@@ -36,7 +39,10 @@ export default function StampPdfPage() {
   const [pick, setPick] = useState<string | null>(null);
   const [doc, setDoc] = useState<Doc | null>(null);
   const [busy, setBusy] = useState('');
-  const [stamps, setStamps] = useState<Stamp[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
+  const [tool, setTool] = useState<Tool>('ttd');
+  const [active, setActive] = useState<number | null>(null);
+  const used = useRef(new Map<string, Img>()); // gambar yang ditempel, tetap ada walau tampungan dimuat ulang
 
   useEffect(() => {
     let live = true;
@@ -82,62 +88,147 @@ export default function StampPdfPage() {
     catch (e) { toast(errMsg(e), 'error'); }
   };
 
+  const load = async (name: string, bytes: Uint8Array, changed: boolean) => {
+    const runs: TextRun[][] = [];
+    // shortcut: semua halaman dirender sekaligus, cukup untuk surat/BA puluhan halaman; render per halaman saat digulir bila PDF ratusan halaman jadi umum.
+    const canvases = await renderPages(bytes, SCALE, runs);
+    setDoc({ name, bytes, runs, changed, pages: canvases.map((c) => ({ url: c.toDataURL('image/png'), ratio: c.height / c.width, wPt: c.width / SCALE })) });
+  };
   const openPdf = async (f?: File) => {
     if (!f) return;
     setBusy('Membuka PDF…');
-    try {
-      const bytes = new Uint8Array(await readAs(f, 'readAsArrayBuffer'));
-      // shortcut: semua halaman dirender sekaligus, cukup untuk surat/BA puluhan halaman; render per halaman saat digulir bila PDF ratusan halaman jadi umum.
-      const canvases = await renderPages(bytes, 1.5);
-      setDoc({ name: f.name, bytes, pages: canvases.map((c) => ({ url: c.toDataURL('image/png'), ratio: c.height / c.width })) });
-      setStamps([]);
-    } catch (e) { toast(`PDF tidak dapat dibuka: ${errMsg(e)}`, 'error'); }
+    try { await load(f.name, new Uint8Array(await readAs(f, 'readAsArrayBuffer')), false); setItems([]); }
+    catch (e) { toast(`PDF tidak dapat dibuka: ${errMsg(e)}`, 'error'); }
     finally { setBusy(''); }
   };
-
-  const place = (page: number, ev: React.MouseEvent<HTMLDivElement>) => {
-    if (!chosen) return toast('Pilih dulu tanda tangan dari tampungan.', 'info');
-    const r = ev.currentTarget.getBoundingClientRect();
-    const w = 0.22; const h = w * chosen.ratio / doc!.pages[page].ratio;
-    const x = clamp((ev.clientX - r.left) / r.width - w / 2, 0, 1 - w); const y = clamp((ev.clientY - r.top) / r.height - h / 2, 0, 1 - h);
-    setStamps((s) => [...s, { id: ++seq, img: chosen, page, x, y, w, h }]);
+  const openLib = async (bytes: Uint8Array) => {
+    const { PDFDocument } = await import('pdf-lib');
+    try { return await PDFDocument.load(bytes); }
+    catch (e) { throw new Error(/encrypt/i.test(String(e)) ? 'PDF ini dikunci kata sandi/enkripsi, tidak dapat diubah.' : errMsg(e)); }
   };
-  const update = (id: number, patch: Partial<Stamp>) => setStamps((s) => s.map((t) => (t.id === id ? { ...t, ...patch } : t)));
 
-  const save = async () => {
-    if (!doc || !stamps.length) return;
-    setBusy('Menyimpan PDF…');
+  const pageOp = async (o: PageOp) => {
+    if (!doc) return;
+    if (o.op === 'remove' && !(await confirm({ title: `Hapus halaman ${o.page + 1}?`, confirmLabel: 'Hapus halaman', destructive: true,
+      message: 'Halaman dihapus dari PDF yang sedang dikerjakan, beserta isiannya. File asli Anda tidak berubah.' }))) return;
+    setBusy('Mengatur halaman…');
     try {
-      const { PDFDocument, degrees } = await import('pdf-lib');
-      let pdf;
-      try { pdf = await PDFDocument.load(doc.bytes); }
-      catch (e) { throw new Error(/encrypt/i.test(String(e)) ? 'PDF ini dikunci kata sandi/enkripsi, tidak dapat ditempeli.' : errMsg(e)); }
-      const embedded = new Map<string, Awaited<ReturnType<typeof pdf.embedPng>>>();
-      for (const s of stamps) {
-        if (!embedded.has(s.img.key)) embedded.set(s.img.key, await (s.img.data_url.startsWith('data:image/png') ? pdf.embedPng(bytesOf(s.img.data_url)) : pdf.embedJpg(bytesOf(s.img.data_url))));
-        const page = pdf.getPage(s.page);
-        const p = toPdfPlacement(s, page.getCropBox(), page.getRotation().angle);
-        page.drawImage(embedded.get(s.img.key)!, { ...p, rotate: degrees(p.rotate) });
-      }
-      const out = await pdf.save();
-      // Pemakaian spesimen dicatat dulu (sama seperti di surat); PDF-nya sendiri tidak dikirim atau disimpan.
-      if (actor) await api.tandatangan.stamped({ specimen_ids: stamps.flatMap((s) => (s.img.specimen_id ? [s.img.specimen_id] : [])), bank_ids: stamps.flatMap((s) => (s.img.bank_id ? [s.img.bank_id] : [])), other_images: stamps.filter((s) => !s.img.specimen_id && !s.img.bank_id).length, filename: doc.name.slice(0, 300), pages: [...new Set(stamps.map((s) => s.page + 1))].sort((a, b) => a - b) });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([out as BlobPart], { type: 'application/pdf' }));
-      a.download = stampedName(doc.name); document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-      toast(`PDF disimpan sebagai ${a.download}.`, 'success');
+      const pdf = await openLib(doc.bytes);
+      const next = applyPageOp(pdf, items, o);
+      if (o.op === 'rotate' && next.length < items.length) toast('Isian di halaman yang diputar dihapus; tempel ulang bila perlu.', 'info');
+      await load(doc.name, await pdf.save(), true); setItems(next);
     } catch (e) { toast(errMsg(e), 'error'); }
     finally { setBusy(''); }
   };
 
+  const place = (page: number, ev: React.MouseEvent<HTMLDivElement>) => {
+    const r = ev.currentTarget.getBoundingClientRect();
+    const fx = (ev.clientX - r.left) / r.width; const fy = (ev.clientY - r.top) / r.height;
+    const pg = doc!.pages[page];
+    // teks yang sudah ada (tidak aktif = tembus klik): ketuk untuk mengedit lagi
+    const own = items.find((t) => t.kind === 'text' && t.page === page && fx >= t.x && fx <= t.x + t.w && fy >= t.y && fy <= t.y + t.h);
+    if (own && tool === 'teks') return setActive(own.id);
+    const id = ++seq;
+    if (tool === 'ttd') {
+      if (!chosen) return toast('Pilih dulu tanda tangan dari tampungan.', 'info');
+      used.current.set(chosen.key, chosen);
+      const w = 0.22; const h = w * chosen.ratio / pg.ratio;
+      setItems((s) => [...s, { id, kind: 'img', key: chosen.key, page, x: clamp(fx - w / 2, 0, 1 - w), y: clamp(fy - h / 2, 0, 1 - h), w, h }]);
+    } else if (tool === 'tutup') {
+      const w = 0.2; const h = 0.03;
+      setItems((s) => [...s, { id, kind: 'cover', page, x: clamp(fx - w / 2, 0, 1 - w), y: clamp(fy - h / 2, 0, 1 - h), w, h }]);
+    } else {
+      // klik tulisan asli: ketik ulang di tempat; klik area kosong: kotak teks baru
+      const run = doc!.runs[page].find((t) => fx >= t.x && fx <= t.x + t.w && fy >= t.y && fy <= t.y + t.h);
+      const hPt = pg.wPt * pg.ratio; const size = 11;
+      const it: TextItem = run
+        ? { id, kind: 'text', page, x: run.x, y: run.y, w: run.w, h: run.h, text: run.str, size: run.size, font: run.font, bold: run.bold, bg: true,
+            src: { ...run.pdf, str: run.str, fx: run.x, fy: run.y, font: run.font, bold: run.bold } }
+        : { id, kind: 'text', page, x: fx, y: clamp(fy - (size * LINE / 2 + TEXT_PAD) / hPt, 0, 1), w: 0.02, h: (size * LINE + 2 * TEXT_PAD) / hPt, text: '', size, font: 'times', bold: false, bg: false };
+      setItems((s) => [...s, it]);
+    }
+    setActive(id);
+  };
+  const update = (id: number, patch: Partial<Item>) => setItems((s) => s.map((t) => (t.id === id ? { ...t, ...patch } as Item : t)));
+  const remove = (id: number) => setItems((l) => l.filter((t) => t.id !== id));
+
+  const save = async () => {
+    if (!doc) return;
+    setBusy('Menyimpan PDF…');
+    try {
+      const build = async (keep: Set<number>) => {
+        const pdf = await openLib(doc.bytes);
+        const embedded = new Map<string, Awaited<ReturnType<typeof pdf.embedPng>>>();
+        const covered = await drawItems(pdf, items.filter((i) => i.kind !== 'text' || i.text.trim() || i.bg || i.src), async (key) => {
+          if (!embedded.has(key)) { const u = used.current.get(key)!.data_url; embedded.set(key, await (u.startsWith('data:image/png') ? pdf.embedPng(bytesOf(u)) : pdf.embedJpg(bytesOf(u)))); }
+          return embedded.get(key)!;
+        }, keep);
+        return { out: await pdf.save(), covered };
+      };
+      let { out, covered } = await build(new Set());
+      // Periksa: tulisan lain tidak boleh ikut terhapus. Bila terjadi, halaman itu memakai kotak putih saja.
+      const texts = items.filter((i): i is TextItem => i.kind === 'text');
+      const pages = [...new Set(texts.filter((t) => t.src).map((t) => t.page))];
+      if (pages.length) {
+        const after = await pageStrings(out, pages);
+        const bad = pages.filter((p) => {
+          const onPage = texts.filter((t) => t.page === p && !unchanged(t));
+          return !removalSafe(doc.runs[p].map((r) => r.str), after.get(p) ?? [], onPage.flatMap((t) => (t.src ? [t.src.str] : [])), onPage.flatMap((t) => t.text.split('\n').filter(Boolean)));
+        });
+        if (bad.length) ({ out, covered } = await build(new Set(texts.filter((t) => bad.includes(t.page)).map((t) => t.id))));
+      }
+      // Pemakaian tanda tangan dicatat dulu (sama seperti di surat); PDF-nya sendiri tidak dikirim atau disimpan.
+      const imgs = items.flatMap((i) => (i.kind === 'img' ? [{ ...i, img: used.current.get(i.key)! }] : []));
+      if (actor && imgs.length) await api.tandatangan.stamped({ specimen_ids: imgs.flatMap((s) => (s.img.specimen_id ? [s.img.specimen_id] : [])), bank_ids: imgs.flatMap((s) => (s.img.bank_id ? [s.img.bank_id] : [])), other_images: imgs.filter((s) => !s.img.specimen_id && !s.img.bank_id).length, filename: doc.name.slice(0, 300), pages: [...new Set(imgs.map((s) => s.page + 1))].sort((a, b) => a - b) });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([out as BlobPart], { type: 'application/pdf' }));
+      a.download = stampedName(doc.name); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+      toast(`PDF disimpan sebagai ${a.download}.${covered ? ` ${covered} tulisan tidak dapat dihapus dari file ini, jadi ditutup kotak putih.` : ''}`, covered ? 'info' : 'success');
+    } catch (e) { toast(errMsg(e), 'error'); }
+    finally { setBusy(''); }
+  };
+  const canSave = !!doc && (items.length > 0 || doc.changed) && !busy;
+  const TOOLS: [Tool, string, typeof Type][] = [['ttd', 'Tanda tangan', PenLine], ['teks', 'Edit teks', Type], ['tutup', 'Kotak putih', Square]];
+  const HINT: Record<Tool, string> = {
+    ttd: 'Ketuk lokasi di halaman untuk menempel tanda tangan yang dipilih.',
+    teks: 'Ketuk tulisan di PDF untuk mengetik ulang di tempatnya, atau ketuk area kosong untuk menambah teks baru.',
+    tutup: 'Ketuk untuk menaruh kotak putih yang menutup bagian PDF; tarik pojoknya untuk mengubah ukuran.'
+  };
+
   return (
     <Page>
-      <PageHeader title="Tempel Tanda Tangan" subtitle="Pilih tanda tangan, buka PDF, ketuk lokasi di halaman, geser bila perlu, lalu simpan. PDF hanya diproses di perangkat ini dan tidak disimpan di aplikasi." />
+      <PageHeader title="Tempel TTD & Edit PDF" subtitle="Tempel tanda tangan, ubah tulisan, dan atur halaman PDF, lalu simpan. PDF hanya diproses di perangkat ini dan tidak disimpan di aplikasi." />
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
         <div className="space-y-4 lg:sticky lg:top-0 lg:self-start">
           <Card className="space-y-3 p-4 text-sm">
-            <div className="font-medium">1. Tampungan tanda tangan</div>
+            <div className="font-medium">1. Dokumen PDF</div>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 hover:bg-muted">
+              <FileUp size={14} /> {doc ? 'Ganti PDF' : 'Pilih PDF'}
+              <input type="file" accept="application/pdf" className="sr-only" onChange={(e) => { void openPdf(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+            {doc && <div className="break-all text-xs text-muted-foreground">{doc.name} · {doc.pages.length} halaman · {items.length} isian</div>}
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => void save()} disabled={!canSave}><Download size={14} /> Simpan PDF</Button>
+              {!!items.length && <Button variant="outline" onClick={() => setItems([])}><Trash2 size={14} /> Hapus semua isian</Button>}
+            </div>
+            {busy && <p className="text-xs text-muted-foreground" role="status">{busy}</p>}
+          </Card>
+          <Card className="space-y-3 p-4 text-sm">
+            <div className="font-medium">2. Alat</div>
+            <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Alat">
+              {TOOLS.map(([k, label, Icon]) => (
+                <button key={k} type="button" role="radio" aria-checked={tool === k} onClick={() => setTool(k)}
+                  className={cn('flex flex-col items-center gap-1 rounded-md border px-1 py-2 text-xs', tool === k ? 'border-navy-600 bg-navy-50 text-navy-900 ring-2 ring-navy-200' : 'hover:bg-muted')}>
+                  <Icon size={16} />{label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">{HINT[tool]}</p>
+            {tool === 'teks' && <p className="text-xs text-amber-700">Tulisan lama dihapus dari file lalu diganti tulisan baru dengan huruf standar (Times/Arial). Baris lain tidak ikut bergeser. PDF hasil scan tidak punya tulisan yang bisa diklik.</p>}
+          </Card>
+          {tool === 'ttd' && <Card className="space-y-3 p-4 text-sm">
+            <div className="font-medium">3. Tampungan tanda tangan</div>
             <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
               {bank.map((i) => (
                 <div key={i.key} className="relative w-40 shrink-0 lg:w-auto">
@@ -165,65 +256,107 @@ export default function StampPdfPage() {
               {isAdmin ? 'Tampungan bersama dipakai semua akun; hanya administrator yang menambah atau mengarsipkan. ' : 'Tampungan bersama diisi administrator. '}
               "Pakai gambar sekali" tidak disimpan. {actor ? <>Tanda tangan dan paraf Anda sendiri dikelola di <Link className="underline" to="/tanda-tangan">Paraf &amp; Tanda Tangan</Link>.</> : 'Masuk untuk memakai tanda tangan tersimpan Anda.'}
             </p>
-          </Card>
-          <Card className="space-y-3 p-4 text-sm">
-            <div className="font-medium">2. Dokumen PDF</div>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 hover:bg-muted">
-              <FileUp size={14} /> {doc ? 'Ganti PDF' : 'Pilih PDF'}
-              <input type="file" accept="application/pdf" className="sr-only" onChange={(e) => { void openPdf(e.target.files?.[0]); e.target.value = ''; }} />
-            </label>
-            {doc && <div className="break-all text-xs text-muted-foreground">{doc.name} · {doc.pages.length} halaman · {stamps.length} tempelan</div>}
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => void save()} disabled={!doc || !stamps.length || !!busy}><Download size={14} /> Simpan PDF</Button>
-              {!!stamps.length && <Button variant="outline" onClick={() => setStamps([])}><Trash2 size={14} /> Hapus semua tempelan</Button>}
-            </div>
-            {busy && <p className="text-xs text-muted-foreground" role="status">{busy}</p>}
-          </Card>
+          </Card>}
         </div>
         <div className="min-w-0 space-y-4">
-          {!doc ? <Empty>Pilih PDF untuk mulai menempel tanda tangan.</Empty> : doc.pages.map((p, i) => (
+          {!doc ? <Empty>Pilih PDF untuk mulai.</Empty> : doc.pages.map((p, i) => (
             <div key={i}>
-              <div className="mb-1 text-xs text-muted-foreground">Halaman {i + 1} dari {doc.pages.length}</div>
-              <div className="relative mx-auto w-full max-w-[900px] cursor-crosshair select-none border border-slate-200 bg-white shadow-sm" onClick={(e) => place(i, e)}>
+              <div className="mx-auto mb-1 flex max-w-[900px] items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>Halaman {i + 1} dari {doc.pages.length}</span>
+                <span className="flex gap-1">
+                  <Button size="sm" variant="outline" aria-label={`Pindah halaman ${i + 1} ke atas`} title="Pindah ke atas" disabled={i === 0 || !!busy} onClick={() => void pageOp({ op: 'move', page: i, to: i - 1 })}><ArrowUp size={14} /></Button>
+                  <Button size="sm" variant="outline" aria-label={`Pindah halaman ${i + 1} ke bawah`} title="Pindah ke bawah" disabled={i === doc.pages.length - 1 || !!busy} onClick={() => void pageOp({ op: 'move', page: i, to: i + 1 })}><ArrowDown size={14} /></Button>
+                  <Button size="sm" variant="outline" aria-label={`Putar halaman ${i + 1}`} title="Putar 90°" disabled={!!busy} onClick={() => void pageOp({ op: 'rotate', page: i })}><RotateCw size={14} /></Button>
+                  <Button size="sm" variant="outline" aria-label={`Hapus halaman ${i + 1}`} title="Hapus halaman" disabled={doc.pages.length < 2 || !!busy} onClick={() => void pageOp({ op: 'remove', page: i })}><Trash2 size={14} /></Button>
+                </span>
+              </div>
+              <div data-page className={cn('relative mx-auto w-full max-w-[900px] select-none border border-slate-200 bg-white shadow-sm [container-type:inline-size]', tool === 'teks' ? 'cursor-text' : 'cursor-crosshair')} onClick={(e) => place(i, e)}>
                 <img src={p.url} alt={`Halaman ${i + 1}`} className="pointer-events-none block h-auto w-full" draggable={false} />
-                {stamps.filter((s) => s.page === i).map((s) => <Placed key={s.id} s={s} onChange={(patch) => update(s.id, patch)} onRemove={() => setStamps((l) => l.filter((t) => t.id !== s.id))} />)}
+                {tool === 'teks' && doc.runs[i].map((t, k) => <span key={k} aria-hidden className="pointer-events-none absolute rounded-sm bg-sky-300/15 outline outline-1 outline-sky-400/40"
+                  style={{ left: `${t.x * 100}%`, top: `${t.y * 100}%`, width: `${t.w * 100}%`, height: `${t.h * 100}%` }} />)}
+                {items.filter((s) => s.page === i).map((s) => s.kind === 'text'
+                  ? <TextBox key={s.id} t={s} wPt={p.wPt} active={active === s.id} onFocus={() => setActive(s.id)} onDone={() => setActive(null)} onChange={(patch) => update(s.id, patch)} onRemove={() => remove(s.id)} />
+                  : <Placed key={s.id} s={s} lock={s.kind === 'img'} onChange={(patch) => update(s.id, patch)} onRemove={() => remove(s.id)}>
+                    {s.kind === 'img' ? <img src={used.current.get(s.key)?.data_url} alt={used.current.get(s.key)?.label} className="pointer-events-none h-full w-full cursor-move" draggable={false} />
+                      : <div className="h-full w-full cursor-move bg-white" />}
+                  </Placed>)}
               </div>
             </div>
           ))}
-          {doc && <div className="flex justify-end"><Button onClick={() => void save()} disabled={!stamps.length || !!busy}><Download size={14} /> Simpan PDF</Button></div>}
+          {doc && <div className="flex justify-end"><Button onClick={() => void save()} disabled={!canSave}><Download size={14} /> Simpan PDF</Button></div>}
         </div>
       </div>
     </Page>
   );
 }
 
-/** Tempelan yang bisa digeser (mouse/sentuh) dan diubah ukurannya dari pojok kanan-bawah (rasio gambar tetap). */
-function Placed({ s, onChange, onRemove }: { s: Stamp; onChange: (p: Partial<Stamp>) => void; onRemove: () => void }) {
-  const start = useRef<{ px: number; py: number; s: Stamp; W: number; H: number; resize: boolean } | null>(null);
-  const down = (resize: boolean) => (e: ReactPointerEvent<HTMLElement>) => {
-    e.stopPropagation(); e.preventDefault();
-    const box = (e.currentTarget.closest('[data-stamp]')!.parentElement as HTMLElement).getBoundingClientRect();
-    start.current = { px: e.clientX, py: e.clientY, s, W: box.width, H: box.height, resize };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-  const move = (e: ReactPointerEvent<HTMLElement>) => {
-    const st = start.current; if (!st) return;
-    const dx = (e.clientX - st.px) / st.W; const dy = (e.clientY - st.py) / st.H;
-    if (st.resize) {
-      const w = clamp(st.s.w + dx, 0.04, 1 - st.s.x); const h = w * (st.s.h / st.s.w);
-      if (st.s.y + h <= 1) onChange({ w, h });
-    } else onChange({ x: clamp(st.s.x + dx, 0, 1 - st.s.w), y: clamp(st.s.y + dy, 0, 1 - st.s.h) });
-  };
-  const up = () => { start.current = null; };
+/** Teks yang bisa diketik di tempat (seperti Word). Ukuran huruf mengikuti lebar halaman (cqw) agar sama dengan PDF. */
+function TextBox({ t, wPt, active, onFocus, onDone, onChange, onRemove }: { t: TextItem; wPt: number; active: boolean; onFocus: () => void; onDone: () => void; onChange: (p: Partial<TextItem>) => void; onRemove: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const pt = (v: number) => `${(v / wPt) * 100}cqw`;
+  useEffect(() => { ref.current!.innerText = t.text; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const el = ref.current!; if (active) { el.focus(); getSelection()?.selectAllChildren(el); } else el.blur(); }, [active]);
+  // ukuran kotak (dipakai latar putih di PDF) mengikuti teks yang diketik
+  const measure = () => { const el = ref.current!; const box = el.closest('[data-page]')!.getBoundingClientRect(); onChange({ text: el.innerText.replace(/\n$/, ''), w: Math.max(t.w, el.offsetWidth / box.width), h: Math.max(t.h, el.offsetHeight / box.height) }); };
+  useEffect(() => { measure(); }, [t.size, t.font, t.bold]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drag = useDrag(t, onChange, false);
   return (
-    <div data-stamp className="group absolute touch-none outline outline-1 outline-dashed outline-navy-500/70 hover:outline-navy-600"
+    // tidak aktif = tembus klik, agar ketukan di HP tidak "ditarik" ke kotak teks di dekatnya
+    <div className={cn('absolute', !active && 'pointer-events-none')} style={{ left: `${t.x * 100}%`, top: `${t.y * 100}%` }} onClick={(e) => e.stopPropagation()}>
+      <div ref={ref} contentEditable suppressContentEditableWarning role="textbox" aria-multiline aria-label="Teks" spellCheck={false} onFocus={onFocus} onInput={measure}
+        className={cn('whitespace-pre text-black outline-none', active ? 'outline outline-1 outline-navy-500' : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-navy-400', t.bg && 'bg-white')}
+        style={{ fontFamily: FONT_CSS[t.font], fontWeight: t.bold ? 700 : 400, fontSize: pt(t.size), lineHeight: LINE, padding: pt(TEXT_PAD), minWidth: `${t.w * 100}cqw`, minHeight: pt(t.size * LINE + 2 * TEXT_PAD) }} />
+      {active && (
+        <div className="fixed inset-x-2 bottom-2 z-30 flex flex-wrap items-center justify-center gap-1 rounded-md border bg-white p-1 text-xs shadow-lg sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-1 sm:w-max sm:flex-nowrap">
+          <button type="button" className="grid h-7 w-7 cursor-move place-items-center rounded hover:bg-muted touch-none" aria-label="Geser teks" title="Geser" {...drag}><Move size={14} /></button>
+          <select aria-label="Jenis huruf" value={t.font} onChange={(e) => onChange({ font: e.target.value as TextItem['font'] })} className="h-7 rounded border px-1">
+            <option value="times">Times</option><option value="helvetica">Arial</option>
+          </select>
+          <button type="button" className="grid h-7 w-7 place-items-center rounded hover:bg-muted" aria-label="Perkecil huruf" onClick={() => onChange({ size: Math.max(4, t.size - 1) })}><Minus size={14} /></button>
+          <span className="w-8 text-center tabular-nums">{t.size}</span>
+          <button type="button" className="grid h-7 w-7 place-items-center rounded hover:bg-muted" aria-label="Perbesar huruf" onClick={() => onChange({ size: Math.min(72, t.size + 1) })}><Plus size={14} /></button>
+          <button type="button" aria-pressed={t.bold} className={cn('grid h-7 w-7 place-items-center rounded hover:bg-muted', t.bold && 'bg-navy-100')} aria-label="Tebal" onClick={() => onChange({ bold: !t.bold })}><Bold size={14} /></button>
+          <label className="flex items-center gap-1 px-1"><input type="checkbox" checked={t.bg} onChange={(e) => onChange({ bg: e.target.checked })} /> Latar putih</label>
+          <button type="button" className="grid h-7 w-7 place-items-center rounded text-red-700 hover:bg-red-50" aria-label="Hapus teks" onClick={onRemove}><X size={14} /></button>
+          <Button size="sm" onClick={onDone}><Check size={14} /> Selesai</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Geser (dan ubah ukuran) dengan mouse/sentuh, dalam pecahan halaman. */
+function useDrag(s: Frac, onChange: (p: Partial<Frac>) => void, resize: boolean, lock = true) {
+  const start = useRef<{ px: number; py: number; s: Frac; W: number; H: number } | null>(null);
+  return {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      e.stopPropagation(); e.preventDefault();
+      const box = e.currentTarget.closest('[data-page]')!.getBoundingClientRect();
+      start.current = { px: e.clientX, py: e.clientY, s, W: box.width, H: box.height };
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+      const st = start.current; if (!st) return;
+      const dx = (e.clientX - st.px) / st.W; const dy = (e.clientY - st.py) / st.H;
+      if (!resize) onChange({ x: clamp(st.s.x + dx, 0, 1 - Math.min(st.s.w, 1)), y: clamp(st.s.y + dy, 0, 1 - Math.min(st.s.h, 1)) });
+      else if (lock) { const w = clamp(st.s.w + dx, 0.04, 1 - st.s.x); const h = w * (st.s.h / st.s.w); if (st.s.y + h <= 1) onChange({ w, h }); }
+      else onChange({ w: clamp(st.s.w + dx, 0.01, 1 - st.s.x), h: clamp(st.s.h + dy, 0.005, 1 - st.s.y) });
+    },
+    onPointerUp: () => { start.current = null; }, onPointerCancel: () => { start.current = null; }
+  };
+}
+
+/** Tanda tangan atau kotak putih: geser, ubah ukuran dari pojok kanan-bawah (tanda tangan: rasio tetap), hapus. */
+function Placed({ s, lock, onChange, onRemove, children }: { s: Item; lock: boolean; onChange: (p: Partial<Item>) => void; onRemove: () => void; children: React.ReactNode }) {
+  const move = useDrag(s, onChange, false); const size = useDrag(s, onChange, true, lock);
+  return (
+    <div className="absolute touch-none outline outline-1 outline-dashed outline-navy-500/70 hover:outline-navy-600"
       style={{ left: `${s.x * 100}%`, top: `${s.y * 100}%`, width: `${s.w * 100}%`, height: `${s.h * 100}%` }}
-      onClick={(e) => e.stopPropagation()} onPointerDown={down(false)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-      <img src={s.img.data_url} alt={s.img.label} className="pointer-events-none h-full w-full cursor-move" draggable={false} />
-      <button type="button" aria-label="Hapus tempelan" onPointerDown={(e) => e.stopPropagation()} onClick={onRemove}
+      onClick={(e) => e.stopPropagation()} {...move}>
+      {children}
+      <button type="button" aria-label="Hapus isian" onPointerDown={(e) => e.stopPropagation()} onClick={onRemove}
         className="absolute right-full top-0 mr-1 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-white shadow"><X size={12} /></button>
-      <span aria-label="Ubah ukuran" onPointerDown={down(true)}
-        className="absolute -bottom-2 -right-2 h-5 w-5 cursor-nwse-resize rounded-sm border-2 border-white bg-navy-600 shadow" />
+      <span aria-label="Ubah ukuran" {...size} className="absolute -bottom-2 -right-2 h-5 w-5 cursor-nwse-resize touch-none rounded-sm border-2 border-white bg-navy-600 shadow" />
     </div>
   );
 }
