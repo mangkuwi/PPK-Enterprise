@@ -10,6 +10,7 @@ const ArchivePage = lazy(() => import('./pages/ArchivePage'));
 const DocumentPage = lazy(() => import('./pages/DocumentPage'));
 const InvitationPage = lazy(() => import('./pages/InvitationPage'));
 const SignaturePage = lazy(() => import('./pages/SignaturePage'));
+const StampPdfPage = lazy(() => import('./pages/StampPdfPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const BankNomorPage = lazy(() => import('./pages/BankNomorPage'));
 const ImporterUploadPage = lazy(() => import('./pages/ImporterUploadPage'));
@@ -55,6 +56,7 @@ export default function App() {
           <Route path="/undangan" element={<InvitationPage />} />
           <Route path="/undangan/:id" element={<InvitationPage />} />
           <Route path="/tanda-tangan" element={<SignaturePage />} />
+          <Route path="/tempel-ttd" element={<StampPdfPage />} />
           <Route path="/importer" element={<ImporterUploadPage />} />
           <Route path="/importer/analyze" element={<ImporterUploadPage pendingOnly />} />
           <Route path="/importer/review" element={<ImporterLatestPage />} />

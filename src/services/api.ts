@@ -177,7 +177,8 @@ export const api = {
     mine: () => call<Specimen[]>('tandatangan:mine'),
     upload: (kind: 'paraf' | 'ttd', data_url: string) => call<Specimen>('tandatangan:upload', { kind, data_url }),
     revoke: (id: string, reason: string) => call<boolean>('tandatangan:revoke', { id, reason }),
-    all: () => call<Specimen[]>('tandatangan:all')
+    all: () => call<Specimen[]>('tandatangan:all'),
+    stamped: (i: { specimen_ids: string[]; other_images: number; filename: string; pages: number[] }) => call<boolean>('tandatangan:stamped', i)
   },
   numbering: {
     whoami: () => call<{ actor: Actor | null; users: AppUser[]; setup: boolean }>('numbering:whoami'),
