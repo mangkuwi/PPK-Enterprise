@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { BarChart3, Building2, CalendarDays, Database, ChevronDown, ChevronsLeft, ChevronsRight, FilePlus2, FileSignature, Files, FileText, Hash, LayoutDashboard, Layers, Library, Receipt, Settings, Wallet, X, type LucideIcon, MailOpen, PenTool } from 'lucide-react';
-import { GROUPS, sectionByKey, sectionFor } from '@shared/nav';
+import { ADMIN_ONLY, GROUPS, sectionByKey, sectionFor } from '@shared/nav';
+import { useIsAdmin } from '@/features/AdminOnly';
 import { useActor } from '@/features/numbering/NumberingContext';
 import { cn } from '@/lib/utils';
 import { BrandLogos } from './Brand';
@@ -31,6 +32,8 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
   const loc = useLocation();
   const { serverUser } = useActor();
   const current = sectionFor(loc.pathname)?.key;
+  const { admin } = useIsAdmin();
+  const shown = (keys: string[]) => (admin ? keys : keys.filter((k) => !ADMIN_ONLY.includes(k)));
   const navRef = useRef<HTMLElement>(null);
   // Menu aktif selalu terlihat (layar pendek / laci HP), tanpa menggeser halaman.
   useEffect(() => { navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); }, [current, mobileOpen]);
@@ -65,7 +68,7 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
       </div>
       <nav ref={navRef} className="sidebar-scroll relative z-10 min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-3 pt-1">
         {GROUPS.map((g, i) => {
-          if (!g.label) return <div key={i} className="space-y-1">{g.sections.map((k) => link(k, false))}</div>;
+          if (!g.label) return <div key={i} className="space-y-1">{shown(g.sections).map((k) => link(k, false))}</div>;
           const label = g.label;
           const hasCurrent = g.sections.includes(current ?? '');
           // Grup berisi halaman aktif terbuka bawaan, tapi tetap bisa ditutup (dulu tombolnya dinonaktifkan sehingga tidak bisa diklik).
@@ -81,7 +84,7 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
               {/* Buka/tutup beranimasi (grid 0fr→1fr); isi yang tertutup tidak bisa difokus/diklik. */}
               <div className={cn('grid transition-[grid-template-rows,opacity] duration-300 ease-out', isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')} {...(!isOpen && { inert: '' })}>
                 <div className="min-h-0 overflow-hidden">
-                  <div className={cn('space-y-0.5', !collapsed && 'mb-1 ml-[1.35rem] mt-0.5 border-l border-white/10 pl-2')}>{g.sections.map((k) => link(k, true))}</div>
+                  <div className={cn('space-y-0.5', !collapsed && 'mb-1 ml-[1.35rem] mt-0.5 border-l border-white/10 pl-2')}>{shown(g.sections).map((k) => link(k, true))}</div>
                 </div>
               </div>
             </div>
