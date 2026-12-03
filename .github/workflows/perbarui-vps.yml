@@ -19,7 +19,17 @@ jobs:
       - name: Jalankan pembaruan di VPS
         run: |
           if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then echo "::notice::Secret VPS belum diisi, lewati."; exit 0; fi
-          mkdir -p ~/.ssh && printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id && chmod 600 ~/.ssh/id
+          mkdir -p ~/.ssh && install -m 600 /dev/null ~/.ssh/id
+          # Salinan dari terminal browser sering merusak baris (CRLF, spasi, baris tergabung): susun ulang badan kuncinya.
+          python3 - <<'PY'
+          import os, re, textwrap
+          k = os.environ['VPS_SSH_KEY']
+          m = re.search(r'-----BEGIN OPENSSH PRIVATE KEY-----(.*?)-----END OPENSSH PRIVATE KEY-----', k, re.S)
+          if not m: raise SystemExit('::error::VPS_SSH_KEY bukan kunci privat: salin dari baris BEGIN OPENSSH PRIVATE KEY sampai END')
+          body = '\n'.join(textwrap.wrap(''.join(m.group(1).split()), 70))
+          open(os.path.expanduser('~/.ssh/id'), 'w').write(f'-----BEGIN OPENSSH PRIVATE KEY-----\n{body}\n-----END OPENSSH PRIVATE KEY-----\n')
+          PY
+          ssh-keygen -y -f ~/.ssh/id > /dev/null || { echo "::error::VPS_SSH_KEY rusak atau terpotong, salin ulang dari VPS"; exit 1; }
           # shortcut: kunci host VPS dipercaya pada koneksi pertama tiap run; pasang secret known_hosts bila perlu lebih ketat
           ssh -i ~/.ssh/id -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 "${VPS_USER:-root}@$VPS_HOST"
       - name: Cek situs terbuka
