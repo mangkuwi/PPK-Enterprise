@@ -14,8 +14,9 @@ pdfjs.GlobalWorkerOptions.workerSrc = `${workerUrl}?v=2`;
 
 const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-export async function renderPages(data: string, scale: number): Promise<HTMLCanvasElement[]> {
-  const doc = await pdfjs.getDocument({ data: b64(data) }).promise;
+export async function renderPages(data: string | Uint8Array, scale: number): Promise<HTMLCanvasElement[]> {
+  // slice: pdfjs memindahkan buffer ke worker, salinan menjaga byte milik pemanggil tetap utuh
+  const doc = await pdfjs.getDocument({ data: typeof data === 'string' ? b64(data) : data.slice() }).promise;
   const out: HTMLCanvasElement[] = [];
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);

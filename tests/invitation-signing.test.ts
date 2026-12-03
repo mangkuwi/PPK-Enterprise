@@ -13,7 +13,7 @@ import { listAgendas } from '../electron/main/ppk/agenda';
 import { getDocumentDocx } from '../electron/main/importer-service';
 import { Zip } from '../electron/main/ooxml/zip';
 import { approveInvitation, getInvitation, listInvitations, noteCancellation, parafInvitation, previewInvitationDocx, saveInvitation, setInvitationStatus } from '../electron/main/invitation/service';
-import { allSpecimens, mySpecimens, revokeSpecimen, uploadSpecimen } from '../electron/main/invitation/specimens';
+import { allSpecimens, logStamp, mySpecimens, revokeSpecimen, uploadSpecimen } from '../electron/main/invitation/specimens';
 import { agendasFromInvitation, cancelInvitationAgendas } from '../electron/main/invitation/agenda';
 import { emptyInvitation, icsFor, nameMatches, type InvitationForm } from '../shared/invitation';
 
@@ -164,5 +164,19 @@ describe('paraf & tanda tangan elektronik', () => {
     expect(ics).toContain('DTEND:20261209T030000Z'); // s.d Selesai = 1 jam
     expect(ics).toContain('DTEND:20261210T050000Z');
     expect(ics).toContain('SUMMARY:Monev Cikarang');
+  });
+});
+
+describe('Tempel TTD: catatan pemakaian', () => {
+  it('hanya spesimen aktif milik sendiri; pemakaian masuk audit', () => {
+    const s = uploadSpecimen(db, budi, 'ttd', png());
+    const i = { specimen_ids: [s.id, s.id], other_images: 1, filename: 'BA.pdf', pages: [2] };
+    expect(() => logStamp(db, citra, i)).toThrow(/bukan milik Anda/);
+    logStamp(db, budi, i);
+    const row = db.prepare("SELECT actor_id, detail_json FROM audit_log WHERE action='signature.stamp'").get() as { actor_id: string; detail_json: string };
+    expect(row.actor_id).toBe(budi.id);
+    expect(JSON.parse(row.detail_json)).toMatchObject({ specimen_ids: [s.id], filename: 'BA.pdf', pages: [2] });
+    revokeSpecimen(db, budi, s.id, 'ganti');
+    expect(() => logStamp(db, budi, i)).toThrow(/tidak ditemukan/);
   });
 });

@@ -45,3 +45,12 @@ export function revokeSpecimen(db: DB, actor: Actor, id: string, reason: string)
   db.prepare('UPDATE signature_specimens SET revoked_at=?, revoked_by=?, revoked_reason=? WHERE id=?').run(new Date().toISOString(), actor.name, reason.trim(), id);
   audit(db, actor, 'signature.revoke', 'signature', id, { kind: r.kind, owner: r.user_id, reason: reason.trim() });
 }
+
+/** Catat pemakaian di modul Tempel TTD. Spesimen hanya boleh milik sendiri (sama dengan aturan pemakaian di surat). */
+export function logStamp(db: DB, actor: Actor, i: { specimen_ids: string[]; other_images: number; filename: string; pages: number[] }) {
+  for (const id of new Set(i.specimen_ids)) {
+    const r = db.prepare('SELECT user_id FROM signature_specimens WHERE id=? AND revoked_at IS NULL').get(id) as { user_id: string } | undefined;
+    if (!r || r.user_id !== actor.id) throw new Error('Spesimen tidak ditemukan atau bukan milik Anda.');
+  }
+  audit(db, actor, 'signature.stamp', 'signature', i.specimen_ids[0] ?? null, { ...i, specimen_ids: [...new Set(i.specimen_ids)] });
+}
