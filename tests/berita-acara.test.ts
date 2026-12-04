@@ -97,3 +97,16 @@ describe('Berita Acara: impor Excel Summary SLA', () => {
     expect(pembayaran(t[1].rows[0])).toBe(1107283568);
   });
 });
+
+describe('kolom tanda tangan', () => {
+  it('baris terakhir hanya selebar kolom sisa; {penyedia} kosong tampil sebagai pengingat', async () => {
+    const { ttdTableXml } = await import('../electron/main/beritaAcara/docx');
+    const cols = (x: string) => [...x.matchAll(/<w:tblGrid>(.*?)<\/w:tblGrid>/g)].map((m) => (m[1].match(/gridCol/g) ?? []).length);
+    const f = ready();
+    f.ttd = [...f.ttd, ...f.ttd, { jabatan: 'DIREKTUR UTAMA', nama: 'Erwin' }];
+    const xml = ttdTableXml(f, false);
+    expect(cols(xml)).toEqual([3, 3, 1]);
+    expect(xml).toContain('PT Telkom Indonesia (Persero) Tbk');
+    expect(ttdTableXml({ ...f, penyedia: '' }, false)).toContain('(penyedia belum diisi)');
+  });
+});

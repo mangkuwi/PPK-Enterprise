@@ -304,7 +304,7 @@ function Workspace({ id }: { id: string | null }) {
               </Select>
               <Button size="sm" variant="ghost" onClick={() => setTtd([...f.ttd, { jabatan: '', nama: '' }])}><Plus size={14} />Tambah kolom</Button>
             </div>
-            <p className="text-xs text-slate-500">Tiga kolom per baris, urut kiri ke kanan: jabatan/pihak di atas, ruang tanda tangan, nama di bawah. Jabatan boleh memakai {'{penyedia}'} atau {'{singkat}'}. Tandai satu kolom sebagai Pejabat PPK: namanya harus sama dengan nama akun PPK yang menyetujui. Pihak lain menandatangani basah.</p>
+            <p className="text-xs text-slate-500">Tiga kolom per baris, urut kiri ke kanan: jabatan/pihak di atas, ruang tanda tangan, nama di bawah. Jabatan boleh memakai {'{penyedia}'} atau {'{singkat}'}, yang diisi otomatis dari Nama penyedia dan Singkatan di tab A Identitas. Tandai satu kolom sebagai Pejabat PPK: namanya harus sama dengan nama akun PPK yang menyetujui. Pihak lain menandatangani basah.</p>
             {f.ttd.map((c, i) => {
               const up = (p: Partial<TtdCell>) => setTtd(f.ttd.map((x, k) => (k === i ? { ...x, ...p } : x)));
               return (

@@ -79,21 +79,22 @@ const TTD_R = '<w:rPr><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>';
 const ttdCell = (inner: string) => `<w:tc><w:tcPr><w:tcW w:w="${TTD_W}" w:type="dxa"/><w:tcBorders>${ALL}</w:tcBorders><w:vAlign w:val="center"/></w:tcPr><w:p>${TTD_P}${inner}</w:p></w:tc>`;
 const ttdRow = (h: number | null, cells: string[]) => `<w:tr><w:trPr><w:cantSplit/>${h ? `<w:trHeight w:val="${h}"/>` : ''}<w:jc w:val="center"/></w:trPr>${cells.join('')}</w:tr>`;
 
-/** Kolom tanda tangan: per tiga kolom = baris jabatan, ruang tanda tangan, nama (seperti BA asli). Kolom PPK memuat gambar tanda tangan bila disetujui. */
+/** Kolom tanda tangan: per tiga kolom = baris jabatan, ruang tanda tangan, nama (seperti BA asli). Baris terakhir hanya selebar kolom sisanya, di tengah. Kolom PPK memuat gambar tanda tangan bila disetujui. */
 export function ttdTableXml(f: BaForm, signed: boolean): string {
-  const ctx = context(f);
+  // Penanda yang belum diisi tampil sebagai pengingat, bukan sel kosong.
+  const ctx = Object.fromEntries(Object.entries(context(f)).map(([k, v]) => [k, v || `(${k.replace(/_/g, ' ')} belum diisi)`]));
   const cells = f.ttd.filter((c) => c.jabatan.trim() || c.nama.trim());
-  let rows = '';
+  const txt = (s: string) => (s.trim() ? run(TTD_R, { text: s.trim() }) : '');
+  const tables: string[] = [];
   for (let i = 0; i < cells.length; i += 3) {
     const g = cells.slice(i, i + 3);
-    while (g.length < Math.min(3, cells.length)) g.push({ jabatan: '', nama: '' });
-    const txt = (s: string) => (s.trim() ? run(TTD_R, { text: s.trim() }) : '');
-    rows += ttdRow(841, g.map((c) => ttdCell(txt(fillText(c.jabatan, ctx)))));
-    rows += ttdRow(1839, g.map((c) => ttdCell(c.ppk && signed ? `<w:r><w:t>§IMG:ttd§</w:t></w:r>` : '')));
-    rows += ttdRow(null, g.map((c) => ttdCell(txt(c.nama))));
+    tables.push(tbl(Array(g.length).fill(TTD_W),
+      ttdRow(841, g.map((c) => ttdCell(txt(fillText(c.jabatan, ctx))))) +
+      ttdRow(1839, g.map((c) => ttdCell(c.ppk && signed ? `<w:r><w:t>§IMG:ttd§</w:t></w:r>` : ''))) +
+      ttdRow(null, g.map((c) => ttdCell(txt(c.nama))))));
   }
-  const n = Math.min(3, cells.length);
-  return tbl(Array(n).fill(TTD_W), rows);
+  // Paragraf tipis di antara tabel agar Word tidak menggabungkan tabel dengan jumlah kolom berbeda.
+  return tables.join('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>');
 }
 
 export interface BuiltBa { buf: Buffer; report: ValidationReport }
