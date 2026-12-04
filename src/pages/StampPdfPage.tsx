@@ -198,7 +198,7 @@ export default function StampPdfPage() {
 
   return (
     <Page>
-      <PageHeader title="Tempel TTD & Edit PDF" subtitle="Tempel tanda tangan, ubah tulisan, dan atur halaman PDF, lalu simpan. PDF hanya diproses di perangkat ini dan tidak disimpan di aplikasi." />
+      <PageHeader title="Custom PDF" subtitle="Tempel tanda tangan, ubah tulisan, dan atur halaman PDF, lalu simpan. PDF hanya diproses di perangkat ini dan tidak disimpan di aplikasi." />
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
         <div className="space-y-4 lg:sticky lg:top-0 lg:self-start">
           <Card className="space-y-3 p-4 text-sm">
