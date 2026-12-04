@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { m } from 'motion/react';
 import { Activity, ArrowRight, BarChart3, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock, CloudUpload, FilePlus2, FileSignature, FileText, Gauge, Globe, Hash, Layers, ListTodo, Mail, MapPin, MessageCircle, Network, Plus, Receipt, RefreshCw, Satellite, Star, TrendingUp, Video, Wallet, Wifi, Zap } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Button } from '@/components/ui/button';
-import { Badge, Card, Empty, STATUS_LABEL, STATUS_TONE } from '@/components/ui/card';
+import { Badge, Empty, STATUS_LABEL, STATUS_TONE } from '@/components/ui/card';
 import { PpkGate } from '@/features/ppk/PpkGate';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { useActor } from '@/features/numbering/NumberingContext';
@@ -44,7 +45,10 @@ function CountUp({ value }: { value: number }) {
 }
 
 /** Kelas kartu kaca bersama: putih tembus pandang, sudut besar, bayangan ungu lembut. */
-const GLASS = 'animate-rise motion-reduce:animate-none rounded-3xl border border-white/80 bg-white/75 shadow-[0_10px_30px_-14px_rgba(67,56,202,0.25)] backdrop-blur-md';
+const GLASS_BASE = 'rounded-3xl border border-white/80 bg-white/75 shadow-[0_10px_30px_-14px_rgba(67,56,202,0.25)] backdrop-blur-md';
+const GLASS = `animate-rise motion-reduce:animate-none ${GLASS_BASE}`;
+/** Panel besar muncul naik saat digulir masuk layar (sekali saja); MotionConfig di App mematikan geraknya bila kurangi gerakan. */
+const REVEAL = { initial: { opacity: 0, y: 16 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, amount: 0.1 }, transition: { duration: 0.5, ease: [0.2, 0.7, 0.2, 1] } } as const;
 /** Muncul naik bertahap; `i` = urutan kartu. */
 const rise = (i: number) => ({ className: 'animate-rise motion-reduce:animate-none', style: { animationDelay: `${i * 60}ms` } });
 
@@ -101,11 +105,11 @@ function Hero({ name, today, now, late, near, todayCount, pending, agendaDays, c
 /** Panel kartu kaca dengan judul, ikon, tautan "Lihat semua", dan tombol tambahan di kanan. */
 function Panel({ icon: Icon, title, to, action, children, className }: { icon: typeof Hash; title: ReactNode; to?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <Card className={cn(GLASS, 'h-full min-w-0 p-4 sm:p-5', className)}>
+    <m.div {...REVEAL} className={cn(GLASS_BASE, 'h-full min-w-0 p-4 sm:p-5', className)}>
       <div className="mb-3 flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><Icon size={18} /></span> {title}</h2>
         <div className="flex items-center gap-3">{action}{to && <Link to={to} className="flex items-center gap-1 whitespace-nowrap text-sm font-semibold text-blue-700 hover:underline">Lihat Semua <ArrowRight size={14} /></Link>}</div></div>
       {children}
-    </Card>
+    </m.div>
   );
 }
 
@@ -322,7 +326,7 @@ export default function DashboardPage() {
           <StatCard i={4} to="/ppk/kontrak" icon={Layers} color="bg-gradient-to-br from-emerald-500 to-teal-700" label="Kontrak Aktif" value={o.contracts.data ? o.contracts.data.length : null}
             hint={o.contracts.data?.length ? [...new Set(o.contracts.data.map((c) => c.program_code))].join(', ') : 'Belum ada kontrak aktif'} />
         </>}
-        {ppk && <Card className={cn(GLASS, 'h-full min-w-0 p-4 col-span-2 sm:col-span-6 sm:p-5 xl:col-span-5')}><TodoList today={today} tasks={o.tasks} title={<h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><ListTodo size={18} /></span> To Do List</h2>} /></Card>}
+        {ppk && <m.div {...REVEAL} className={cn(GLASS_BASE, 'h-full min-w-0 p-4 col-span-2 sm:col-span-6 sm:p-5 xl:col-span-5')}><TodoList today={today} tasks={o.tasks} title={<h2 className="flex items-center gap-2 text-lg font-bold text-navy-900"><span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-50 text-indigo-600"><ListTodo size={18} /></span> To Do List</h2>} /></m.div>}
         {ppk && h && <KalenderMendatangPanel className="col-span-2 sm:col-span-6 xl:col-span-7" upcoming={h.upcoming} today={today} canAdd={!!access?.perms.includes('write')} />}
         {ppk && <MonitoringPanel className="col-span-2 sm:col-span-6 xl:col-span-7 xl:row-span-2" o={o} today={today} />}
         <Panel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-5' : 'col-span-2 sm:col-span-6'} icon={Zap} title="Quick Access">
