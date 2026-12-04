@@ -20,6 +20,7 @@ const form = z.object({
   kategori: z.enum(['verifikasi_rutin', 'verifikasi_retro']),
   layanan: t(200), program: t(200), lokasi: t(500), periode: t(200), tanggal: t(10), media: t(300),
   penyedia: t(300), penyedia_singkat: t(100), surat_pesanan: t(1000),
+  rujukan: z.object({ surat_nomor: t(300), surat_perihal: t(500), surat_tanggal: t(50), undangan_nomor: t(300), undangan_perihal: t(500), undangan_tanggal: t(50) }).optional(),
   judul: t(1000), pembuka: t(5000), dasar: lines, objek: lines, pembahasan: lines, hasil_pengantar: t(1000), hasil: lines,
   sla_pengantar: t(1000),
   sla: z.array(z.object({

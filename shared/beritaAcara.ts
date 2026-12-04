@@ -1,6 +1,7 @@
 /** Generator Berita Acara: model formulir, kategori, teks baku, tabel SLA, dan Excel Summary SLA (murni, tanpa DB). */
 import type { DocStatus, DocumentRecord } from './types';
 import type { Signoff } from './invitation';
+import { formatDateID } from './date';
 
 /** Penanda di form_values_json agar dokumen dikenali sebagai Berita Acara generator. */
 export const BA_KEY = '__berita_acara';
@@ -25,6 +26,8 @@ export interface BaForm {
   periode: string;
   tanggal: string; media: string;
   penyedia: string; penyedia_singkat: string; surat_pesanan: string;
+  /** Surat penyedia dan undangan BAKTI yang dirujuk di Dasar; kosong pada draf lama (sebelum isian ini ada). */
+  rujukan?: Rujukan;
   judul: string; pembuka: string;
   dasar: string[]; objek: string[]; pembahasan: string[];
   hasil_pengantar: string; hasil: string[];
@@ -32,6 +35,10 @@ export interface BaForm {
   penutup: string[];
   ttd: TtdCell[];
 }
+
+export const RUJUKAN_KEYS = ['surat_nomor', 'surat_perihal', 'surat_tanggal', 'undangan_nomor', 'undangan_perihal', 'undangan_tanggal'] as const;
+export type Rujukan = Record<(typeof RUJUKAN_KEYS)[number], string>;
+export const emptyRujukan = (): Rujukan => Object.fromEntries(RUJUKAN_KEYS.map((k) => [k, ''])) as Rujukan;
 
 // ---------- tanggal & terbilang ----------
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -100,9 +107,9 @@ const TEKS: Record<BaKategori, Pick<BaForm, 'pembuka' | 'dasar' | 'objek' | 'pem
     pembuka: `${TANGGAL_KALIMAT} berdasarkan NMS BAKTI serta bukti dukung dalam bentuk Laporan Pekerjaan Periode {periode} (“**Laporan**”) oleh {penyedia} (“**Penyedia**”) sesuai Surat Pesanan {surat_pesanan}.`,
     dasar: [
       'Data *Service Level Agreement* (SLA) sistem Network Management System (NMS) BAKTI',
-      `Surat dari {penyedia} dengan Nomor ${BELUM} Perihal ${BELUM} tanggal ${BELUM}.`,
+      'Surat dari {penyedia} dengan Nomor {surat_nomor} Perihal {surat_perihal} tanggal {surat_tanggal}.',
       'Laporan Prestasi Pekerjaan Periode {periode}.',
-      `Undangan BAKTI Nomor ${BELUM} perihal ${BELUM} tanggal ${BELUM}.`
+      'Undangan BAKTI Nomor {undangan_nomor} perihal {undangan_perihal} tanggal {undangan_tanggal}.'
     ],
     objek: ['Data SLA yang dihasilkan dari sistem NMS BAKTI', 'Bukti dukung yang disampaikan oleh Penyedia atas capaian SLA dalam rapat verifikasi', 'Laporan Periode {periode}'],
     pembahasan: [
@@ -120,9 +127,9 @@ const TEKS: Record<BaKategori, Pick<BaForm, 'pembuka' | 'dasar' | 'objek' | 'pem
     pembuka: `${TANGGAL_KALIMAT} berdasarkan NMS BAKTI serta bukti dukung dalam bentuk Laporan Pekerjaan Periode {periode} oleh {penyedia} ({singkat}) (“**Penyedia**”).`,
     dasar: [
       'Surat Keputusan Kuasa Pengguna Anggaran BAKTI Nomor 40 Tahun 2026 tentang Pelaksanaan Kontraktual Program Penyediaan Infrastruktur Tahun Anggaran 2026 tanggal 6 Agustus 2026.',
-      `Surat {singkat} dengan Nomor ${BELUM} Perihal ${BELUM} tanggal ${BELUM}.`,
+      'Surat {singkat} dengan Nomor {surat_nomor} Perihal {surat_perihal} tanggal {surat_tanggal}.',
       'Laporan Prestasi Pekerjaan Periode {periode}.',
-      `Undangan BAKTI Nomor ${BELUM} perihal ${BELUM} tanggal ${BELUM}.`
+      'Undangan BAKTI Nomor {undangan_nomor} perihal {undangan_perihal} tanggal {undangan_tanggal}.'
     ],
     objek: ['Laporan Periode {periode} beserta lampiran pendukung', 'Diskusi antara BAKTI dan Penyedia'],
     pembahasan: ['Pekerjaan {pekerjaan}.', 'Data detail perhitungan Kapasitas, *SLA Availability*, dan *trouble ticket* disampaikan dalam lampiran dokumen terverifikasi.'],
@@ -137,7 +144,7 @@ export function emptyBa(o: { tanggal: string; kategori?: BaKategori; ppk_nama?: 
   const k = o.kategori ?? 'verifikasi_rutin';
   return {
     kategori: k, layanan: 'IP Transit', program: 'SATRIA 1', lokasi: '', periode: '', tanggal: o.tanggal, media: 'secara virtual via Zoom Meeting',
-    penyedia: '', penyedia_singkat: '', surat_pesanan: '',
+    penyedia: '', penyedia_singkat: '', surat_pesanan: '', rujukan: emptyRujukan(),
     judul: 'BERITA ACARA VERIFIKASI\nLAYANAN {layanan} UNTUK MENDUKUNG {program}\n{lokasi}\nPERIODE {periode}',
     ...structuredClone(TEKS[k]),
     hasil_pengantar: 'Setelah dilakukan pembahasan dan pemeriksaan dokumen oleh Tim Verifikasi BAKTI bersama perwakilan dari {singkat}, disimpulkan bahwa:',
@@ -165,6 +172,7 @@ export function context(f: BaForm): Record<string, string> {
     penyedia: f.penyedia.trim(), singkat: f.penyedia_singkat.trim(), surat_pesanan: f.surat_pesanan.trim(),
     layanan_lengkap, pekerjaan: f.lokasi.trim() ? `${layanan_lengkap} di ${f.lokasi.trim()}` : layanan_lengkap,
     media: f.media.trim(),
+    ...Object.fromEntries(RUJUKAN_KEYS.map((k) => { const v = f.rujukan?.[k]?.trim() ?? ''; return [k, k.endsWith('_tanggal') ? (isIso(v) ? formatDateID(v) : v) : v]; })),
     hari: d ? HARI[new Date(`${f.tanggal}T00:00:00Z`).getUTCDay()] : '', tgl: d ? terbilang(d[2]) : '', bulan: d ? BULAN[d[1] - 1] : '',
     tahun: d ? terbilang(d[0]) : '', tanggal: d ? `${String(d[2]).padStart(2, '0')}-${String(d[1]).padStart(2, '0')}-${d[0]}` : ''
   };
@@ -221,6 +229,9 @@ export function validateBa(f: BaForm): string[] {
   const ppk = f.ttd.filter((c) => c.ppk);
   if (ppk.length !== 1) e.push('Tandai tepat satu kolom tanda tangan sebagai Pejabat PPK.');
   else if (!ppk[0].nama.trim()) e.push('Nama Pejabat PPK di kolom tanda tangan wajib diisi.');
+  const kosong = RUJUKAN_KEYS.filter((k) => !ctx[k] && textFields(f).some(([, s]) => s.includes(`{${k}}`)));
+  if (kosong.some((k) => k.startsWith('surat_'))) e.push('Surat penyedia: lengkapi nomor, perihal, dan tanggal (tab B).');
+  if (kosong.some((k) => k.startsWith('undangan_'))) e.push('Undangan BAKTI: lengkapi nomor, perihal, dan tanggal (tab B).');
   for (const [label, s] of textFields(f)) {
     if (s.includes(BELUM)) e.push(`${label}: lengkapi bagian bertanda ${BELUM}.`);
     const u = unknownTokens(s, ctx);

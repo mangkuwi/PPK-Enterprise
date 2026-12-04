@@ -17,7 +17,7 @@ import { renderPages } from '@/features/importer/ReportDialog';
 import { jakartaToday, formatDateID } from '@shared/date';
 import { sameForm } from '@shared/invitation';
 import {
-  KATEGORI_LABEL, PENANDA, bulanLabel, context, emptyBa, fillText, hargaPerHari, pembayaran, periodeDari, ppkCell, rupiah, totalTabel, validateBa, withKategori,
+  KATEGORI_LABEL, bulanLabel, context, emptyBa, fillText, hargaPerHari, pembayaran, periodeDari, ppkCell, rupiah, totalTabel, validateBa, withKategori, emptyRujukan, type Rujukan,
   type BaDetail, type BaForm, type BaKategori, type SlaRow, type SlaTabel, type TtdCell
 } from '@shared/beritaAcara';
 import { formatWaPhone, normalizeWaPhone, waLink } from '@shared/whatsapp';
@@ -66,9 +66,28 @@ const move = <T,>(xs: T[], i: number, d: number): T[] => {
 const lines = (s: string) => s.split('\n');
 const emptyRow = (): SlaRow => ({ link: '', kapasitas: '', harga: 0, slm: '99,50', tercatat: '100', final: '100', ap: '100' });
 
-/** Daftar butir: satu butir per baris. */
-function ListField({ label, value, onChange, hint }: { label: string; value: string[]; onChange: (v: string[]) => void; hint?: string }) {
-  return <Field label={label} hint={hint ?? 'Satu butir per baris.'}><Textarea rows={Math.max(2, value.length + 1)} value={value.join('\n')} onChange={(e) => onChange(lines(e.target.value))} /></Field>;
+/** Teks baku dibaca sebagai kalimat jadi (penanda sudah terisi); "Ubah teks" membuka teks mentah untuk disunting. */
+function TextBlock({ label, value, onChange, ctx, list, hint }: { label: string; value: string[]; onChange: (v: string[]) => void; ctx: Record<string, string>; list?: boolean; hint?: string }) {
+  const [edit, setEdit] = useState(false);
+  const view = Object.fromEntries(Object.entries(ctx).map(([k, v]) => [k, v || `⟨${k.replace(/_/g, ' ')} belum diisi⟩`]));
+  // Bagian yang belum terisi (penanda kosong atau …) disorot agar mudah dicari.
+  const show = (s: string) => fillText(s, view).replace(/\*\*|\*/g, '').split(/(⟨[^⟩]*⟩|…)/).map((p, i) =>
+    i % 2 ? <mark key={i} className="rounded bg-amber-100 px-0.5 text-amber-800">{p === '…' ? '… (lengkapi)' : p.slice(1, -1)}</mark> : p);
+  const items = value.filter((x) => x.trim());
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium text-slate-700">{label}</span>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setEdit(!edit)}>{edit ? 'Selesai' : 'Ubah teks'}</Button>
+      </div>
+      {edit
+        ? <Field label="" hint={hint ?? (list ? 'Satu butir per baris. Penanda dalam {kurung kurawal} terisi otomatis; **teks** = tebal, *teks* = miring.' : 'Penanda dalam {kurung kurawal} terisi otomatis; **teks** = tebal, *teks* = miring.')}>
+            <Textarea rows={Math.max(3, value.length + 2)} value={value.join('\n')} onChange={(e) => onChange(lines(e.target.value))} /></Field>
+        : list
+          ? <ol className="list-decimal space-y-1 rounded-md border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-sm text-slate-700">{items.map((x, i) => <li key={i}>{show(x)}</li>)}</ol>
+          : <div className="space-y-1 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">{items.map((x, i) => <p key={i}>{show(x)}</p>)}</div>}
+    </div>
+  );
 }
 
 function Workspace({ id }: { id: string | null }) {
@@ -131,6 +150,8 @@ function Workspace({ id }: { id: string | null }) {
   const current = detail?.number;
   const numberChoices = [...(current && current.status !== 'available' ? [current] : []), ...(available.data ?? []).filter((n) => n.id !== current?.id)];
   const ctx = context(f);
+  const rj = { ...emptyRujukan(), ...f.rujukan };
+  const setRj = (p: Partial<Rujukan>) => set({ rujukan: { ...rj, ...p } });
 
   const run = async (fn: () => Promise<BaDetail>, msg: string) => {
     setBusy(true);
@@ -245,18 +266,31 @@ function Workspace({ id }: { id: string | null }) {
               <Textarea rows={2} value={f.surat_pesanan} onChange={(e) => set({ surat_pesanan: e.target.value })} placeholder="Pekerjaan Sewa Layanan IP Transit Untuk Mendukung Layanan SATRIA 1 dengan nomor 0302/PKS/…" /></Field>}
           </Card>}
 
-          {tab === 'B' && <Card className="space-y-3 p-4">
-            <p className="rounded bg-slate-50 p-2 text-xs text-slate-600">Penanda yang terisi otomatis: {PENANDA.map((k) => `{${k}}`).join(' ')}. Tulis **teks** untuk tebal dan *teks* untuk miring. Ganti setiap … dengan isi sebenarnya.</p>
-            <Field label="Judul (satu baris per baris judul)"><Textarea rows={4} value={f.judul} onChange={(e) => set({ judul: e.target.value })} /></Field>
-            <Field label="Kalimat pembuka" hint={fillText(f.pembuka, ctx).replace(/\*/g, '').slice(0, 200) + '…'}><Textarea rows={5} value={f.pembuka} onChange={(e) => set({ pembuka: e.target.value })} /></Field>
-            <ListField label="I. Dasar kegiatan" value={f.dasar} onChange={(dasar) => set({ dasar })} hint="Satu butir per baris. Lengkapi nomor, perihal, dan tanggal surat penyedia serta undangan BAKTI." />
-            <ListField label="II. Objek verifikasi" value={f.objek} onChange={(objek) => set({ objek })} />
-            <ListField label="III. Pembahasan" value={f.pembahasan} onChange={(pembahasan) => set({ pembahasan })} />
-            <Field label="IV. Pengantar hasil verifikasi"><Textarea rows={2} value={f.hasil_pengantar} onChange={(e) => set({ hasil_pengantar: e.target.value })} /></Field>
-            <ListField label="IV. Hasil verifikasi" value={f.hasil} onChange={(hasil) => set({ hasil })} />
-            <Field label="Pengantar tabel SLA"><Input value={f.sla_pengantar} onChange={(e) => set({ sla_pengantar: e.target.value })} /></Field>
-            <ListField label="Penutup" value={f.penutup} onChange={(penutup) => set({ penutup })} hint="Satu paragraf per baris." />
-          </Card>}
+          {tab === 'B' && <div className="space-y-3">
+            <Card className="grid gap-3 p-4 sm:grid-cols-2">
+              <div className="sm:col-span-2"><h3 className="text-sm font-semibold text-slate-900">Surat rujukan</h3>
+                <p className="text-xs text-slate-500">Dipakai di bagian I. Dasar. Isi sesuai surat aslinya.</p></div>
+              {([['surat', `Surat dari ${f.penyedia_singkat || 'penyedia'}`], ['undangan', 'Undangan rapat verifikasi dari BAKTI']] as const).map(([p, judul]) => <div key={p} className="contents">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 sm:col-span-2">{judul}</p>
+                <Field label="Nomor surat" required><Input value={rj[`${p}_nomor`]} onChange={(e) => setRj({ [`${p}_nomor`]: e.target.value })} /></Field>
+                <Field label="Tanggal surat" required><Input type="date" value={rj[`${p}_tanggal`]} onChange={(e) => setRj({ [`${p}_tanggal`]: e.target.value })} /></Field>
+                <Field label="Perihal" required className="sm:col-span-2"><Input value={rj[`${p}_perihal`]} onChange={(e) => setRj({ [`${p}_perihal`]: e.target.value })} /></Field>
+              </div>)}
+            </Card>
+            <Card className="space-y-4 p-4">
+              <div><h3 className="text-sm font-semibold text-slate-900">Isi Berita Acara</h3>
+                <p className="text-xs text-slate-500">Teks baku sesuai kategori, sudah terisi dari tab A dan surat rujukan. Bagian <mark className="rounded bg-amber-100 px-0.5 text-amber-800">berwarna</mark> belum lengkap. Tekan &quot;Ubah teks&quot; hanya bila kalimatnya perlu diganti.</p></div>
+              <TextBlock label="Judul" ctx={ctx} value={lines(f.judul)} onChange={(v) => set({ judul: v.join('\n') })} hint="Satu baris judul per baris." />
+              <TextBlock label="Kalimat pembuka" ctx={ctx} value={[f.pembuka]} onChange={(v) => set({ pembuka: v.join(' ') })} />
+              <TextBlock label="I. Dasar" ctx={ctx} list value={f.dasar} onChange={(dasar) => set({ dasar })} />
+              <TextBlock label="II. Objek verifikasi" ctx={ctx} list value={f.objek} onChange={(objek) => set({ objek })} />
+              <TextBlock label="III. Pembahasan" ctx={ctx} list value={f.pembahasan} onChange={(pembahasan) => set({ pembahasan })} />
+              <TextBlock label="IV. Hasil verifikasi (kalimat pengantar)" ctx={ctx} value={[f.hasil_pengantar]} onChange={(v) => set({ hasil_pengantar: v.join(' ') })} />
+              <TextBlock label="IV. Hasil verifikasi" ctx={ctx} list value={f.hasil} onChange={(hasil) => set({ hasil })} />
+              <TextBlock label="Kalimat sebelum tabel SLA" ctx={ctx} value={[f.sla_pengantar]} onChange={(v) => set({ sla_pengantar: v.join(' ') })} />
+              <TextBlock label="Penutup" ctx={ctx} value={f.penutup} onChange={(penutup) => set({ penutup })} hint="Satu paragraf per baris." />
+            </Card>
+          </div>}
 
           {tab === 'C' && <Card className="space-y-3 p-4">
             <div className="flex flex-wrap gap-2">
