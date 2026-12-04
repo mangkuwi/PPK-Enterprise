@@ -10,6 +10,7 @@ const GeneratorPage = lazy(() => import('./pages/GeneratorPage'));
 const ArchivePage = lazy(() => import('./pages/ArchivePage'));
 const DocumentPage = lazy(() => import('./pages/DocumentPage'));
 const InvitationPage = lazy(() => import('./pages/InvitationPage'));
+const BeritaAcaraPage = lazy(() => import('./pages/BeritaAcaraPage'));
 const SignaturePage = lazy(() => import('./pages/SignaturePage'));
 const StampPdfPage = lazy(() => import('./pages/StampPdfPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
@@ -56,6 +57,8 @@ export default function App() {
           <Route path="/documents/:id" element={<DocumentPage />} />
           <Route path="/undangan" element={<InvitationPage />} />
           <Route path="/undangan/:id" element={<InvitationPage />} />
+          <Route path="/berita-acara" element={<BeritaAcaraPage />} />
+          <Route path="/berita-acara/:id" element={<BeritaAcaraPage />} />
           <Route path="/tanda-tangan" element={<SignaturePage />} />
           <Route path="/tempel-ttd" element={<StampPdfPage />} />
           <Route path="/importer" element={<AdminOnly><ImporterUploadPage /></AdminOnly>} />

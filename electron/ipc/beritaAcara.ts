@@ -1,0 +1,74 @@
+import { dialog } from 'electron';
+import fs from 'node:fs';
+import { z } from 'zod';
+import { handle } from './handle';
+import * as S from './schemas';
+import { getDb } from '../main/database';
+import { getMainWindow } from '../main/window';
+import { currentActor } from '../main/numbering/session';
+import { findSoffice, docxToPdf } from '../main/soffice';
+import { readXlsx } from '../main/numbering/xlsx';
+import { getDocumentDocx } from '../main/importer-service';
+import * as ba from '../main/beritaAcara/service';
+import { ppkStore } from '../main/ppk/server';
+import { ppkAccess } from '../main/ppk/access';
+import { slaFromSheets } from '@shared/beritaAcara';
+
+const t = (n: number) => z.string().max(n);
+const lines = z.array(t(3000)).max(30);
+const form = z.object({
+  kategori: z.enum(['verifikasi_rutin', 'verifikasi_retro']),
+  layanan: t(200), program: t(200), lokasi: t(500), periode: t(200), tanggal: t(10), media: t(300),
+  penyedia: t(300), penyedia_singkat: t(100), surat_pesanan: t(1000),
+  judul: t(1000), pembuka: t(5000), dasar: lines, objek: lines, pembahasan: lines, hasil_pengantar: t(1000), hasil: lines,
+  sla_pengantar: t(1000),
+  sla: z.array(z.object({
+    bulan: t(7), hub: t(50),
+    rows: z.array(z.object({ link: t(300), kapasitas: t(50), harga: z.number().int().min(0).max(1e15), slm: t(12), tercatat: t(12), final: t(12), ap: t(12) })).max(100)
+  })).max(24),
+  penutup: lines,
+  ttd: z.array(z.object({ jabatan: t(300), nama: t(200), ppk: z.boolean().optional() })).max(18)
+});
+
+/** Tanda tangan tersimpan hanya dari akun berkata sandi (tanpa kata sandi siapa pun di depan komputer bisa memakainya). */
+async function signer() {
+  const a = currentActor(getDb());
+  const acc = await ppkAccess(ppkStore(getDb()), a);
+  if (!acc.has_pin) throw new Error('Akun Anda belum punya kata sandi. Atur kata sandi dulu sebelum memakai tanda tangan.');
+  return { a, acc };
+}
+
+export function registerBeritaAcaraHandlers() {
+  const db = () => getDb();
+  const actor = () => currentActor(db());
+  handle('ba:list', S.empty, async () => {
+    const a = actor(); const acc = await ppkAccess(ppkStore(db()), a).catch(() => null);
+    return ba.listBa(db(), { name: a.name, isPpk: acc?.role === 'ppk' });
+  });
+  handle('ba:get', z.object({ id: S.id }), ({ id }) => ba.getBa(db(), id));
+  handle('ba:save', z.object({ id: S.id.nullish(), form, number_record_id: S.id.nullable() }), (i) => ba.saveBa(db(), actor(), { id: i.id, form: i.form, number_record_id: i.number_record_id }));
+  handle('ba:setStatus', z.object({ id: S.id, status: z.enum(['draft', 'review']), reason: t(1000).optional() }), (i) => ba.setBaStatus(db(), actor(), i.id, i.status, i.reason));
+  handle('ba:approve', z.object({ id: S.id, mode: z.enum(['tersimpan', 'basah']) }), async ({ id, mode }) => {
+    const { a, acc } = await signer();
+    return ba.approveBa(db(), a, id, mode, acc.role === 'ppk');
+  });
+  handle('ba:cancel', z.object({ id: S.id, reason: t(1000) }), (i) => ba.noteBaCancellation(db(), actor(), i.id, i.reason));
+  handle('ba:duplicate', z.object({ id: S.id }), ({ id }) => ba.duplicateBa(db(), actor(), id));
+  // Dengan form: pratinjau isian yang sedang diketik (belum disimpan). Tanpa form: berkas tersimpan.
+  handle('ba:preview', z.object({ id: S.id.nullish(), form: form.optional(), number_record_id: S.id.nullish() }), async (i) => {
+    if (!findSoffice()) throw new Error('Pratinjau PDF membutuhkan LibreOffice. Instal LibreOffice, atau unduh DOCX lalu buka di Word.');
+    if (i.form) return (await docxToPdf(ba.previewBaDocx(db(), i.id ?? null, i.form, i.number_record_id ?? null))).toString('base64');
+    if (!i.id) throw new Error('Berita acara tidak ditemukan.');
+    const d = getDocumentDocx(db(), i.id);
+    if (!d.buf) throw new Error('Berita acara belum memiliki berkas Word.');
+    return (await docxToPdf(d.buf)).toString('base64');
+  });
+  handle('ba:importExcel', S.empty, async () => {
+    const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
+    if (res.canceled || !res.filePaths[0]) return null;
+    if (fs.statSync(res.filePaths[0]).size > 10 * 1024 * 1024) throw new Error('Berkas terlalu besar (maks. 10 MB).');
+    const tables = slaFromSheets(readXlsx(fs.readFileSync(res.filePaths[0])));
+    if (!tables.length) throw new Error('Tidak ada tabel SLA yang terbaca. Pastikan ada kolom PENYEDIA, LINK/GATEWAY, Harga sewa, dan AP seperti Excel Summary SLA.');
+    return tables;
+  });
+}

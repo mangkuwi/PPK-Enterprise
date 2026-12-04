@@ -14,6 +14,7 @@ export const SECTIONS: NavSection[] = [
     { to: '/ppk/agenda', label: 'Agenda' }, { to: '/ppk/kotak-masuk', label: 'Kotak Masuk WhatsApp' }]),
   sec('buat', 'Buat Surat / Dokumen', '/generator', ['/generator']),
   sec('undangan', 'Surat Undangan', '/undangan', ['/undangan']),
+  sec('beritaacara', 'Berita Acara', '/berita-acara', ['/berita-acara']),
   sec('tempel', 'Custom PDF', '/tempel-ttd', ['/tempel-ttd']),
   sec('dokumen', 'Dokumen & Arsip', '/archive', ['/archive', '/documents'], [
     { to: '/archive', label: 'Semua' }, { to: '/archive?status=draft', label: 'Draf & Riwayat' }, { to: '/archive?status=final', label: 'Final (Arsip)' }]),
@@ -37,7 +38,7 @@ export const SECTIONS: NavSection[] = [
 
 export const GROUPS: NavGroup[] = [
   { label: null, sections: ['dashboard', 'agenda'] },
-  { label: 'Administrasi Dokumen', sections: ['buat', 'undangan', 'tempel', 'dokumen', 'template'] },
+  { label: 'Administrasi Dokumen', sections: ['buat', 'undangan', 'beritaacara', 'tempel', 'dokumen', 'template'] },
   { label: 'Nomor Surat', sections: ['bank', 'register'] },
   { label: 'Kontraktual', sections: ['kontrak', 'tagihan'] },
   { label: 'Database', sections: ['anggaran', 'penyedia'] },

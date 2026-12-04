@@ -1,0 +1,132 @@
+/** Membuat DOCX Berita Acara dari template berkop KOMDIGI/BAKTI: paragraf contoh {{NAMA}} diisi satu paragraf per baris (format asli dipertahankan),
+ *  tabel SLA dan kolom tanda tangan dibuat sebagai tabel Word asli. */
+import { Zip, sha256 } from '../ooxml/zip';
+import { encodeXml } from '../ooxml/scan';
+import { placeImages, type SignImage } from '../invitation/docx';
+import type { ValidationReport } from '@shared/importer';
+import {
+  bulanLabel, context, fillText, fmtPct, hargaPerHari, pembayaran, richSegments, rupiah, totalTabel, type BaForm, type Seg, type SlaTabel
+} from '@shared/beritaAcara';
+import { BA_TEMPLATE_DOCX_B64 } from './template-docx';
+
+const DOC = 'word/document.xml';
+const EMU_CM = 360000;
+
+/** rPr + tebal/miring; urutan elemen rPr Word dijaga (b/i setelah rStyle/rFonts). */
+function styled(rPr: string, s: Seg): string {
+  const add = (s.b ? '<w:b/><w:bCs/>' : '') + (s.i ? '<w:i/><w:iCs/>' : '');
+  if (!add) return rPr;
+  if (!rPr) return `<w:rPr>${add}</w:rPr>`;
+  return rPr.replace(/^<w:rPr>((?:<w:rStyle [^>]*\/>)?(?:<w:rFonts [^>]*\/>)?)/, `<w:rPr>$1${add}`);
+}
+const run = (rPr: string, s: Seg) => `<w:r>${styled(rPr, s)}<w:t xml:space="preserve">${encodeXml(s.text)}</w:t></w:r>`;
+const para = (pPr: string, rPr: string, line: string) => `<w:p>${pPr}${richSegments(line).map((s) => run(rPr, s)).join('')}</w:p>`;
+
+/** Ganti paragraf contoh {{name}} dengan satu paragraf per baris (format paragraf/huruf contoh). */
+function expand(xml: string, name: string, lines: string[], gap = ''): string {
+  const re = new RegExp(`<w:p>(<w:pPr>(?:(?!</w:pPr>)[\\s\\S])*</w:pPr>)?<w:r>(<w:rPr>(?:(?!</w:rPr>)[\\s\\S])*</w:rPr>)?<w:t>\\{\\{${name}\\}\\}</w:t></w:r></w:p>`);
+  const m = re.exec(xml);
+  if (!m) throw new Error(`Template berita acara rusak: paragraf {{${name}}} tidak ditemukan.`);
+  const out = lines.map((l) => para(m[1] ?? '', m[2] ?? '', l)).join(gap);
+  return xml.slice(0, m.index) + out + xml.slice(m.index + m[0].length);
+}
+
+// ---------- tabel ----------
+const border = (s: string, v = 'single') => `<w:${s} w:val="${v}" w:sz="4" w:space="0" w:color="000000"/>`;
+const ALL = ['top', 'left', 'bottom', 'right'].map((s) => border(s)).join('');
+const NONE = ['top', 'left', 'bottom', 'right'].map((s) => border(s, 'nil')).join('');
+const SMALL = '<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>';
+interface Cell { text?: string; w: number; span?: number; vm?: 'restart' | 'continue'; b?: boolean; jc?: 'center' | 'right' | 'left'; borders?: string }
+const tc = (c: Cell) => `<w:tc><w:tcPr><w:tcW w:w="${c.w}" w:type="dxa"/>${c.span ? `<w:gridSpan w:val="${c.span}"/>` : ''}${c.vm ? `<w:vMerge${c.vm === 'restart' ? ' w:val="restart"' : ''}/>` : ''}` +
+  `<w:tcBorders>${c.borders ?? ALL}</w:tcBorders><w:vAlign w:val="center"/></w:tcPr>` +
+  `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="${c.jc ?? 'center'}"/></w:pPr>${c.text ? run(SMALL, { text: c.text, b: c.b }) : ''}</w:p></w:tc>`;
+const tr = (cells: Cell[], head = false) => `<w:tr><w:trPr><w:cantSplit/>${head ? '<w:tblHeader/>' : ''}<w:jc w:val="center"/></w:trPr>${cells.map(tc).join('')}</w:tr>`;
+const tbl = (widths: number[], rows: string) => `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/>` +
+  `<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="40" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+  `<w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
+
+// Lebar kolom (twip) untuk bidang teks A4 kop BAKTI (±10.490 twip).
+const W = [800, 640, 2010, 820, 1110, 1070, 640, 860, 700, 700, 1140];
+
+/** Tabel SLA seperti gambar Excel di BA asli (satu tabel per bulan). */
+export function slaTableXml(t: SlaTabel, f: BaForm): string {
+  const linkHead = /hub/i.test(f.layanan) ? 'GATEWAY' : 'LINK';
+  const w = (i: number, n = 1) => W.slice(i, i + n).reduce((a, b) => a + b, 0);
+  const head1 = tr([
+    ...['PENYEDIA', 'IP-HUB', linkHead, 'KAPASITAS', 'Harga sewa', 'Harga sewa perhari', 'SLM'].map((x, i): Cell => ({ text: x, w: W[i], vm: 'restart', b: true })),
+    { text: 'SLA', w: w(7, 3), span: 3, b: true }, { text: 'Pembayaran', w: W[10], vm: 'restart', b: true }
+  ], true);
+  const head2 = tr([
+    ...W.slice(0, 7).map((x): Cell => ({ w: x, vm: 'continue' })),
+    ...['Tercatat', 'Final', 'AP'].map((x, i): Cell => ({ text: x, w: W[7 + i], b: true })), { w: W[10], vm: 'continue' }
+  ], true);
+  const body = t.rows.map((r, i) => tr([
+    { text: i ? '' : f.penyedia_singkat.trim().toUpperCase(), w: W[0], vm: t.rows.length > 1 ? (i ? 'continue' : 'restart') : undefined },
+    { text: i ? '' : t.hub.trim(), w: W[1], vm: t.rows.length > 1 ? (i ? 'continue' : 'restart') : undefined },
+    { text: r.link.trim(), w: W[2] }, { text: r.kapasitas.trim(), w: W[3] }, { text: rupiah(r.harga), w: W[4] },
+    { text: rupiah(hargaPerHari(r.harga, t.bulan)), w: W[5] }, { text: fmtPct(r.slm, 2), w: W[6] },
+    { text: fmtPct(r.tercatat, 4), w: W[7] }, { text: fmtPct(r.final, 2), w: W[8] }, { text: fmtPct(r.ap, 2), w: W[9] },
+    { text: rupiah(pembayaran(r)), w: W[10], jc: 'right' }
+  ])).join('');
+  const total = tr([{ w: w(0, 9), span: 9, borders: NONE }, { text: 'Total', w: W[9], b: true }, { text: rupiah(totalTabel(t)), w: W[10], b: true, jc: 'right' }]);
+  const title = tr([{ text: bulanLabel(t.bulan), w: w(0, 11), span: 11, b: true }], true);
+  return tbl(W, title + head1 + head2 + body + total);
+}
+
+const TTD_W = 2410;
+const TTD_P = '<w:pPr><w:spacing w:before="0" w:after="0" w:line="360" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>';
+const TTD_R = '<w:rPr><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>';
+const ttdCell = (inner: string) => `<w:tc><w:tcPr><w:tcW w:w="${TTD_W}" w:type="dxa"/><w:tcBorders>${ALL}</w:tcBorders><w:vAlign w:val="center"/></w:tcPr><w:p>${TTD_P}${inner}</w:p></w:tc>`;
+const ttdRow = (h: number | null, cells: string[]) => `<w:tr><w:trPr><w:cantSplit/>${h ? `<w:trHeight w:val="${h}"/>` : ''}<w:jc w:val="center"/></w:trPr>${cells.join('')}</w:tr>`;
+
+/** Kolom tanda tangan: per tiga kolom = baris jabatan, ruang tanda tangan, nama (seperti BA asli). Kolom PPK memuat gambar tanda tangan bila disetujui. */
+export function ttdTableXml(f: BaForm, signed: boolean): string {
+  const ctx = context(f);
+  const cells = f.ttd.filter((c) => c.jabatan.trim() || c.nama.trim());
+  let rows = '';
+  for (let i = 0; i < cells.length; i += 3) {
+    const g = cells.slice(i, i + 3);
+    while (g.length < Math.min(3, cells.length)) g.push({ jabatan: '', nama: '' });
+    const txt = (s: string) => (s.trim() ? run(TTD_R, { text: s.trim() }) : '');
+    rows += ttdRow(841, g.map((c) => ttdCell(txt(fillText(c.jabatan, ctx)))));
+    rows += ttdRow(1839, g.map((c) => ttdCell(c.ppk && signed ? `<w:r><w:t>§IMG:ttd§</w:t></w:r>` : '')));
+    rows += ttdRow(null, g.map((c) => ttdCell(txt(c.nama))));
+  }
+  const n = Math.min(3, cells.length);
+  return tbl(Array(n).fill(TTD_W), rows);
+}
+
+export interface BuiltBa { buf: Buffer; report: ValidationReport }
+
+export function buildBaDocx(f: BaForm, nomor: { number_text: string } | null, ttd: SignImage | null = null): BuiltBa {
+  const zip = Zip.read(Buffer.from(BA_TEMPLATE_DOCX_B64, 'base64'));
+  const ctx = context(f);
+  const T = (s: string) => fillText(s, ctx).trim();
+  const list = (xs: string[]) => xs.map(T).filter(Boolean);
+  const judul = T(f.judul).toUpperCase().split('\n').map((x) => x.trim()).filter(Boolean);
+
+  let xml = zip.text(DOC)!;
+  xml = expand(xml, 'JUDUL_1', judul.slice(0, 1));
+  xml = expand(xml, 'JUDUL', judul.slice(1));
+  xml = expand(xml, 'NOMOR', [`NOMOR: ${nomor?.number_text || '(nomor belum dipilih)'}`]);
+  xml = expand(xml, 'PEMBUKA', [T(f.pembuka)]);
+  xml = expand(xml, 'DASAR', list(f.dasar));
+  xml = expand(xml, 'OBJEK', list(f.objek));
+  xml = expand(xml, 'PEMBAHASAN', list(f.pembahasan));
+  xml = expand(xml, 'HASIL_PENGANTAR', list([f.hasil_pengantar]));
+  xml = expand(xml, 'HASIL', list(f.hasil));
+  xml = expand(xml, 'SLA_PENGANTAR', list([f.sla_pengantar]));
+  const gap = '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>';
+  xml = xml.replace('<w:p><w:r><w:t>{{SLA}}</w:t></w:r></w:p>', () => f.sla.map((t) => slaTableXml(t, f)).join(gap));
+  xml = expand(xml, 'PENUTUP', list(f.penutup), gap);
+  xml = xml.replace('<w:p><w:r><w:t>{{TTD}}</w:t></w:r></w:p>', () => ttdTableXml(f, !!ttd));
+  if (/\{\{[A-Z_0-9]+\}\}/.test(xml)) throw new Error('Template berita acara rusak: ada penanda yang tidak terisi.');
+  zip.set(DOC, xml);
+  if (ttd) placeImages(zip, { ttd }, [4 * EMU_CM, 1.6 * EMU_CM]);
+  const buf = zip.toBuffer();
+  const report: ValidationReport = {
+    ok: true, created_at: new Date().toISOString(), protected_hashes: {}, output_sha256: sha256(buf),
+    checks: [{ id: 'berita-acara', label: 'Berita Acara', status: 'pass', detail: `${f.sla.length} tabel SLA, ${f.ttd.length} kolom tanda tangan, dari template berkop KOMDIGI/BAKTI` }]
+  };
+  return { buf, report };
+}

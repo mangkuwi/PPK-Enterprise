@@ -72,7 +72,7 @@ const drawing = (rid: string, id: number, img: SignImage, maxW: number, maxH: nu
 };
 
 /** Ganti penanda §IMG:key§ dengan gambar (berkas media + relasi + content type) dan §-§ dengan kosong. */
-function placeImages(zip: Zip, imgs: Record<string, SignImage>): void {
+export function placeImages(zip: Zip, imgs: Record<string, SignImage>, box?: [number, number]): void {
   let doc = zip.text(DOC)!; let rels = zip.text('word/_rels/document.xml.rels')!; let ct = zip.text('[Content_Types].xml')!;
   let did = 900;
   for (const [key, img] of Object.entries(imgs)) {
@@ -80,7 +80,7 @@ function placeImages(zip: Zip, imgs: Record<string, SignImage>): void {
     zip.set(`word/media/sig-${key}.${ext}`, img.data);
     rels = rels.replace('</Relationships>', `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/sig-${key}.${ext}"/></Relationships>`);
     if (!new RegExp(`<Default Extension="${ext}"`, 'i').test(ct)) ct = ct.replace('<Default ', `<Default Extension="${ext}" ContentType="image/${ext}"/><Default `);
-    const [w, h] = key === 'ttd' ? [5 * EMU_CM, 1.8 * EMU_CM] : [2.2 * EMU_CM, 0.8 * EMU_CM];
+    const [w, h] = box ?? (key === 'ttd' ? [5 * EMU_CM, 1.8 * EMU_CM] : [2.2 * EMU_CM, 0.8 * EMU_CM]);
     doc = doc.replace(new RegExp(`<w:r(?: [^>]*)?>(?:(?!</w:r>)[\\s\\S])*?§IMG:${key}§(?:(?!</w:r>)[\\s\\S])*?</w:r>`, 'g'), () => drawing(rid, did++, img, w, h));
   }
   if (doc.includes('§IMG:')) throw new Error('Gambar paraf/tanda tangan tidak dapat ditempatkan pada template.');
