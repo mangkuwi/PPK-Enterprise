@@ -15,7 +15,8 @@ export const KATEGORI_LABEL: Record<BaKategori, string> = {
 /** Persen ditulis seperti di Excel/BA: '99,50' (tanpa %). AP = persen pembayaran. */
 export interface SlaRow { link: string; kapasitas: string; harga: number; slm: string; tercatat: string; final: string; ap: string }
 /** Satu tabel per bulan (Retro beberapa bulan = beberapa tabel). bulan = 'YYYY-MM'. */
-export interface SlaTabel { bulan: string; hub: string; rows: SlaRow[] }
+/** penyedia: isi kolom PENYEDIA tabel; kosong = singkatan penyedia (tab A) huruf besar. */
+export interface SlaTabel { bulan: string; hub: string; penyedia?: string; rows: SlaRow[] }
 /** Satu kolom tanda tangan. ppk = kolom Pejabat PPK (tanda tangan tersimpan dipasang di sini saat disetujui). */
 export interface TtdCell { jabatan: string; nama: string; ppk?: boolean }
 
@@ -287,10 +288,11 @@ export function slaFromSheets(sheets: Array<{ name: string; rows: Array<Array<st
       const terc = find(['tercatat', 'verifikasi'], sub); const fin = find(['final'], sub); const ap = find(['ap'], sub);
       if (!link || !harga || !ap) return;
       const start = Math.max(r, terc?.r ?? r, fin?.r ?? r, ap.r) + 1;
-      const rows: SlaRow[] = []; let hubVal = '';
+      const rows: SlaRow[] = []; let hubVal = ''; let penyediaVal = '';
       for (let rr = start; rr < R.length; rr++) {
         const x = R[rr] ?? [];
         if (norm(x[link.c]) === '' && typeof x[harga.c] !== 'number') break;
+        if (x[c] != null && String(x[c]).trim()) penyediaVal = String(x[c]).trim();
         if (hub && x[hub.c] != null && String(x[hub.c]).trim()) hubVal = String(x[hub.c]).trim();
         const h = x[harga.c];
         const finV = fin ? x[fin.c] : terc ? x[terc.c] : null;
@@ -301,7 +303,7 @@ export function slaFromSheets(sheets: Array<{ name: string; rows: Array<Array<st
           tercatat: pctFromCell(terc ? x[terc.c] : finV, 4), final: pctFromCell(finV, 2), ap: pctFromCell(x[ap.c], 2)
         });
       }
-      if (rows.length) out.push({ bulan, hub: hubVal, rows, sumber: `${sh.name} · ${bulan ? bulanLabel(bulan) : 'bulan tidak terbaca'}` });
+      if (rows.length) out.push({ bulan, hub: hubVal, penyedia: penyediaVal, rows, sumber: `${sh.name} · ${bulan ? bulanLabel(bulan) : 'bulan tidak terbaca'}` });
     }));
   }
   return out;

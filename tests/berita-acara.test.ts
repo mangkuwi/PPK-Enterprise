@@ -120,3 +120,12 @@ describe('surat rujukan', () => {
     expect(fillText(f.dasar[1], context(f))).toBe('Surat dari PT Telkom Indonesia (Persero) Tbk dengan Nomor TEL.123/2026 Perihal Laporan SLA tanggal 3 November 2026.');
   });
 });
+
+describe('kolom PENYEDIA tabel SLA', () => {
+  it('memakai isian tabel, atau singkatan penyedia bila kosong', async () => {
+    const { slaTableXml } = await import('../electron/main/beritaAcara/docx');
+    const f = ready();
+    expect(slaTableXml(f.sla[0], f)).toContain('>TELKOM<');
+    expect(slaTableXml({ ...f.sla[0], penyedia: 'TELKOMSAT' }, f)).toContain('>TELKOMSAT<');
+  });
+});
