@@ -61,7 +61,7 @@ export function slaTableXml(t: SlaTabel, f: BaForm): string {
     ...['Tercatat', 'Final', 'AP'].map((x, i): Cell => ({ text: x, w: W[7 + i], b: true })), { w: W[10], vm: 'continue' }
   ], true);
   const body = t.rows.map((r, i) => tr([
-    { text: i ? '' : f.penyedia_singkat.trim().toUpperCase(), w: W[0], vm: t.rows.length > 1 ? (i ? 'continue' : 'restart') : undefined },
+    { text: i ? '' : t.penyedia?.trim() || f.penyedia_singkat.trim().toUpperCase(), w: W[0], vm: t.rows.length > 1 ? (i ? 'continue' : 'restart') : undefined },
     { text: i ? '' : t.hub.trim(), w: W[1], vm: t.rows.length > 1 ? (i ? 'continue' : 'restart') : undefined },
     { text: r.link.trim(), w: W[2] }, { text: r.kapasitas.trim(), w: W[3] }, { text: rupiah(r.harga), w: W[4] },
     { text: rupiah(hargaPerHari(r.harga, t.bulan)), w: W[5] }, { text: fmtPct(r.slm, 2), w: W[6] },

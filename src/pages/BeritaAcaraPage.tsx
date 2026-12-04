@@ -295,7 +295,7 @@ function Workspace({ id }: { id: string | null }) {
           {tab === 'C' && <Card className="space-y-3 p-4">
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={importExcel}><FileSpreadsheet size={14} />Impor Excel Summary SLA</Button>
-              <Button size="sm" variant="ghost" onClick={() => setSla([...f.sla, { bulan: f.tanggal.slice(0, 7), hub: f.sla[f.sla.length - 1]?.hub ?? '', rows: [emptyRow()] }])}><Plus size={14} />Tambah tabel bulan</Button>
+              <Button size="sm" variant="ghost" onClick={() => setSla([...f.sla, { bulan: f.tanggal.slice(0, 7), hub: f.sla[f.sla.length - 1]?.hub ?? '', penyedia: f.sla[f.sla.length - 1]?.penyedia ?? '', rows: [emptyRow()] }])}><Plus size={14} />Tambah tabel bulan</Button>
             </div>
             <p className="text-xs text-slate-500">Satu tabel per bulan (Retro beberapa bulan = beberapa tabel). Pembayaran = Harga sewa × AP, dibulatkan ke rupiah. Harga sewa per hari = harga ÷ jumlah hari bulan itu. Persen ditulis seperti 99,50.</p>
             {f.sla.map((t, ti) => (
@@ -303,6 +303,7 @@ function Workspace({ id }: { id: string | null }) {
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <Input type="month" className="w-40" value={t.bulan} onChange={(e) => upTable(ti, { bulan: e.target.value })} aria-label="Bulan" />
                   <Input className="w-28" value={t.hub} onChange={(e) => upTable(ti, { hub: e.target.value })} placeholder="IP-HUB, mis. H73" aria-label="IP-HUB" />
+                  <Input className="w-36" value={t.penyedia ?? ''} onChange={(e) => upTable(ti, { penyedia: e.target.value })} placeholder={f.penyedia_singkat.trim().toUpperCase() || 'PENYEDIA'} aria-label="Kolom PENYEDIA" title="Isi kolom PENYEDIA di tabel. Kosongkan untuk memakai singkatan penyedia dari tab A." />
                   <span className="flex-1 text-sm font-semibold text-slate-700">{bulanLabel(t.bulan)} · Total Rp{rupiah(totalTabel(t))}</span>
                   <Button variant="ghost" size="icon" onClick={() => setSla(move(f.sla, ti, -1))} aria-label="Naik"><ArrowUp size={14} /></Button>
                   <Button variant="ghost" size="icon" onClick={() => setSla(move(f.sla, ti, 1))} aria-label="Turun"><ArrowDown size={14} /></Button>

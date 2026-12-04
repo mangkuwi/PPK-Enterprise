@@ -24,7 +24,7 @@ const form = z.object({
   judul: t(1000), pembuka: t(5000), dasar: lines, objek: lines, pembahasan: lines, hasil_pengantar: t(1000), hasil: lines,
   sla_pengantar: t(1000),
   sla: z.array(z.object({
-    bulan: t(7), hub: t(50),
+    bulan: t(7), hub: t(50), penyedia: t(100).optional(),
     rows: z.array(z.object({ link: t(300), kapasitas: t(50), harga: z.number().int().min(0).max(1e15), slm: t(12), tercatat: t(12), final: t(12), ap: t(12) })).max(100)
   })).max(24),
   penutup: lines,
