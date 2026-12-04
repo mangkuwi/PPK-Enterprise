@@ -37,6 +37,7 @@ export const CHANNELS = [
   'ppk:invitations:upload', 'ppk:invitations:readPdf', 'ppk:invitations:files', 'ppk:files:open', 'ppk:invitations:counts', 'ppk:invitations:get', 'ppk:invitations:mark', 'ppk:files:preview', 'ppk:agendas:reports', 'ppk:agendas:uploadReport', 'ppk:agendas:assignment', 'ppk:gateway:status', 'ppk:gateway:configure', 'ppk:gateway:sync',
   'undangan:list', 'undangan:get', 'undangan:save', 'undangan:setStatus', 'undangan:cancel', 'undangan:duplicate', 'undangan:clearAll', 'undangan:preview', 'undangan:importExcel',
   'undangan:paraf', 'undangan:approve', 'undangan:ppkContacts', 'undangan:savePpkPhone', 'tandatangan:mine', 'tandatangan:upload', 'tandatangan:revoke', 'tandatangan:all', 'tandatangan:stamped', 'tandatangan:bank', 'tandatangan:bankAdd', 'tandatangan:bankArchive',
+  'ba:list', 'ba:get', 'ba:save', 'ba:setStatus', 'ba:approve', 'ba:cancel', 'ba:duplicate', 'ba:preview', 'ba:importExcel',
   'zoom:status', 'zoom:configure', 'zoom:forget', 'zoom:test', 'zoom:create', 'sid:status', 'sid:configure', 'sid:forget', 'sid:test', 'sid:shorten',
   'ai:run', 'web:status', 'web:set'
 ] as const;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { BarChart3, Building2, CalendarDays, Database, ChevronDown, ChevronsLeft, ChevronsRight, FilePlus2, FileSignature, Files, FileText, Hash, LayoutDashboard, Layers, Library, Receipt, Settings, Wallet, X, type LucideIcon, MailOpen, PenTool } from 'lucide-react';
+import { BarChart3, Building2, CalendarDays, Database, ChevronDown, ChevronsLeft, ChevronsRight, FilePlus2, FileSignature, Files, FileText, Hash, LayoutDashboard, Layers, Library, Receipt, Settings, Wallet, X, type LucideIcon, MailOpen, PenTool, ClipboardCheck } from 'lucide-react';
 import { ADMIN_ONLY, GROUPS, sectionByKey, sectionFor } from '@shared/nav';
 import { useIsAdmin } from '@/features/AdminOnly';
 import { useActor } from '@/features/numbering/NumberingContext';
@@ -9,7 +9,7 @@ import { BrandLogos } from './Brand';
 import satelliteArt from '@/assets/branding/ilustrasi-satelit-sidebar.svg';
 
 const ICON: Record<string, LucideIcon> = {
-  dashboard: LayoutDashboard, agenda: CalendarDays, buat: FilePlus2, undangan: MailOpen, tempel: PenTool, dokumen: Files, template: FileText, bank: Hash, register: Library,
+  dashboard: LayoutDashboard, agenda: CalendarDays, buat: FilePlus2, undangan: MailOpen, beritaacara: ClipboardCheck, tempel: PenTool, dokumen: Files, template: FileText, bank: Hash, register: Library,
   kontrak: FileSignature, tagihan: Receipt, anggaran: Wallet, penyedia: Building2, prognosis: BarChart3, pengaturan: Settings
 };
 

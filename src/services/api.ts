@@ -25,6 +25,7 @@ import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryR
 import type { DeliveryLog, Recipient } from '@shared/whatsapp';
 import type { BankSignature, InvitationForm, PenerimaGroup, Specimen, UndanganDetail, UndanganSummary } from '@shared/invitation';
 import type { ZoomMeeting, ZoomMeetingInput } from '@shared/zoom';
+import type { BaDetail, BaForm, BaSummary, SlaTabel } from '@shared/beritaAcara';
 
 export interface PpkServerConf { host: string; port: number; database: string; user: string; password: string }
 export interface PpkServerState { schema: number | null; users: number; data_rows: number; owner: boolean }
@@ -59,7 +60,8 @@ const PICK: Record<string, { accept: string; canceled: unknown }> = {
   'ppk:invitations:upload': { accept: DOC, canceled: null },
   'ppk:agendas:uploadReport': { accept: DOC, canceled: null },
   'ppk:bills:readPackage': { accept: '.zip,.pdf', canceled: null },
-  'undangan:importExcel': { accept: '.xlsx', canceled: null }
+  'undangan:importExcel': { accept: '.xlsx', canceled: null },
+  'ba:importExcel': { accept: '.xlsx', canceled: null }
 };
 
 function pickFile(accept: string): Promise<File | null> {
@@ -157,6 +159,17 @@ export const api = {
     chooseDir: (purpose: 'export' | 'backup') => call<{ canceled: boolean; path?: string }>('settings:chooseDir', { purpose }),
     setAiKey: (key: string) => call<Settings>('settings:setAiKey', { key }),
     setBackupPassword: (password: string) => call<Settings>('settings:setBackupPassword', { password })
+  },
+  beritaAcara: {
+    list: () => call<BaSummary[]>('ba:list'),
+    get: (id: string) => call<BaDetail>('ba:get', { id }),
+    save: (id: string | null, form: BaForm, number_record_id: string | null) => call<BaDetail>('ba:save', { id, form, number_record_id }),
+    setStatus: (id: string, status: 'draft' | 'review', reason?: string) => call<BaDetail>('ba:setStatus', { id, status, reason }),
+    approve: (id: string, mode: 'tersimpan' | 'basah') => call<BaDetail>('ba:approve', { id, mode }),
+    cancel: (id: string, reason: string) => call<BaDetail>('ba:cancel', { id, reason }),
+    duplicate: (id: string) => call<BaDetail>('ba:duplicate', { id }),
+    preview: (id: string | null, form?: BaForm, number_record_id?: string | null) => call<string>('ba:preview', { id, form, number_record_id }),
+    importExcel: () => call<Array<SlaTabel & { sumber: string }> | null>('ba:importExcel')
   },
   undangan: {
     list: () => call<UndanganSummary[]>('undangan:list'),
