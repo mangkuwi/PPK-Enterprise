@@ -110,3 +110,13 @@ describe('kolom tanda tangan', () => {
     expect(ttdTableXml({ ...f, penyedia: '' }, false)).toContain('(penyedia belum diisi)');
   });
 });
+
+describe('surat rujukan', () => {
+  it('Dasar terisi dari isian surat; yang kosong ditolak', () => {
+    const f = { ...ready(), dasar: emptyBa({ tanggal: '2026-11-16' }).dasar };
+    expect(validateBa(f).join(' ')).toMatch(/Surat penyedia: lengkapi.*Undangan BAKTI: lengkapi/);
+    f.rujukan = { surat_nomor: 'TEL.123/2026', surat_perihal: 'Laporan SLA', surat_tanggal: '2026-11-03', undangan_nomor: 'U-9/BAKTI', undangan_perihal: 'Rapat Verifikasi', undangan_tanggal: '2026-11-10' };
+    expect(validateBa(f).filter((e) => /Surat penyedia|Undangan BAKTI/.test(e))).toEqual([]);
+    expect(fillText(f.dasar[1], context(f))).toBe('Surat dari PT Telkom Indonesia (Persero) Tbk dengan Nomor TEL.123/2026 Perihal Laporan SLA tanggal 3 November 2026.');
+  });
+});

@@ -8,6 +8,8 @@ sumber: BA Verifikasi IP Transit Telkom H73 Oktober 2026 (contoh pemilik 2026-12
   Mengganti kategori mengganti teks baku pembuka, dasar, objek, pembahasan, dan hasil. Kategori baru = tambah entri di `TEKS` (`shared/beritaAcara.ts`).
 - Semua teks dapat diubah. Penanda `{layanan} {program} {lokasi} {periode} {penyedia} {singkat} {surat_pesanan} {pekerjaan} {layanan_lengkap}` terisi otomatis;
   `**tebal**` dan `*miring*`. Bagian bertanda `…` wajib dilengkapi sebelum disimpan.
+- Tab B: isian **Surat rujukan** (nomor, perihal, tanggal surat penyedia dan undangan BAKTI) mengisi penanda `{surat_nomor} {surat_perihal} {surat_tanggal} {undangan_nomor} {undangan_perihal} {undangan_tanggal}` di Dasar.
+  Teks baku tampil sebagai kalimat jadi; bagian yang belum lengkap disorot; "Ubah teks" membuka teks mentah. Draf lama tetap memakai `…` sampai teksnya diubah atau kategorinya dipilih ulang.
 - Hari dan tanggal ditulis otomatis dalam huruf ("Senin, tanggal Enam Belas bulan November tahun Dua Ribu Dua Puluh Enam (16-11-2026)").
 
 ## Tabel SLA
