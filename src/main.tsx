@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
+import { LazyMotion, MotionConfig, domAnimation } from 'motion/react';
 import App from './App';
 import { FeedbackProvider } from './components/ui/feedback';
 import { SettingsProvider } from './hooks/useSettings';
@@ -17,7 +18,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <FeedbackProvider>
         <SettingsProvider>
           <NumberingProvider>
-            <App />
+            {/* Fitur animasi ringan (bundel lebih kecil); ikut pengaturan "kurangi gerakan" di Windows/HP. */}
+            <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user"><App /></MotionConfig></LazyMotion>
           </NumberingProvider>
         </SettingsProvider>
       </FeedbackProvider>
