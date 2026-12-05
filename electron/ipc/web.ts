@@ -213,7 +213,10 @@ async function onRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     try {
       let body: { channel?: unknown; payload?: unknown };
       if (withFile) {
-        body = { channel: req.headers['x-channel'], payload: JSON.parse(decodeURIComponent(String(req.headers['x-payload'] ?? '%7B%7D'))) };
+        // Unggahan (sampai 50 MB) baru ditulis ke disk setelah browser terbukti sudah masuk.
+        const tok = cookieToken(req);
+        if (!tok || !sessions.has(tok)) throw new Error('Masuk dengan akun Anda terlebih dahulu.');
+        body ={ channel: req.headers['x-channel'], payload: JSON.parse(decodeURIComponent(String(req.headers['x-payload'] ?? '%7B%7D'))) };
         upload = await saveUpload(req, decodeURIComponent(String(req.headers['x-file-name'] ?? 'berkas')));
       } else body = await readJson(req);
       const { result, token, download, open } = await invokeFromWeb(cookieToken(req), body.channel, body.payload, ip, upload);

@@ -5,6 +5,7 @@
  */
 import { MASTERS, type MasterKey } from './master';
 import { parseIdDate, type Cell, type ImportIssue, type ImportSheet } from './import';
+import { parseRupiah as parseRupiahText } from './money';
 
 export type ColType = 'text' | 'money' | 'int' | 'date' | 'bool';
 export interface ImportCol { key: string; header: string; type: ColType; required?: boolean; width?: number }
@@ -51,15 +52,12 @@ const key = (s: string) => s.toLowerCase().replace(/\*/g, '').replace(/\s+/g, ' 
 /** Header template: kolom wajib diberi tanda *. */
 export const headerOf = (c: ImportCol) => (c.required ? `${c.header} *` : c.header);
 
-/** Rupiah penuh: angka bulat, atau teks "Rp 1.250.000" / "1.250.000,00". */
+/** Rupiah penuh: angka bulat, atau teks "Rp 1.250.000" / "1.250.000,00" (pembaca ketat yang sama dengan isian manual). */
 export function parseRupiah(v: Cell): number | null {
   if (typeof v === 'number') return Number.isSafeInteger(v) ? v : NaN;
-  const t = String(v ?? '').replace(/rp\.?/i, '').replace(/\s/g, '');
+  const t = String(v ?? '').trim();
   if (!t) return null;
-  const m = /^(-?[\d.]+)(,0+)?$/.exec(t);
-  if (!m) return NaN;
-  const n = Number(m[1].replace(/\./g, ''));
-  return Number.isSafeInteger(n) ? n : NaN;
+  try { return parseRupiahText(t); } catch { return NaN; }
 }
 
 /** Tanggal: ISO dari pembaca XLSX, serial Excel, "dd/mm/yyyy", atau "1 Januari 2026". */

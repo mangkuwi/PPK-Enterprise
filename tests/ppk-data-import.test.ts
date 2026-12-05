@@ -24,6 +24,10 @@ describe('pembaca template', () => {
     expect(parseRupiah('1.250.000,00')).toBe(1_250_000);
     expect(parseRupiah(1250.5)).toBeNaN();
     expect(parseRupiah('1,5 M')).toBeNaN();
+    expect(parseRupiah('1.5')).toBeNaN(); // dulu terbaca Rp15
+    expect(parseRupiah('1.2.3')).toBeNaN();
+    expect(parseRupiah('1.250.000,50')).toBeNaN();
+    expect(parseRupiah('  ')).toBeNull();
     expect(parseDate('31/12/2026')).toBe('2026-12-31');
     expect(parseDate('5 Januari 2026')).toBe('2026-01-05');
     expect(parseDate(46023)).toBe('2026-01-01');
