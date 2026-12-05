@@ -97,6 +97,17 @@ describe('baris anggaran dan revisi pagu', () => {
     expect(await listBudgetLines(s, admin, { include_inactive: true })).toHaveLength(1);
     await expect(updateBudgetLine(s, admin, bl.id, bl.version, { description: 'y', is_active: true })).rejects.toThrow(/pengguna lain/);
   });
+  it('program/kegiatan bisa dikoreksi; pindah program memakai kegiatan berkode sama', async () => {
+    const bl = await createBudgetLine(s, admin, line(), pagu(100));
+    const ipt = await saveMaster(s, admin, 'programs', { code: 'IPT', name: 'IP Transit', is_active: true });
+    const moved = await updateBudgetLine(s, admin, bl.id, bl.version, { description: '', is_active: true, program_id: ipt.id as string });
+    expect(moved).toMatchObject({ program_code: 'IPT', activity_code: 'K1', activity_name: 'Layanan' });
+    expect(moved.activity_id).not.toBe(ref.act);
+    // Pindah lagi ke program awal: kegiatan lama dipakai ulang, tidak dobel.
+    const back = await updateBudgetLine(s, admin, bl.id, moved.version, { description: '', is_active: true, program_id: ref.prog });
+    expect(back.activity_id).toBe(ref.act);
+    await expect(updateBudgetLine(s, admin, bl.id, back.version, { description: '', is_active: true, program_id: ref.prog, activity_id: moved.activity_id })).rejects.toThrow(/tidak termasuk/);
+  });
   it('pembaca tidak dapat menulis', async () => {
     await expect(createBudgetLine(s, reader, line(), pagu(1))).rejects.toThrow(/tidak mengizinkan/);
   });

@@ -20,6 +20,8 @@ import { BUDGET_KIND_LABEL, type BudgetAmountInput, type BudgetKind, type Budget
 import { jakartaToday } from '@shared/date';
 
 const today = jakartaToday;
+// Nama "Kegiatan 7438" dibuat otomatis oleh impor dari 4 digit awal MAK; tidak menambah informasi, jadi disembunyikan.
+const autoActivity = (b: BudgetLine) => b.activity_name === `Kegiatan ${b.activity_code}`;
 const AMOUNT: BudgetAmountInput = { amount: 0, effective_date: '', source_document: '', notes: '' };
 
 export default function BudgetPage() {
@@ -64,7 +66,9 @@ export default function BudgetPage() {
                 <tr key={b.id} className={cn(TBL.row, !b.is_active && 'text-slate-400')}>
                   <td className={cn(TBL.td, TBL.first)}><span className="font-mono text-xs" title={b.mak_name}>{b.mak}</span>{!b.is_active && <Badge className="ml-2">Nonaktif</Badge>}
                     {b.output_detail && <div className="truncate text-xs text-slate-500" title={b.output_detail}>{b.output_detail}</div>}</td>
-                  <td className={cn(TBL.td, 'min-w-48')}><div className="font-medium">{b.program_code}</div><div className="text-xs text-slate-500">{b.activity_name}</div></td>
+                  <td className={cn(TBL.td, 'min-w-48')}><div className="font-medium">{b.program_code}</div>
+                    {b.program_name && b.program_name !== b.program_code && <div className="text-xs text-slate-500">{b.program_name}</div>}
+                    {!autoActivity(b) && <div className="text-xs text-slate-500">{b.activity_name}</div>}</td>
                   <td className={cn(TBL.td, 'whitespace-nowrap')}>{b.source_code}<div className="text-xs text-slate-500">{BUDGET_KIND_LABEL[b.kind]}</div></td>
                   <td className={TBL.num}><Num n={b.pagu_terakhir} unit={1} />
                     {b.revisions > 0 && <div className="text-xs text-slate-500">awal {rp(b.pagu_awal)} · {b.revisions}× revisi</div>}</td>
@@ -78,7 +82,7 @@ export default function BudgetPage() {
                     <Button size="icon" variant="ghost" title="RPD (rencana penarikan dana)" aria-label={`RPD ${b.mak}`} onClick={() => setDlg({ kind: 'plan', line: b })}><CalendarRange size={15} /></Button>
                     {can('write') && <>
                       <Button size="icon" variant="ghost" title="Revisi pagu" aria-label={`Revisi pagu ${b.mak}`} onClick={() => setDlg({ kind: 'revise', line: b })}><TrendingUp size={15} /></Button>
-                      <Button size="icon" variant="ghost" title="Ubah uraian/status" aria-label={`Ubah ${b.mak}`} onClick={() => setDlg({ kind: 'edit', line: b })}><Pencil size={15} /></Button>
+                      <Button size="icon" variant="ghost" title="Ubah program, kegiatan, uraian, status" aria-label={`Ubah ${b.mak}`} onClick={() => setDlg({ kind: 'edit', line: b })}><Pencil size={15} /></Button>
                     </>}
                   </td>
                 </tr>))}
@@ -179,16 +183,36 @@ function ReviseDialog({ line, onClose, onSaved }: { line: BudgetLine; onClose: (
 
 function EditLineDialog({ line, onClose, onSaved }: { line: BudgetLine; onClose: () => void; onSaved: () => void }) {
   const { toast } = useFeedback();
+  const m = useAsync(async () => {
+    const [programs, activities] = await Promise.all([api.ppk.masterList('programs'), api.ppk.masterList('activities')]);
+    return { programs: programs.filter((x) => x.is_active || x.id === line.program_id), activities: activities.filter((x) => x.is_active || x.id === line.activity_id) };
+  }, []);
   const [desc, setDesc] = useState(line.description); const [active, setActive] = useState(!!line.is_active); const [busy, setBusy] = useState(false);
+  const [programId, setProgramId] = useState(line.program_id); const [activityId, setActivityId] = useState(line.activity_id);
+  const acts = m.data?.activities.filter((x) => x.program_id === programId) ?? [];
   const save = async () => {
     setBusy(true);
-    try { await api.ppk.budget.update(line.id, line.version, desc, active); toast('Baris anggaran diperbarui.', 'success'); onSaved(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+    try {
+      await api.ppk.budget.update(line.id, line.version, { description: desc, is_active: active, program_id: programId, activity_id: activityId || undefined });
+      toast('Baris anggaran diperbarui.', 'success'); onSaved();
+    } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent title={`Ubah Baris Anggaran — ${line.mak}`} description="MAK, sumber dana, dan tahun tidak dapat diubah. Bila salah, buat baris baru lalu nonaktifkan baris ini."
-        footer={<><Button variant="outline" onClick={onClose}>Batal</Button><Button disabled={busy} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan'}</Button></>}>
+        footer={<><Button variant="outline" onClick={onClose}>Batal</Button><Button disabled={busy || !programId} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan'}</Button></>}>
         <div className="grid gap-3">
+          <Field label="Program" hint="Kelompok/paket pekerjaan baris ini, mis. IP Transit, SATRIA 1, IP HUB. Daftar program diatur di Pengaturan PPK.">
+            <Select value={programId} onChange={(e) => { setProgramId(e.target.value); setActivityId(e.target.value === line.program_id ? line.activity_id : ''); }}>
+              {m.data?.programs.map((r) => <option key={r.id} value={r.id}>{[r.code, r.name].filter(Boolean).join(' — ')}</option>)}
+            </Select>
+          </Field>
+          <Field label="Kegiatan" hint="Kode kegiatan DIPA = 4 digit awal MAK.">
+            <Select value={activityId} onChange={(e) => setActivityId(e.target.value)}>
+              {programId !== line.program_id && <option value="">Kode {line.activity_code} (sama dengan MAK)</option>}
+              {acts.map((r) => <option key={r.id} value={r.id}>{[r.code, r.name].filter(Boolean).join(' — ')}</option>)}
+            </Select>
+          </Field>
           <Field label="Uraian"><Textarea value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
           <Switch checked={active} onChange={setActive} label="Aktif (dapat dipakai untuk pembebanan kontrak)" />
         </div>
