@@ -213,7 +213,8 @@ function PrognosisTable({ r, showPlan }: { r: PpkReport; showPlan: boolean }) {
               {open && g.lines.map((l) => (<Fragment key={l.id ?? 'none'}>
                 <tr className="group hover:bg-slate-50">
                   <td className={cn(first, 'border-b border-slate-100 bg-white group-hover:bg-slate-50')} title={l.label}>
-                    <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500">{l.mak || '—'}
+                    <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
+                      {l.program && <span className="rounded bg-navy-50 px-1 font-sans text-[10px] font-semibold text-navy-800">{l.program}</span>}{l.mak || '—'}
                       {l.kind === 'saldo_kas' && <span className="rounded bg-sky-100 px-1 font-sans text-[10px] text-sky-800">{BUDGET_KIND_LABEL[l.kind as BudgetKind]}</span>}</div>
                     <div className="truncate text-slate-800">{l.detail || '—'}</div>
                   </td>
