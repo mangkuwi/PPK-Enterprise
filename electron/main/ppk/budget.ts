@@ -5,11 +5,12 @@ import { BUDGET_KIND_LABEL, type BudgetAmountInput, type BudgetLine, type Budget
 import type { PpkStore } from './store';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import { constraintError, date, rupiah, text } from './validate';
+import { saveMaster } from './master';
 
 const now = () => new Date().toISOString();
 
 /** Pagu dan komitmen dihitung dari riwayat, tidak disimpan. Komitmen = pembebanan kontrak yang tidak dibatalkan. */
-const SELECT = `SELECT bl.*, fy.year, u.name AS unit_name, p.code AS program_code, p.name AS program_name, a.name AS activity_name,
+const SELECT = `SELECT bl.*, fy.year, u.name AS unit_name, p.code AS program_code, p.name AS program_name, a.code AS activity_code, a.name AS activity_name,
   ba.code AS mak, ba.name AS mak_name, fs.code AS source_code, fs.name AS source_name,
   (SELECT v.amount FROM ppk_budget_versions v WHERE v.budget_line_id = bl.id AND v.version_no = 1) AS pagu_awal,
   (SELECT v.amount FROM ppk_budget_versions v WHERE v.budget_line_id = bl.id ORDER BY v.version_no DESC LIMIT 1) AS pagu_terakhir,
@@ -71,17 +72,30 @@ export async function createBudgetLine(s: PpkStore, actor: Actor, i: BudgetLineI
   return getBudgetLine(s, actor, id);
 }
 
-/** Identitas baris (TA, MAK, sumber dana, ...) tidak diubah agar riwayat tetap utuh; buat baris baru dan nonaktifkan yang salah. */
-export async function updateBudgetLine(s: PpkStore, actor: Actor, id: string, version: number, p: { description: string; is_active: boolean }): Promise<BudgetLine> {
+/** Identitas baris (TA, MAK, sumber dana, ...) tidak diubah agar riwayat tetap utuh; buat baris baru dan nonaktifkan yang salah.
+ *  Program/Kegiatan hanya label pengelompokan, jadi boleh dikoreksi (mis. hasil impor yang memberi satu program untuk semua baris). */
+export async function updateBudgetLine(s: PpkStore, actor: Actor, id: string, version: number,
+  p: { description: string; is_active: boolean; program_id?: string; activity_id?: string }): Promise<BudgetLine> {
   const description = text(p.description, 'Uraian', { max: 1000 });
   await s.tx(async (t) => {
     await requirePpk(t, actor, 'write');
-    const before = await t.get<{ description: string; is_active: number }>('SELECT description, is_active FROM ppk_budget_lines WHERE id = ?', [id]);
+    const before = await t.get<{ description: string; is_active: number; program_id: string; activity_id: string }>(
+      'SELECT description, is_active, program_id, activity_id FROM ppk_budget_lines WHERE id = ?', [id]);
     if (!before) throw new PpkError('NOT_FOUND', 'Baris anggaran tidak ditemukan.');
-    const r = await t.run('UPDATE ppk_budget_lines SET description = ?, is_active = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ? AND version = ?',
-      [description, p.is_active ? 1 : 0, actor.name, now(), id, version]);
+    const program_id = p.program_id || before.program_id;
+    let activity_id = p.activity_id || before.activity_id;
+    const act = await t.get<{ program_id: string; code: string; name: string }>('SELECT program_id, code, name FROM ppk_activities WHERE id = ?', [activity_id]);
+    if (!act) throw new PpkError('INVALID', 'Kegiatan tidak ditemukan.');
+    if (act.program_id !== program_id) {
+      if (p.activity_id && p.activity_id !== before.activity_id) throw new PpkError('INVALID', 'Kegiatan tidak termasuk program yang dipilih.');
+      // Pindah program tanpa memilih kegiatan: pakai kegiatan berkode sama di program tujuan, buat bila belum ada.
+      activity_id = (await t.get<{ id: string }>('SELECT id FROM ppk_activities WHERE program_id = ? AND code = ?', [program_id, act.code]))?.id
+        ?? String((await saveMaster(t, actor, 'activities', { program_id, code: act.code, name: act.name, is_active: true })).id);
+    }
+    const r = await t.run('UPDATE ppk_budget_lines SET description = ?, is_active = ?, program_id = ?, activity_id = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ? AND version = ?',
+      [description, p.is_active ? 1 : 0, program_id, activity_id, actor.name, now(), id, version]);
     if (!r.changes) throw new PpkError('CONFLICT', 'Baris anggaran sudah diubah pengguna lain. Muat ulang lalu ulangi.');
-    await ppkAudit(t, actor, 'budget.update', 'ppk_budget_lines', id, { before, after: { description, is_active: p.is_active ? 1 : 0 } });
+    await ppkAudit(t, actor, 'budget.update', 'ppk_budget_lines', id, { before, after: { description, is_active: p.is_active ? 1 : 0, program_id, activity_id } });
   });
   return getBudgetLine(s, actor, id);
 }

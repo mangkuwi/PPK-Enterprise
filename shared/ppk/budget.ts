@@ -10,7 +10,7 @@ export interface BudgetAmountInput { amount: number; effective_date: string; sou
 
 export interface BudgetLine extends BudgetLineInput {
   id: string; is_active: number; version: number;
-  year: number; unit_name: string; program_code: string; program_name: string; activity_name: string;
+  year: number; unit_name: string; program_code: string; program_name: string; activity_code: string; activity_name: string;
   mak: string; mak_name: string; source_code: string; source_name: string;
   pagu_awal: number; pagu_terakhir: number; revisions: number;
   /** Komitmen kontraktual: jumlah pembebanan kontrak yang tidak dibatalkan. */

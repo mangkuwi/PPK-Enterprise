@@ -109,7 +109,7 @@ export function registerPpkHandlers() {
 
   handle('ppk:budget:list', z.object({ fiscal_year_id: S.id.optional(), include_inactive: z.boolean().optional() }), (f) => listBudgetLines(st(), actor(), f));
   handle('ppk:budget:create', z.object({ line: budgetLine, pagu: budgetAmount }), ({ line, pagu }) => createBudgetLine(st(), actor(), line, pagu));
-  handle('ppk:budget:update', z.object({ id: S.id, version: z.number().int().min(1), description: text(1000), is_active: z.boolean() }),
+  handle('ppk:budget:update', z.object({ id: S.id, version: z.number().int().min(1), description: text(1000), is_active: z.boolean(), program_id: S.id.optional(), activity_id: S.id.optional() }),
     ({ id, version, ...p }) => updateBudgetLine(st(), actor(), id, version, p));
   handle('ppk:budget:revise', z.object({ id: S.id, revision: budgetAmount }), ({ id, revision }) => addBudgetRevision(st(), actor(), id, revision));
   handle('ppk:budget:versions', z.object({ id: S.id }), ({ id }) => listBudgetVersions(st(), actor(), id));

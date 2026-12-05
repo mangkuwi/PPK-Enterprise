@@ -292,7 +292,7 @@ export const api = {
     budget: {
       list: (f: { fiscal_year_id?: string; include_inactive?: boolean } = {}) => call<BudgetLine[]>('ppk:budget:list', f),
       create: (line: BudgetLineInput, pagu: BudgetAmountInput) => call<BudgetLine>('ppk:budget:create', { line, pagu }),
-      update: (id: string, version: number, description: string, is_active: boolean) => call<BudgetLine>('ppk:budget:update', { id, version, description, is_active }),
+      update: (id: string, version: number, p: { description: string; is_active: boolean; program_id?: string; activity_id?: string }) => call<BudgetLine>('ppk:budget:update', { id, version, ...p }),
       revise: (id: string, revision: BudgetAmountInput) => call<Warned<BudgetLine>>('ppk:budget:revise', { id, revision }),
       versions: (id: string) => call<BudgetVersion[]>('ppk:budget:versions', { id }),
       exportXlsx: (f: { fiscal_year_id: string; include_inactive?: boolean }) => call<SaveResult>('ppk:budget:export', f)
