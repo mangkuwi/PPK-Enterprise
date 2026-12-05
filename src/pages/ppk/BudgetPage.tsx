@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarRange, History, Pencil, Plus, TrendingUp } from 'lucide-react';
+import { CalendarRange, History, Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -31,6 +31,14 @@ export default function BudgetPage() {
   const list = useAsync(() => (fyId ? api.ppk.budget.list({ fiscal_year_id: fyId, include_inactive: inactive }) : Promise.resolve([])), [fyId, inactive]);
   const [dlg, setDlg] = useState<{ kind: 'new' } | { kind: 'revise' | 'history' | 'edit' | 'plan'; line: BudgetLine } | null>(null);
   const done = () => { setDlg(null); list.reload(); };
+  const { confirm, toast } = useFeedback();
+  // Hapus = nonaktifkan: baris anggaran dan riwayat pagu tidak dihapus permanen (trigger DB), jadi baris disembunyikan dari daftar.
+  const remove = async (b: BudgetLine) => {
+    if (b.allocated || b.billed) { toast(`Baris ${b.mak} sudah dipakai kontrak atau tagihan, tidak dapat dihapus.`, 'error'); return; }
+    if (!(await confirm({ title: `Hapus baris ${b.mak}?`, message: `${b.output_detail || b.mak_name} (${b.source_code}, ${BUDGET_KIND_LABEL[b.kind]}). Baris disembunyikan dari daftar dan total; riwayat tetap tersimpan dan bisa dipulihkan lewat "Tampilkan baris nonaktif".`,
+      destructive: true, confirmLabel: 'Hapus' }))) return;
+    try { await api.ppk.budget.update(b.id, b.version, { description: b.description, is_active: false }); toast('Baris anggaran dihapus.', 'success'); list.reload(); } catch (e) { toast(errMsg(e), 'error'); }
+  };
   const rows = list.data ?? [];
   const sum = (k: 'pagu_terakhir' | 'allocated' | 'sisa' | 'billed' | 'paid' | 'sisa_realisasi') => rows.filter((r) => r.is_active).reduce((a, r) => a + r[k], 0);
 
@@ -83,6 +91,7 @@ export default function BudgetPage() {
                     {can('write') && <>
                       <Button size="icon" variant="ghost" title="Revisi pagu" aria-label={`Revisi pagu ${b.mak}`} onClick={() => setDlg({ kind: 'revise', line: b })}><TrendingUp size={15} /></Button>
                       <Button size="icon" variant="ghost" title="Ubah program, kegiatan, uraian, status" aria-label={`Ubah ${b.mak}`} onClick={() => setDlg({ kind: 'edit', line: b })}><Pencil size={15} /></Button>
+                      {!!b.is_active && <Button size="icon" variant="ghost" title="Hapus baris" aria-label={`Hapus ${b.mak}`} onClick={() => remove(b)}><Trash2 size={15} className="text-red-600" /></Button>}
                     </>}
                   </td>
                 </tr>))}
