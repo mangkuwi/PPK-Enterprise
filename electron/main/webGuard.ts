@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 /*
  * Pengaman mode web bila dibuka dari luar komputer server (internet/VPS): alamat IP klien,
  * batas percobaan login per IP, dan cek Origin. Murni (tanpa Electron) agar bisa diuji.
@@ -53,3 +55,23 @@ export const WEB_PUBLIC = new Set([
   'ppk:access', 'ppk:server:status', 'ppk:server:users', 'ppk:server:login', 'ppk:server:logout'
 ]);
 export const webAllowed = (channel: string, loggedIn: boolean) => loggedIn || WEB_PUBLIC.has(channel);
+
+/** Kunci sesi = hash token cookie: berkas sesi yang bocor tidak bisa dipakai sebagai cookie. */
+export const sessionKey = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/**
+ * Sesi browser disimpan ke berkas agar staf tidak keluar setiap kali aplikasi diperbarui/di-restart.
+ * Isi: hash token, akun (id/nama/peran; dicek ulang ke database setiap permintaan), waktu terakhir dipakai.
+ */
+export function writeSessions<T>(file: string, sessions: Map<string, T>) {
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, JSON.stringify([...sessions]), { mode: 0o600 });
+  renameSync(tmp, file);
+}
+
+export function readSessions<T extends { seen: number }>(file: string, idleMs: number, now = Date.now()): Array<[string, T]> {
+  try {
+    const rows = JSON.parse(readFileSync(file, 'utf8')) as Array<[string, T]>;
+    return rows.filter(([k, v]) => /^[a-f0-9]{64}$/.test(k) && typeof v?.seen === 'number' && now - v.seen < idleMs);
+  } catch { return []; } // belum ada atau rusak: semua staf masuk ulang
+}
