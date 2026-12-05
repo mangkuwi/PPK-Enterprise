@@ -9,7 +9,7 @@ import { getDb } from '../main/database';
 import * as repo from '../main/repo';
 import { getMainWindow } from '../main/window';
 import { renderHtmlPdf } from '../main/pdf';
-import { currentActor, login, logout, needsSetup, peekActor } from '../main/numbering/session';
+import { currentActor, login, loginByName, logout, needsSetup, peekActor } from '../main/numbering/session';
 import { webCtx } from '../main/webContext';
 import { createUser, listUsers, setPin, updateUser } from '../main/numbering/users';
 import { configHistory, ensureDefaultMappings, getRegister, listCategoryMap, listRegisters, setCategoryMap, setTemplateMap, updateRegister } from '../main/numbering/registers';
@@ -63,9 +63,14 @@ export function registerNumberingHandlers() {
     const actor = peekActor(db());
     const users = listUsers(db()).filter((u) => u.is_active);
     // Browser yang belum masuk hanya melihat nama untuk layar masuk, bukan peran atau status kata sandi.
-    return { actor, users: webCtx() && !actor ? users.map((u) => ({ ...u, role: 'operator' as const, has_pin: true })) : users, setup: needsSetup(db()) };
+    // Mode server (VPS, terbuka ke internet): nama pun tidak dikirim; staf mengetik nama penggunanya.
+    const typed_login = !!webCtx() && !actor && process.argv.includes('--server');
+    const shown = typed_login ? [] : webCtx() && !actor ? users.map((u) => ({ ...u, role: 'operator' as const, has_pin: true })) : users;
+    return { actor, users: shown, setup: needsSetup(db()), typed_login };
   });
-  handle('numbering:login', z.object({ user_id: S.id, pin: z.string().max(64).optional() }), ({ user_id, pin }) => login(db(), user_id, pin));
+  handle('numbering:login', z.object({ user_id: S.id.optional(), name: z.string().max(200).optional(), pin: z.string().max(64).optional() })
+    .refine((i) => !!i.user_id !== !!i.name?.trim(), { message: 'Isi nama pengguna.' }),
+  ({ user_id, name, pin }) => (user_id ? login(db(), user_id, pin) : loginByName(db(), name!, pin)));
   handle('numbering:logout', S.empty, () => { logout(); return true; });
   handle('numbering:users', S.empty, () => listUsers(db()));
   handle('numbering:createUser', z.object({ name: z.string().max(80), role: z.enum(['admin', 'operator']), pin: z.string().max(64).nullish() }), (i) => createUser(db(), actor(), i));

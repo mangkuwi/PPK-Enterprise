@@ -24,6 +24,7 @@ export function NumberingProvider({ children }: { children: ReactNode }) {
   const [actor, setActor] = useState<Actor | null>(null);
   const [users, setUsers] = useState<AppUser[]>([]);
   const [setup, setSetup] = useState(false);
+  const [typed, setTyped] = useState(false);
   const [ready, setReady] = useState(false);
   const [login, setLogin] = useState(false);
   const server = useAsync(() => api.ppk.server.status(), []);
@@ -31,7 +32,7 @@ export function NumberingProvider({ children }: { children: ReactNode }) {
   useEffect(() => { window.addEventListener(PPK_SESSION_EVENT, reloadServer); return () => window.removeEventListener(PPK_SESSION_EVENT, reloadServer); }, [reloadServer]);
 
   const refresh = useCallback(async () => {
-    try { const r = await api.numbering.whoami(); setActor(r.actor); setUsers(r.users); setSetup(r.setup); } finally { setReady(true); }
+    try { const r = await api.numbering.whoami(); setActor(r.actor); setUsers(r.users); setSetup(r.setup); setTyped(!!r.typed_login); } finally { setReady(true); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -42,7 +43,7 @@ export function NumberingProvider({ children }: { children: ReactNode }) {
   const gate = !ready || server.loading ? <p className="text-sm text-slate-500">Memuat…</p>
     : srv && !srv.session ? <ServerLogin host={`${srv.conf?.host}:${srv.conf?.port}`} />
     : !srv && setup && actor ? <SetupPassword actor={actor} onDone={refresh} />
-    : !actor && users.length > 0 ? <LoginForm />
+    : !actor && (typed || users.length > 0) ? <LoginForm typed={typed} />
     : null;
   return (
     <NumberingCtx.Provider value={value}>
@@ -54,25 +55,29 @@ export function NumberingProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Layar Masuk (mode lokal): pilih nama, ketik kata sandi. */
-function LoginForm() {
+/** Layar Masuk: pilih nama (laptop/LAN) atau ketik nama pengguna (VPS), lalu kata sandi. */
+function LoginForm({ typed }: { typed: boolean }) {
   const { users, refresh } = useActor();
   const { toast } = useFeedback();
   const [uid, setUid] = useState(users[0]?.id ?? '');
+  const [name, setName] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true);
-    try { const a = await api.numbering.login(uid, pin); setPin(''); await refresh(); notifyPpkSession(); toast(`Masuk sebagai ${a.name}.`, 'success'); }
+    try { const a = await (typed ? api.numbering.loginByName(name, pin) : api.numbering.login(uid, pin)); setPin(''); await refresh(); notifyPpkSession(); toast(`Masuk sebagai ${a.name}.`, 'success'); }
     catch (err) { toast(errMsg(err), 'error'); } finally { setBusy(false); }
   };
   return (
     <form onSubmit={submit} className="space-y-3 rounded-lg border border-slate-200 bg-white p-5">
-      <Field label="Pengguna" required><Select value={uid} onChange={(e) => setUid(e.target.value)} required>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
-      <Field label="Kata sandi" required><Input type="password" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus required /></Field>
+      {typed
+        ? <Field label="Nama pengguna" hint="Nama akun Anda seperti dibuat administrator, huruf besar/kecil tidak berpengaruh." required>
+            <Input autoComplete="username" autoCapitalize="words" value={name} onChange={(e) => setName(e.target.value)} autoFocus required /></Field>
+        : <Field label="Pengguna" required><Select value={uid} onChange={(e) => setUid(e.target.value)} required>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>}
+      <Field label="Kata sandi" required><Input type="password" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus={!typed} required /></Field>
       {insecureWeb() && <p className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-800" role="note">Sambungan ini tidak terenkripsi (HTTP). Masuk hanya dari Wi-Fi/LAN internal kantor, bukan Wi-Fi tamu atau publik.</p>}
       <p className="text-xs text-slate-500">Lupa kata sandi? Minta administrator atau Pejabat PPK meresetnya.</p>
-      <div className="flex justify-end"><Button type="submit" disabled={busy || !uid || !pin}><LogIn size={16} /> Masuk</Button></div>
+      <div className="flex justify-end"><Button type="submit" disabled={busy || !(typed ? name.trim() : uid) || !pin}><LogIn size={16} /> Masuk</Button></div>
     </form>
   );
 }
