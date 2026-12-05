@@ -44,3 +44,19 @@ describe('pengaman mode web', () => {
     for (const c of WEB_PUBLIC) expect(CHANNELS as readonly string[]).toContain(c);
   });
 });
+
+describe('sesi web tersimpan ke berkas', () => {
+  it('bertahan setelah restart; token asli tidak tersimpan; sesi kedaluwarsa dan berkas rusak dibuang', async () => {
+    const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+    const { readSessions, sessionKey, writeSessions } = await import('../electron/main/webGuard');
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sesi-')), 'web-sessions.json');
+    const token = 'a'.repeat(64); const now = 1_000_000_000;
+    const ctx = { actor: { id: 'u1', name: 'Sari', role: 'operator' }, server: null };
+    writeSessions(file, new Map([[sessionKey(token), { ctx, seen: now }], [sessionKey('b'.repeat(64)), { ctx, seen: now - 13 * 3600_000 }]]));
+    expect(fs.readFileSync(file, 'utf8')).not.toContain(token);
+    expect(readSessions(file, 12 * 3600_000, now)).toEqual([[sessionKey(token), { ctx, seen: now }]]);
+    fs.writeFileSync(file, '{rusak');
+    expect(readSessions(file, 12 * 3600_000, now)).toEqual([]);
+    expect(readSessions(path.join(path.dirname(file), 'tidak-ada.json'), 1, now)).toEqual([]);
+  });
+});

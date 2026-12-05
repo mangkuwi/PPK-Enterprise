@@ -8,7 +8,23 @@ on:
 permissions: {}
 concurrency: { group: perbarui-vps, cancel-in-progress: false } # jangan potong build yang sedang jalan
 jobs:
+  # Kode yang gagal typecheck, lint, atau test tidak pernah sampai ke VPS.
+  uji:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: read }
+    env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1', ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm rebuild better-sqlite3
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npx vitest run
   perbarui:
+    needs: uji
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

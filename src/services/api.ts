@@ -197,8 +197,9 @@ export const api = {
     bankArchive: (id: string, reason: string) => call<boolean>('tandatangan:bankArchive', { id, reason })
   },
   numbering: {
-    whoami: () => call<{ actor: Actor | null; users: AppUser[]; setup: boolean }>('numbering:whoami'),
+    whoami: () => call<{ actor: Actor | null; users: AppUser[]; setup: boolean; typed_login?: boolean }>('numbering:whoami'),
     login: (user_id: string, pin?: string) => call<Actor>('numbering:login', { user_id, pin }),
+    loginByName: (name: string, pin: string) => call<Actor>('numbering:login', { name, pin }),
     logout: () => call<boolean>('numbering:logout'),
     users: () => call<AppUser[]>('numbering:users'),
     createUser: (i: { name: string; role: Role; pin?: string | null }) => call<AppUser>('numbering:createUser', i),

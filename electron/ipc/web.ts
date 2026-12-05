@@ -14,7 +14,7 @@ import { getRawSetting, setSettings } from '../main/repo';
 import { currentActor, needsSetup, peekActor } from '../main/numbering/session';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { webStore, webCtx, type WebCtx } from '../main/webContext';
-import { clientInfo, loginBlocked, loginFailed, loginSucceeded, LOGIN_BLOCKED_MSG, safeFileName, sameOrigin, webAllowed } from '../main/webGuard';
+import { clientInfo, loginBlocked, loginFailed, loginSucceeded, LOGIN_BLOCKED_MSG, readSessions, safeFileName, sameOrigin, sessionKey, webAllowed, writeSessions } from '../main/webGuard';
 import { log } from '../main/logger';
 
 /*
@@ -62,7 +62,16 @@ function pruneDownloads(now = Date.now()) {
 /** Mode server (tanpa jendela): port/host dari baris perintah, menyala tanpa melihat pengaturan web_enabled. */
 let serverOpts: { port: number; host: string } | null = null;
 
+/** Kunci = sessionKey(token cookie). Disimpan ke berkas agar sesi bertahan saat aplikasi di-restart (pembaruan VPS). */
 const sessions = new Map<string, { ctx: WebCtx; seen: number }>();
+const sessionsFile = () => path.join(dataDir(), 'web-sessions.json');
+let sessionsSavedAt = 0;
+/** Langsung saat masuk/keluar; "terakhir dipakai" cukup diperbarui paling sering sekali per menit. */
+function saveSessions(force = false) {
+  if (!force && Date.now() - sessionsSavedAt < 60_000) return;
+  sessionsSavedAt = Date.now();
+  try { writeSessions(sessionsFile(), sessions); } catch (e) { log('error', 'Simpan sesi web', e); }
+}
 let server: http.Server | https.Server | null = null;
 let tls = false; // server ini sendiri melayani HTTPS
 export const tlsDir = () => path.join(dataDir(), 'web-tls');
@@ -129,7 +138,7 @@ export async function invokeFromWeb(token: string | null, channel: unknown, payl
   const now = Date.now();
   for (const [k, v] of sessions) if (now - v.seen > IDLE_MS) sessions.delete(k);
   pruneDownloads(now);
-  const s = token ? sessions.get(token) : undefined;
+  const s = token ? sessions.get(sessionKey(token)) : undefined;
   const ctx: WebCtx = s?.ctx ?? { actor: null, server: null };
   if (s) s.seen = now;
   // Banyak handler modul naskah dinas tidak memeriksa pengguna sendiri; dari browser semuanya wajib masuk (akun aktif).
@@ -145,8 +154,9 @@ export async function invokeFromWeb(token: string | null, channel: unknown, payl
     log('info', `Login web ${channel} ${result.ok ? 'berhasil' : 'gagal'} dari ${ip || '?'}`);
   }
   // Sesi baru hanya disimpan setelah berhasil masuk, agar permintaan tanpa login tidak menumpuk sesi.
-  if (!s && (ctx.actor || ctx.server)) { token = crypto.randomBytes(32).toString('hex'); sessions.set(token, { ctx, seen: now }); }
-  if (s && !ctx.actor && !ctx.server) { sessions.delete(token!); token = null; }
+  if (!s && (ctx.actor || ctx.server)) { token = crypto.randomBytes(32).toString('hex'); sessions.set(sessionKey(token), { ctx, seen: now }); saveSessions(true); }
+  else if (s && !ctx.actor && !ctx.server) { sessions.delete(sessionKey(token!)); token = null; saveSessions(true); }
+  else if (s) saveSessions();
   const out: Invoked = { result, token };
   const file = call.downloads.find((f) => fs.existsSync(f));
   for (const f of call.downloads) if (f !== file) rmDirOf(f);
@@ -213,7 +223,10 @@ async function onRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     try {
       let body: { channel?: unknown; payload?: unknown };
       if (withFile) {
-        body = { channel: req.headers['x-channel'], payload: JSON.parse(decodeURIComponent(String(req.headers['x-payload'] ?? '%7B%7D'))) };
+        // Unggahan (sampai 50 MB) baru ditulis ke disk setelah browser terbukti sudah masuk.
+        const tok = cookieToken(req);
+        if (!tok || !sessions.has(sessionKey(tok))) throw new Error('Masuk dengan akun Anda terlebih dahulu.');
+        body ={ channel: req.headers['x-channel'], payload: JSON.parse(decodeURIComponent(String(req.headers['x-payload'] ?? '%7B%7D'))) };
         upload = await saveUpload(req, decodeURIComponent(String(req.headers['x-file-name'] ?? 'berkas')));
       } else body = await readJson(req);
       const { result, token, download, open } = await invokeFromWeb(cookieToken(req), body.channel, body.payload, ip, upload);
@@ -253,7 +266,10 @@ function start(): Promise<void> {
       lastError = e.code === 'EADDRINUSE' ? `Port ${port()} sedang dipakai program lain. Ganti nomor port.` : e.message;
       log('error', 'Mode web gagal dinyalakan', e); server = null; resolve();
     });
-    s.listen(port(), serverOpts?.host ?? '0.0.0.0', () => { server = s; log('info', `Mode web aktif di port ${port()}`); resolve(); });
+    s.listen(port(), serverOpts?.host ?? '0.0.0.0', () => {
+      server = s;
+      for (const [k, v] of readSessions<{ ctx: WebCtx; seen: number }>(sessionsFile(), IDLE_MS)) sessions.set(k, v);
+      log('info', `Mode web aktif di port ${port()}`); resolve(); });
   });
 }
 
@@ -320,7 +336,7 @@ export function registerWebHandlers() {
     if (i.enabled && needsSetup(getDb())) throw new Error('Buat kata sandi administrator dulu sebelum menyalakan akses web.');
     setSettings(getDb(), { web_enabled: String(i.enabled), web_port: String(i.port) });
     await stop();
-    if (i.enabled) await start();
+    if (i.enabled) await start(); else fs.rmSync(sessionsFile(), { force: true }); // mematikan akses web = semua browser keluar
     return status();
   });
   if (enabled() && !needsSetup(getDb()) && !process.argv.includes('--server')) void start();

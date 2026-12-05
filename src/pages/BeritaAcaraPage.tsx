@@ -13,6 +13,7 @@ import { useActor } from '@/features/numbering/NumberingContext';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { cn } from '@/lib/utils';
 import { api, isWeb } from '@/services/api';
+import { DraftBanner, useUnsavedDraft } from '@/hooks/useUnsavedDraft';
 import { renderPages } from '@/features/importer/ReportDialog';
 import { jakartaToday, formatDateID } from '@shared/date';
 import { sameForm } from '@shared/invitation';
@@ -93,7 +94,7 @@ function TextBlock({ label, value, onChange, ctx, list, hint }: { label: string;
 function Workspace({ id }: { id: string | null }) {
   const nav = useNavigate();
   const { settings } = useSettings();
-  const { isAdmin } = useActor();
+  const { actor, isAdmin } = useActor();
   const { toast } = useFeedback();
   const [detail, setDetail] = useState<BaDetail | null>(null);
   const [f, setF] = useState<BaForm | null>(null);
@@ -142,11 +143,13 @@ function Workspace({ id }: { id: string | null }) {
   useEffect(() => { box.current?.replaceChildren(...(pages ?? []).map((c) => Object.assign(c, { className: 'mb-3 h-auto w-full border border-slate-200 bg-white shadow-sm' }))); }, [pages]);
 
   const errors = useMemo(() => (f ? validateBa(f) : []), [f]);
+  const unsaved = !!f && (!sameForm(f, detail?.form) || numberId !== (detail?.number?.id ?? null));
+  const draft = useUnsavedDraft(actor ? `draf:ba:${id ?? 'baru'}:${actor.id}` : null, f && { f, numberId }, unsaved);
   if (!f) return <Page><Empty>Memuat…</Empty></Page>;
   const status = detail?.document.status ?? 'draft';
   const locked = status === 'final';
   const set = (p: Partial<BaForm>) => setF({ ...f, ...p });
-  const dirty = !sameForm(f, detail?.form) || numberId !== (detail?.number?.id ?? null);
+  const dirty = unsaved;
   const current = detail?.number;
   const numberChoices = [...(current && current.status !== 'available' ? [current] : []), ...(available.data ?? []).filter((n) => n.id !== current?.id)];
   const ctx = context(f);
@@ -157,6 +160,7 @@ function Workspace({ id }: { id: string | null }) {
     setBusy(true);
     try {
       const d = await fn();
+      if (sameForm(d.form, f)) draft.clear(); // isian sudah tersimpan di server
       setDetail(d); setF(d.form); setNumberId(d.number?.id ?? null);
       toast(msg, 'success');
       if (!id || d.document.id !== id) nav(`/berita-acara/${d.document.id}`, { replace: !id });
@@ -217,6 +221,8 @@ function Workspace({ id }: { id: string | null }) {
           {docId && <Button variant="outline" disabled={busy} onClick={() => run(() => api.beritaAcara.duplicate(docId), 'Salinan dibuat (tanpa nomor).')}><Copy size={16} />Duplikat</Button>}
         </div>
       </div>
+
+      {draft.saved && !locked && <DraftBanner at={draft.saved.at} onRestore={() => { const v = draft.restore(); if (v) { setF(v.f); setNumberId(v.numberId); } }} onDiscard={draft.discard} />}
 
       {locked && (
         <Card className="mb-4 flex flex-wrap items-end gap-3 border-amber-200 bg-amber-50 p-3 text-sm">

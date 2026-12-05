@@ -50,3 +50,21 @@ export function login(db: DB, userId: string, pin?: string | null): Actor {
 }
 export function logout() { const w = webCtx(); if (w) w.actor = null; else current = null; }
 export function resetSessionForTests() { current = null; }
+
+const BAD_LOGIN = 'Nama pengguna atau kata sandi salah.';
+const normName = (s: string) => s.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * Masuk dengan nama pengguna yang diketik (VPS: daftar nama staf tidak ditampilkan ke internet).
+ * Nama tidak dikenal dan kata sandi salah dijawab sama, agar nama staf tidak bisa ditebak dari pesan galat.
+ */
+export function loginByName(db: DB, name: string, pin?: string | null): Actor {
+  const want = normName(name);
+  const ids = (db.prepare('SELECT id, name FROM app_users WHERE is_active=1').all() as Array<{ id: string; name: string }>)
+    .filter((u) => normName(u.name) === want).map((u) => u.id);
+  if (ids.length !== 1) throw new NumberingError('FORBIDDEN', BAD_LOGIN);
+  try { return login(db, ids[0], pin); } catch (e) {
+    if (e instanceof NumberingError && (e.code === 'NOT_FOUND' || e.message === 'Kata sandi salah.')) throw new NumberingError('FORBIDDEN', BAD_LOGIN);
+    throw e;
+  }
+}
