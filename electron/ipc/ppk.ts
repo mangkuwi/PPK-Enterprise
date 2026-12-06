@@ -34,7 +34,7 @@ import { addAddendum, createContract, getContract, listContracts, setAllocations
 import { BUDGET_KIND_LABEL, type BudgetKind } from '@shared/ppk/budget';
 import { CONTRACT_STATUS_LABEL, CONTRACT_TYPE_LABEL, contractProject, projectMatches, type ContractStatus, type ContractType } from '@shared/ppk/contracts';
 import { budgetSheets, billSheets, contractSheets } from '../main/ppk/exports';
-import { addPayment, getBill, listBills, listPayments, saveBill, setBillStatus, voidPayment } from '../main/ppk/bills';
+import { addPayment, payVerifiedBills, getBill, listBills, listPayments, saveBill, setBillStatus, voidPayment } from '../main/ppk/bills';
 import { BILL_STATUS_LABEL, PAYMENT_CHANNELS, type BillStatus } from '@shared/ppk/bills';
 import { MASTER_KEYS, type MasterKey } from '@shared/ppk/master';
 import { PPK_ROLES } from '@shared/ppk/access';
@@ -134,6 +134,8 @@ export function registerPpkHandlers() {
   handle('ppk:bills:setStatus', z.object({ id: S.id, status: z.enum(['diverifikasi', 'dibatalkan']), reason: text(500) }), ({ id, status, reason }) => setBillStatus(st(), actor(), id, status, reason));
   handle('ppk:bills:addPayment', z.object({ bill_funding_id: S.id, payment: z.object({ channel: z.enum(PAYMENT_CHANNELS), reference_number: text(100), payment_date: day, amount: money, notes: text(1000) }) }),
     ({ bill_funding_id, payment }) => addPayment(st(), actor(), bill_funding_id, payment));
+  handle('ppk:bills:payVerified', z.object({ fiscal_year_id: S.id, fallback: z.object({ reference_number: text(100), payment_date: day }).nullable(), commit: z.boolean() }),
+    ({ fiscal_year_id, fallback, commit }) => payVerifiedBills(st(), actor(), fiscal_year_id, fallback, commit));
   handle('ppk:bills:readPackage', z.object({ fiscal_year_id: S.id }), async ({ fiscal_year_id }) => {
     const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'Paket tagihan', extensions: ['zip', 'pdf'] }] });
     if (res.canceled || !res.filePaths[0]) return null;
@@ -188,10 +190,10 @@ export function registerPpkHandlers() {
     return r;
   });
 
-  const reportArgs = z.object({ fiscal_year_id: S.id, cutoff: z.string().regex(/^\d{4}-\d{2}$/), extend: z.boolean() });
-  handle('ppk:reports:get', reportArgs, (a) => ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff, a.extend));
+  const reportArgs = z.object({ fiscal_year_id: S.id, cutoff: z.string().regex(/^\d{4}-\d{2}$/) });
+  handle('ppk:reports:get', reportArgs, (a) => ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff));
   handle('ppk:reports:export', reportArgs, async (a) => {
-    const r = await ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff, a.extend);
+    const r = await ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff);
     return saveFile(writeXlsx(reportSheets(r)), `Prognosis-PPK-${r.year}-sd-${r.cutoff}.xlsx`, 'xlsx');
   });
 

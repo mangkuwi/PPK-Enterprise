@@ -112,7 +112,7 @@ describe.skipIf(!URL_)('PostgreSQL', () => {
       await same((s) => listBudgetVersions(s, admin, l.id));
       await same((s) => getBudgetPlan(s, admin, l.id));
     }
-    for (const cutoff of ['2026-01', '2026-03', '2026-12']) for (const ext of [false, true]) await same((s) => ppkReport(s, admin, fy, cutoff, ext));
+    for (const cutoff of ['2026-01', '2026-03', '2026-12']) await same((s) => ppkReport(s, admin, fy, cutoff));
     await same((s) => sp2dReport(s, admin, fy));
     await same((s) => listAgendas(s, admin, { include_cancelled: true }));
     await same((s) => agendaHome(s, admin, '2026-12-07'));
@@ -186,8 +186,8 @@ describe.skipIf(!URL_)('PostgreSQL', () => {
     const real = await runPpkImport(s, a, [summary, detail()], o, true);
     expect(real.counts).toEqual(dry.counts);
     expect(real.counts).toMatchObject({ contracts: 2, bills_verified: 4, bills_draft: 1, billed: 1_650_000_000 });
-    const r = await ppkReport(s, a, year, '2026-03', false);
-    expect(r.total).toMatchObject({ pagu: 2_800_000_000, billed: 1_650_000_000, estimate: 250_000_000 });
+    const r = await ppkReport(s, a, year, '2026-03');
+    expect(r.total).toMatchObject({ pagu: 2_800_000_000, proses: 1_650_000_000, estimate: 3_500_000_000 });
   });
 
   it('server lama (versi data 11) diperbarui otomatis dan aman diulang; agenda bisa dipakai', async () => {

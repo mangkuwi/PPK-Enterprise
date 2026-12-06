@@ -24,6 +24,8 @@ const today = jakartaToday;
 const autoActivity = (b: BudgetLine) => b.activity_name === `Kegiatan ${b.activity_code}`;
 const AMOUNT: BudgetAmountInput = { amount: 0, effective_date: '', source_document: '', notes: '' };
 
+const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` : '—');
+
 export default function BudgetPage() {
   const { can } = usePpkAccess();
   const { years, id: fyId, setId: setFy } = useFiscalYears();
@@ -40,12 +42,12 @@ export default function BudgetPage() {
     try { await api.ppk.budget.update(b.id, b.version, { description: b.description, is_active: false }); toast('Baris anggaran dihapus.', 'success'); list.reload(); } catch (e) { toast(errMsg(e), 'error'); }
   };
   const rows = list.data ?? [];
-  const sum = (k: 'pagu_terakhir' | 'allocated' | 'sisa' | 'billed' | 'paid' | 'sisa_realisasi') => rows.filter((r) => r.is_active).reduce((a, r) => a + r[k], 0);
+  const sum = (k: 'pagu_terakhir' | 'paid' | 'proses' | 'sisa_realisasi') => rows.filter((r) => r.is_active).reduce((a, r) => a + (k === 'proses' ? r.billed - r.paid : r[k]), 0);
 
   return (
     <Page>
       <PpkGate>
-        <PageHeader title="Database Anggaran" subtitle="Pagu per MAK dan sumber dana, riwayat revisi, dan komitmen kontrak."
+        <PageHeader title="Database Anggaran" subtitle="Pagu per MAK dan sumber dana, riwayat revisi, realisasi (dibayar), dan tagihan dalam proses."
           actions={<>
             <ExportButton run={() => api.ppk.budget.exportXlsx({ fiscal_year_id: fyId, include_inactive: inactive })} disabled={!rows.length} />
             {can('master') && <ImportButton />}
@@ -66,8 +68,8 @@ export default function BudgetPage() {
               <thead className={TBL.head}><tr>
                 <th className={cn(TBL.th, TBL.first, 'z-30 bg-slate-50')}>MAK / detail output</th><th className={TBL.th}>Program / Kegiatan</th>
                 <th className={TBL.th}>Sumber / jenis</th><th className={TBL.thNum}>Pagu terakhir</th>
-                <th className={TBL.thNum}>Komitmen kontrak</th><th className={cn(TBL.thNum, 'bg-sky-100 text-navy-900')}>Sisa pagu</th>
-                <th className={TBL.thNum}>Realisasi tagihan</th><th className={TBL.thNum}>Dibayar</th><th className={cn(TBL.thNum, 'bg-sky-100 text-navy-900')}>Sisa realisasi</th>
+                <th className={TBL.thNum}>Realisasi (dibayar)</th><th className={TBL.thNum}>Tagihan dalam proses</th>
+                <th className={cn(TBL.thNum, 'bg-sky-100 text-navy-900')}>Sisa pagu saat ini</th><th className={TBL.thNum}>Terpakai</th>
                 <th className={cn(TBL.thNum, 'sticky right-0 z-30')}>Aksi</th>
               </tr></thead>
               <tbody>{rows.map((b) => (
@@ -80,11 +82,11 @@ export default function BudgetPage() {
                   <td className={cn(TBL.td, 'whitespace-nowrap')}>{b.source_code}<div className="text-xs text-slate-500">{BUDGET_KIND_LABEL[b.kind]}</div></td>
                   <td className={TBL.num}><Num n={b.pagu_terakhir} unit={1} />
                     {b.revisions > 0 && <div className="text-xs text-slate-500">awal {rp(b.pagu_awal)} · {b.revisions}× revisi</div>}</td>
-                  <td className={TBL.num}><Num n={b.allocated} unit={1} /></td>
-                  <td className={cn(TBL.num, 'bg-sky-50/60 font-medium', b.sisa < 0 && 'text-red-700')}><Num n={b.sisa} unit={1} /></td>
-                  <td className={TBL.num}><Num n={b.billed} unit={1} /></td>
                   <td className={TBL.num}><Num n={b.paid} unit={1} /></td>
-                  <td className={cn(TBL.num, 'bg-sky-50/60 font-medium', b.sisa_realisasi < 0 && 'text-red-700')}><Num n={b.sisa_realisasi} unit={1} /></td>
+                  <td className={cn(TBL.num, b.billed > b.paid && 'text-orange-700')}><Num n={b.billed - b.paid} unit={1} /></td>
+                  <td className={cn(TBL.num, 'bg-sky-50/60 font-medium', b.sisa_realisasi < 0 && 'text-red-700')}><Num n={b.sisa_realisasi} unit={1} />
+                    {b.sisa_realisasi < 0 && <div className="text-xs">lebih dari pagu</div>}</td>
+                  <td className={TBL.num}>{pct(b.billed, b.pagu_terakhir)}</td>
                   <td className={cn(TBL.td, 'sticky right-0 whitespace-nowrap border-l border-slate-200 bg-white text-right group-hover:bg-slate-50')}>
                     <Button size="icon" variant="ghost" title="Riwayat pagu" aria-label={`Riwayat pagu ${b.mak}`} onClick={() => setDlg({ kind: 'history', line: b })}><History size={15} /></Button>
                     <Button size="icon" variant="ghost" title="RPD (rencana penarikan dana)" aria-label={`RPD ${b.mak}`} onClick={() => setDlg({ kind: 'plan', line: b })}><CalendarRange size={15} /></Button>
@@ -98,13 +100,14 @@ export default function BudgetPage() {
               </tbody>
               <tfoot><tr>
                 <td className={cn(TBL.foot, TBL.first, 'z-30 bg-slate-100')}>Total baris aktif</td><td className={TBL.foot} colSpan={2} />
-                {(['pagu_terakhir', 'allocated', 'sisa', 'billed', 'paid', 'sisa_realisasi'] as const).map((k) => <td key={k} className={cn(TBL.foot, 'whitespace-nowrap text-right tabular-nums')}><Num n={sum(k)} unit={1} /></td>)}
+                {(['pagu_terakhir', 'paid', 'proses', 'sisa_realisasi'] as const).map((k) => <td key={k} className={cn(TBL.foot, 'whitespace-nowrap text-right tabular-nums')}><Num n={sum(k)} unit={1} /></td>)}
+                <td className={cn(TBL.foot, 'text-right tabular-nums')}>{pct(sum('paid') + sum('proses'), sum('pagu_terakhir'))}</td>
                 <td className={cn(TBL.foot, 'right-0 z-30')} />
               </tr></tfoot>
             </table>
           </Card>
         </>)}
-        <p className="mt-3 text-xs text-slate-500">Komitmen = pembebanan kontrak yang tidak dibatalkan. Realisasi = tagihan yang tidak dibatalkan (catatan internal; angka resmi di SAKTI/SP2D dan FO).</p>
+        <p className="mt-3 text-xs text-slate-500">Realisasi = tagihan yang sudah dibayar. Tagihan dalam proses = draf + terverifikasi yang belum dibayar. Sisa pagu saat ini = pagu − realisasi − proses; terpakai = (realisasi + proses) ÷ pagu. Catatan internal; angka resmi di SAKTI/SP2D dan FO.</p>
         {dlg?.kind === 'new' && <NewLineDialog fiscalYearId={fyId} onClose={() => setDlg(null)} onSaved={done} />}
         {dlg?.kind === 'revise' && <ReviseDialog line={dlg.line} onClose={() => setDlg(null)} onSaved={done} />}
         {dlg?.kind === 'edit' && <EditLineDialog line={dlg.line} onClose={() => setDlg(null)} onSaved={done} />}

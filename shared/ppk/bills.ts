@@ -48,6 +48,12 @@ export interface BillFundingView extends BillFundingRow {
 }
 export interface BillDetail { bill: Bill; funding: BillFundingView[] }
 export interface BillFilter { fiscal_year_id?: string; contract_id?: string; status?: BillStatus | 'semua'; search?: string }
+/** Pratinjau/hasil "catat dibayar massal" per tagihan terverifikasi yang belum punya pembayaran. */
+export interface BulkPayRow {
+  bill_id: string; bill_number: string; contract_number: string; vendor_name: string; service_month: string; amount: number;
+  /** null = tidak ada SPP di catatan dan referensi cadangan belum diisi (dilewati). */
+  reference_number: string | null; payment_date: string | null; from_spp: boolean;
+}
 export interface PaymentInput { channel: PaymentChannel; reference_number: string; payment_date: string; amount: number; notes: string }
 
 /** Status tampilan: tagihan terverifikasi yang seluruh porsinya terbayar = lunas. */

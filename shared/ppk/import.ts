@@ -82,6 +82,12 @@ export function splitNumberDate(v: Cell, onClamp?: (raw: string, fixed: string) 
   return i < 0 ? { number: t, date: null } : { number: t.slice(0, i).trim(), date: parseIdDate(t.slice(i + 9), onClamp) };
 }
 
+/** Nomor + tanggal SPP dari catatan tagihan impor ("... · SPP 0304592/SPP/10/2026 tanggal 30 Oktober 2026"); null bila tidak ada. */
+export function sppFromNotes(notes: string): { number: string; date: string | null } | null {
+  const m = /(?:^| · )SPP (.+?)(?: · |$)/.exec(notes);
+  return m ? splitNumberDate(m[1]) : null;
+}
+
 const num = (v: Cell): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : null);
 
 function headerRow(rows: Cell[][], must: string[]): { at: number; col: Map<string, number> } | null {

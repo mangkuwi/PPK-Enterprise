@@ -7,7 +7,8 @@ import { sqliteStore, type PpkStore } from '../electron/main/ppk/store';
 import { saveMaster } from '../electron/main/ppk/master';
 import { runPpkImport } from '../electron/main/ppk/import';
 import { ppkReport } from '../electron/main/ppk/reports';
-import { parseIdDate, parsePpkWorkbook, splitNumberDate } from '@shared/ppk/import';
+import { payVerifiedBills } from '../electron/main/ppk/bills';
+import { parseIdDate, parsePpkWorkbook, splitNumberDate, sppFromNotes } from '@shared/ppk/import';
 import type { Actor } from '@shared/numbering';
 import { DETAIL, H, MAK, detail, row, summary } from './fixtures/ppkSheets';
 
@@ -19,6 +20,8 @@ describe('parser spreadsheet PPK', () => {
     expect(parseIdDate('31 September 2026', (_, f) => clamped.push(f))).toBe('2026-09-30');
     expect(clamped).toEqual(['2026-09-30']);
     expect(splitNumberDate('000403867 tanggal 06 Maret 2026')).toEqual({ number: '000403867', date: '2026-03-06' });
+    expect(sppFromNotes('Impor rekap.xlsx · IP Transit baris 28 · periode SEPTEMBER · SPP 0304592/SPP/10/2026 tanggal 30 Oktober 2026')).toEqual({ number: '0304592/SPP/10/2026', date: '2026-10-30' });
+    expect(sppFromNotes('Impor rekap.xlsx · SATRIA 1 baris 8 · periode JANUARI')).toBeNull();
   });
 
   it('memecah kelompok baris menjadi kontrak, addendum, dan tagihan', () => {
@@ -88,12 +91,28 @@ describe('impor ke database', () => {
 
   it('laporan prognosis dari data impor: aktual + sisa kontrak dibagi ke bulan tersisa', async () => {
     await run(true);
-    const r = await ppkReport(s, admin, fy, '2026-03', false);
-    expect(r.total).toMatchObject({ pagu: 2_800_000_000, billed: 1_650_000_000, estimate: 250_000_000, prognosis: 1_900_000_000, kebutuhan: -900_000_000 });
-    const rmLine = r.lines.find((l) => l.source_code === 'RM')!;
-    expect(rmLine.months.slice(0, 6).map((m) => m.actual + m.estimate)).toEqual([400_000_000, 800_000_000, 0, 433_333_333, 83_333_333, 83_333_334]);
+    const r = await ppkReport(s, admin, fy, '2026-03');
+    // Belum ada pembayaran: semua tagihan = dalam proses. KTR-001 (PKS s.d. Juni) berlanjut Jul–Des dengan nilai April.
+    expect(r.total).toMatchObject({ pagu: 2_800_000_000, paid: 0, proses: 1_650_000_000, estimate: 3_500_000_000, lanjutan: 2_100_000_000, prognosis: 5_150_000_000, akhir: -2_350_000_000 });
+    expect(r.total.months.slice(0, 6).map((m) => m.paid + m.proses + m.estimate)).toEqual([400_000_000, 400_000_000, 400_000_000, 350_000_000, 450_000_000, 450_000_000]);
+    expect(r.lanjutan.map((c) => [c.contract_number, c.last_billed, c.monthly, c.amount])).toEqual([['KTR-001', '2026-04', 350_000_000, 2_100_000_000]]);
     expect(r.bills).toMatchObject({ draft: 1, unpaid: 4 });
-    await expect(ppkReport(s, admin, fy, '2025-12', false)).rejects.toThrow(/tahun 2026/);
+    await expect(ppkReport(s, admin, fy, '2025-12')).rejects.toThrow(/tahun 2026/);
+  });
+
+  it('catat dibayar massal: hanya tagihan terverifikasi tanpa pembayaran, tanpa SPP butuh referensi cadangan', async () => {
+    await run(true);
+    const pre = await payVerifiedBills(s, admin, fy, null, false);
+    expect(pre.rows).toHaveLength(4);
+    expect(n('ppk_payments')).toBe(0);
+    const withSpp = pre.rows.filter((r) => r.from_spp).length;
+    expect(pre.skipped).toBe(4 - withSpp);
+    const done = await payVerifiedBills(s, admin, fy, { reference_number: 'FO-123', payment_date: '2026-06-30' }, true);
+    expect([done.paid, done.skipped]).toEqual([4, 0]);
+    const verified = done.rows.reduce((a, r) => a + r.amount, 0);
+    const r = await ppkReport(s, admin, fy, '2026-03');
+    expect([r.total.paid, r.total.paid + r.total.proses]).toEqual([verified, 1_650_000_000]);
+    expect((await payVerifiedBills(s, admin, fy, null, true)).rows).toEqual([]);
   });
 
   it('tagihan yang gagal tidak membatalkan sisa impor', async () => {
