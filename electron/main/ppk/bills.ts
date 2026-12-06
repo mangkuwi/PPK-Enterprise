@@ -3,7 +3,8 @@ import type { Actor } from '@shared/numbering';
 import { formatRupiah } from '@shared/ppk/money';
 import { proposeTax } from '@shared/ppk/tax';
 import { budgetLabel, type Warned } from '@shared/ppk/budget';
-import { PAYMENT_CHANNELS, type Bill, type BillDetail, type BillFilter, type BillFundingView, type BillInput, type BillStatus, type PaymentInput, type PaymentRow, type PaymentView } from '@shared/ppk/bills';
+import { sppFromNotes } from '@shared/ppk/import';
+import { PAYMENT_CHANNELS, type Bill, type BulkPayRow, type BillDetail, type BillFilter, type BillFundingView, type BillInput, type BillStatus, type PaymentInput, type PaymentRow, type PaymentView } from '@shared/ppk/bills';
 import type { PpkStore } from './store';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import { constraintError, date, rupiah, text } from './validate';
@@ -219,6 +220,51 @@ export async function addPayment(s: PpkStore, actor: Actor, billFundingId: strin
     await ppkAudit(t, actor, 'payment.create', 'ppk_payments', id, { bill_id: billId, after: r });
   });
   return { data: await load(s, billId), warnings };
+}
+
+/**
+ * Catat dibayar sekaligus untuk tagihan terverifikasi yang belum punya pembayaran (mis. hasil impor rekap yang sudah dibayar kantor).
+ * Referensi = nomor SPP dari catatan impor ("SPP … · menunggu SP2D"), tanggal = tanggal SPP; tagihan tanpa SPP memakai referensi + tanggal cadangan.
+ * Kanal mengikuti sumber dana. commit=false hanya pratinjau. Pembayaran tetap bisa dibatalkan satu per satu.
+ */
+export async function payVerifiedBills(s: PpkStore, actor: Actor, fiscal_year_id: string, fallback: { reference_number: string; payment_date: string } | null, commit: boolean):
+  Promise<{ rows: BulkPayRow[]; paid: number; skipped: number }> {
+  const fb = fallback && fallback.reference_number.trim() ? {
+    reference_number: text(fallback.reference_number, 'Referensi cadangan', { required: true, max: 100 }), payment_date: date(fallback.payment_date, 'Tanggal cadangan')! } : null;
+  const result = { rows: [] as BulkPayRow[], paid: 0, skipped: 0 };
+  await s.tx(async (t) => {
+    await requirePpk(t, actor, commit ? 'write' : 'read');
+    const parts = await t.all<{ id: string; amount: number; payment_channel: string; bill_id: string; bill_number: string; notes: string; service_month: string; contract_number: string; vendor_name: string }>(
+      `SELECT bf.id, bf.amount, fs.payment_channel, b.id AS bill_id, b.bill_number, b.notes, b.service_month, c.contract_number, v.name AS vendor_name
+       FROM ppk_bill_funding bf JOIN ppk_bills b ON b.id = bf.bill_id JOIN ppk_contracts c ON c.id = b.contract_id JOIN ppk_vendors v ON v.id = c.vendor_id
+       JOIN ppk_budget_lines bl ON bl.id = bf.budget_line_id JOIN ppk_funding_sources fs ON fs.id = bl.funding_source_id
+       WHERE c.fiscal_year_id = ? AND b.status = 'diverifikasi'
+         AND NOT EXISTS (SELECT 1 FROM ppk_payments py WHERE py.bill_funding_id = bf.id AND py.voided_at IS NULL)
+       ORDER BY b.service_month, c.contract_number, b.bill_number`, [fiscal_year_id]);
+    const byBill = new Map<string, BulkPayRow>();
+    for (const f of parts) {
+      let row = byBill.get(f.bill_id);
+      if (!row) {
+        const spp = sppFromNotes(f.notes ?? '');
+        const ok = spp?.number && spp.date;
+        row = { bill_id: f.bill_id, bill_number: f.bill_number, contract_number: f.contract_number, vendor_name: f.vendor_name, service_month: f.service_month, amount: 0,
+          reference_number: ok ? `SPP ${spp.number} · menunggu SP2D`.slice(0, 100) : fb?.reference_number ?? null, payment_date: ok ? spp.date : fb?.payment_date ?? null, from_spp: !!ok };
+        byBill.set(f.bill_id, row);
+      }
+      row.amount += f.amount;
+      if (!commit || !row.reference_number || !row.payment_date) continue;
+      const id = randomUUID();
+      const r = { channel: f.payment_channel, reference_number: row.reference_number, payment_date: row.payment_date, amount: f.amount,
+        notes: row.from_spp ? 'Dicatat massal dari tagihan terverifikasi; tanggal = tanggal SPP, nomor SP2D menyusul.' : 'Dicatat massal dari tagihan terverifikasi; referensi dan tanggal cadangan.' };
+      await t.run(`INSERT INTO ppk_payments (id, bill_funding_id, channel, reference_number, payment_date, amount, notes, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+        [id, f.id, r.channel, r.reference_number, r.payment_date, r.amount, r.notes, actor.name, now()]);
+      await ppkAudit(t, actor, 'payment.create', 'ppk_payments', id, { bill_id: f.bill_id, bulk: true, after: r });
+    }
+    result.rows = [...byBill.values()];
+    result.paid = result.rows.filter((r) => r.reference_number && r.payment_date).length;
+    result.skipped = result.rows.length - result.paid;
+  });
+  return result;
 }
 
 export async function voidPayment(s: PpkStore, actor: Actor, paymentId: string, reason: string): Promise<Bill> {

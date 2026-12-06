@@ -80,9 +80,9 @@ describe('kontrak tahun jamak', () => {
     await setYearValues(s, admin, contractId, [{ year: 2026, amount: 1_200_000_000 }, { year: 2027, amount: 1_300_000_000 }]);
     expect((await getContract(s, admin, contractId)).year_values).toEqual([{ year: 2026, amount: 1_200_000_000 }, { year: 2027, amount: 1_300_000_000 }]);
     await setContractStatus(s, admin, contractId, 'aktif', '');
-    const rep = await ppkReport(s, admin, fy(), '2026-06', false);
+    const rep = await ppkReport(s, admin, fy(), '2026-06');
     // Kontrak tanpa tagihan dan pembebanan: estimasi = nilai 2026 dibagi Jul–Des (bukan nilai kontrak 3 M sampai 2030).
-    expect(rep.lines.find((l) => l.id === null)!.estimate).toBe(1_200_000_000);
+    expect(rep.programs.find((p) => p.program === '')!.estimate).toBe(1_200_000_000);
   });
 });
 

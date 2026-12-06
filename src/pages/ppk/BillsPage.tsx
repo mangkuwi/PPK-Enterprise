@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Ban, CheckCircle2, FileArchive, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
+import { Ban, BadgeCheck, CheckCircle2, FileArchive, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -85,6 +85,7 @@ export default function BillsPage() {
   const projectOf = useMemo(() => new Map((contracts.data ?? []).map((c) => [c.id, contractProject(c)])), [contracts.data]);
   const [form, setForm] = useState<Bill | 'new' | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [bulk, setBulk] = useState(false);
   const [view, setView] = useState<'daftar' | 'pembayaran' | 'matriks'>('daftar');
   const rows = (list.data ?? []).filter((b) => projectMatches(projectOf.get(b.contract_id) ?? '', project));
   const live = rows.filter((b) => b.status !== 'dibatalkan');
@@ -96,6 +97,7 @@ export default function BillsPage() {
         <PageHeader title="Tagihan & Pembayaran" subtitle="Tagihan per bulan layanan, pajak sesuai faktur, pembagian sumber dana, dan SP2D/FO."
           actions={<>
             <ExportButton run={() => api.ppk.bills.exportXlsx({ fiscal_year_id: fyId, status, search: q, project })} disabled={!rows.length} />
+            {can('write') && <Button variant="outline" onClick={() => setBulk(true)} disabled={!fyId}><BadgeCheck size={16} />Catat Dibayar Massal</Button>}
             {can('write') && <Button onClick={() => setForm('new')} disabled={!fyId}><Plus size={16} />Tambah Tagihan</Button>}
           </>} />
         <div className="mb-4 flex flex-wrap gap-3">
@@ -153,6 +155,7 @@ export default function BillsPage() {
         {view === 'pembayaran' && fyId && <PaymentList fiscalYearId={fyId} bills={rows} onOpen={setOpen} />}
         <p className="mt-3 text-xs text-slate-500">Realisasi di sini adalah catatan internal PPK. Angka resmi tetap mengikuti SAKTI/SP2D dan aplikasi FO.</p>
         {form && <BillForm fiscalYearId={fyId} bill={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={(b) => { setForm(null); list.reload(); setOpen(b.id); }} />}
+        {bulk && <BulkPayDialog fiscalYearId={fyId} onClose={() => setBulk(false)} onDone={() => { setBulk(false); list.reload(); }} />}
         {open && !form && <BillDetailDialog id={open} canWrite={can('write')} onClose={() => setOpen(null)} onEdit={setForm} onChanged={list.reload} />}
       </PpkGate>
     </Page>
@@ -360,6 +363,59 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
             </table>
           )}
           <Button className="mt-2" size="sm" variant="outline" onClick={() => setFunding([...rows, { budget_line_id: '', amount: Math.max(0, total - sumFunding) }])}><Plus size={14} />Tambah baris</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Catat dibayar sekaligus untuk tagihan terverifikasi yang belum punya pembayaran (tagihan lama hasil impor). */
+function BulkPayDialog({ fiscalYearId, onClose, onDone }: { fiscalYearId: string; onClose: () => void; onDone: () => void }) {
+  const { toast, confirm } = useFeedback();
+  const [ref, setRef] = useState(''); const [day, setDay] = useState('');
+  const fb = ref.trim() && day ? { reference_number: ref, payment_date: day } : null;
+  const pre = useAsync(() => api.ppk.bills.payVerified(fiscalYearId, fb, false), [fiscalYearId, fb?.reference_number, fb?.payment_date]);
+  const p = pre.data;
+  const [busy, setBusy] = useState(false);
+  const commit = async () => {
+    if (!p?.paid || !(await confirm({ title: `Catat ${p.paid} tagihan sebagai dibayar?`, message: 'Pembayaran dicatat dengan kanal sesuai sumber dana. Setiap pembayaran tetap bisa dibatalkan dari detail tagihan.', confirmLabel: 'Catat Dibayar' }))) return;
+    setBusy(true);
+    try { const r = await api.ppk.bills.payVerified(fiscalYearId, fb, true); toast(`${r.paid} tagihan dicatat dibayar${r.skipped ? `, ${r.skipped} dilewati` : ''}.`, 'success'); onDone(); }
+    catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+  };
+  const noSpp = p?.rows.filter((r) => !r.from_spp).length ?? 0;
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent wide title="Catat Dibayar Massal" description="Untuk tagihan terverifikasi yang sudah dibayar kantor tetapi belum dicatat (mis. hasil impor rekap). Realisasi = tagihan yang sudah dibayar.">
+        {pre.error && <Empty>{pre.error}</Empty>}
+        {p && !p.rows.length && <Empty>Semua tagihan terverifikasi sudah punya pembayaran.</Empty>}
+        {p && !!p.rows.length && <>
+          <p className="mb-3 text-sm text-slate-700">{p.rows.length} tagihan terverifikasi belum dibayar, total {rp(p.rows.reduce((a, r) => a + r.amount, 0))}.
+            {' '}{p.rows.length - noSpp} punya nomor SPP di catatan: referensi = nomor SPP (nomor SP2D menyusul), tanggal = tanggal SPP.</p>
+          {noSpp > 0 && <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm">
+            <div className="mb-2 text-amber-900">{noSpp} tagihan tanpa SPP. Isi referensi dan tanggal bayar untuk mereka, atau biarkan kosong agar dilewati.</div>
+            <div className="flex flex-wrap gap-3">
+              <Field label="Referensi (mis. nomor FO/SP2D)"><Input className="w-72" value={ref} onChange={(e) => setRef(e.target.value)} maxLength={100} /></Field>
+              <Field label="Tanggal bayar"><Input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
+            </div>
+          </div>}
+          <div className="max-h-[45dvh] overflow-auto rounded border border-slate-200">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-slate-50 text-xs font-semibold text-slate-700"><tr>
+                <th className="px-2 py-1.5 text-left">Tagihan</th><th className="px-2 py-1.5 text-left">Bulan</th><th className="px-2 py-1.5 text-left">Kontrak</th>
+                <th className="px-2 py-1.5 text-right">Nilai</th><th className="px-2 py-1.5 text-left">Referensi</th><th className="px-2 py-1.5 text-left">Tanggal</th>
+              </tr></thead>
+              <tbody>{p.rows.map((r) => <tr key={r.bill_id} className={cn('border-t border-slate-100', !r.reference_number && 'text-slate-400')}>
+                <td className="px-2 py-1">{r.bill_number}</td><td className="px-2 py-1">{r.service_month}</td><td className="px-2 py-1">{r.contract_number}<div className="text-xs text-slate-500">{r.vendor_name}</div></td>
+                <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums">{rp(r.amount)}</td>
+                <td className="px-2 py-1">{r.reference_number ?? <i>dilewati</i>}</td><td className="whitespace-nowrap px-2 py-1">{r.payment_date ?? '—'}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        </>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>Tutup</Button>
+          <Button onClick={commit} disabled={busy || !p?.paid}><BadgeCheck size={16} />Catat {p?.paid ?? 0} Tagihan Dibayar</Button>
         </div>
       </DialogContent>
     </Dialog>

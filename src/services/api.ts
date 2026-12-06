@@ -13,7 +13,7 @@ import type { DataImportReport } from '@shared/ppk/dataImport';
 import type { PpkReport } from '@shared/ppk/forecast';
 import type { RelatedDocument } from '@shared/ppk/documents';
 import type { ReconRow, Sp2dInput, Sp2dRecord } from '@shared/ppk/sp2d';
-import type { Bill, BillDetail, BillFilter, BillInput, PaymentInput, PaymentRow } from '@shared/ppk/bills';
+import type { Bill, BulkPayRow, BillDetail, BillFilter, BillInput, PaymentInput, PaymentRow } from '@shared/ppk/bills';
 import type { BillPackageResult } from '@shared/ppk/billPackage';
 import type { BudgetAmountInput, BudgetLine, BudgetLineInput, BudgetVersion, PlanRow, Warned } from '@shared/ppk/budget';
 import type { AddendumInput, AllocationRow, Contract, ContractDetail, ContractFilter, ContractInput, ContractStatus, ScheduleRow, YearValueRow } from '@shared/ppk/contracts';
@@ -316,6 +316,8 @@ export const api = {
       save: (id: string | null, version: number | null, values: BillInput) => call<Warned<Bill>>('ppk:bills:save', { id, version, values }),
       setStatus: (id: string, status: 'diverifikasi' | 'dibatalkan', reason = '') => call<Bill>('ppk:bills:setStatus', { id, status, reason }),
       addPayment: (bill_funding_id: string, payment: PaymentInput) => call<Warned<Bill>>('ppk:bills:addPayment', { bill_funding_id, payment }),
+      payVerified: (fiscal_year_id: string, fallback: { reference_number: string; payment_date: string } | null, commit: boolean) =>
+        call<{ rows: BulkPayRow[]; paid: number; skipped: number }>('ppk:bills:payVerified', { fiscal_year_id, fallback, commit }),
       voidPayment: (id: string, reason: string) => call<Bill>('ppk:bills:voidPayment', { id, reason }),
       payments: (fiscal_year_id: string) => call<PaymentRow[]>('ppk:bills:payments', { fiscal_year_id }),
       /** Pilih ZIP/PDF paket tagihan lalu baca isinya (tanpa AI/OCR); null bila batal. */
@@ -329,8 +331,8 @@ export const api = {
       data: (token: string, fiscal_year_id: string, program_id: string, commit: boolean) => call<DataImportReport>('ppk:import:data', { token, fiscal_year_id, program_id, commit })
     },
     reports: {
-      get: (fiscal_year_id: string, cutoff: string, extend: boolean) => call<PpkReport>('ppk:reports:get', { fiscal_year_id, cutoff, extend }),
-      exportXlsx: (fiscal_year_id: string, cutoff: string, extend: boolean) => call<SaveResult>('ppk:reports:export', { fiscal_year_id, cutoff, extend })
+      get: (fiscal_year_id: string, cutoff: string) => call<PpkReport>('ppk:reports:get', { fiscal_year_id, cutoff }),
+      exportXlsx: (fiscal_year_id: string, cutoff: string) => call<SaveResult>('ppk:reports:export', { fiscal_year_id, cutoff })
     },
     plans: {
       get: (id: string) => call<PlanRow[]>('ppk:budget:plan', { id }),

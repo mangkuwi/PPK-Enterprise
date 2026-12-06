@@ -10,7 +10,7 @@ import { listContracts } from './contracts';
 import { listBills } from './bills';
 
 /** Laporan realisasi + prognosis satu tahun anggaran; cutoff = bulan laporan terakhir yang dianggap aktual ('YYYY-MM'). */
-export async function ppkReport(s: PpkStore, actor: Actor, fiscal_year_id: string, cutoff: string, extend: boolean): Promise<PpkReport> {
+export async function ppkReport(s: PpkStore, actor: Actor, fiscal_year_id: string, cutoff: string): Promise<PpkReport> {
   await requirePpk(s, actor, 'read');
   const fy = await s.get<{ year: number }>('SELECT year FROM ppk_fiscal_years WHERE id = ?', [fiscal_year_id]);
   if (!fy) throw new PpkError('INVALID', 'Tahun anggaran tidak ditemukan.');
@@ -18,9 +18,12 @@ export async function ppkReport(s: PpkStore, actor: Actor, fiscal_year_id: strin
   const lines = await listBudgetLines(s, actor, { fiscal_year_id, include_inactive: true });
   const contracts = await listContracts(s, actor, { fiscal_year_id });
   const bills = await listBills(s, actor, { fiscal_year_id });
-  const actuals = await s.all<{ budget_line_id: string; month: string; amount: number }>(
-    `SELECT bf.budget_line_id, b.service_month AS month, SUM(bf.amount) AS amount FROM ppk_bill_funding bf JOIN ppk_bills b ON b.id = bf.bill_id
-     JOIN ppk_budget_lines bl ON bl.id = bf.budget_line_id WHERE bl.fiscal_year_id = ? AND b.status <> 'dibatalkan' GROUP BY bf.budget_line_id, b.service_month`, [fiscal_year_id]);
+  // Bulan layanan: service_month s.d. bulan period_end (tagihan multi-bulan dibagi rata di buildReport).
+  const parts = await s.all<{ budget_line_id: string; contract_id: string | null; month_from: string; month_to: string | null; amount: number; paid: number }>(
+    `SELECT bf.budget_line_id, b.contract_id, b.service_month AS month_from, b.period_end AS month_to, bf.amount,
+       COALESCE((SELECT SUM(py.amount) FROM ppk_payments py WHERE py.bill_funding_id = bf.id AND py.voided_at IS NULL), 0) AS paid
+     FROM ppk_bill_funding bf JOIN ppk_bills b ON b.id = bf.bill_id JOIN ppk_budget_lines bl ON bl.id = bf.budget_line_id
+     WHERE bl.fiscal_year_id = ? AND b.status <> 'dibatalkan'`, [fiscal_year_id]);
   const schedules = await s.all<{ contract_id: string; month: string; planned_amount: number }>(
     'SELECT cs.contract_id, cs.month, cs.planned_amount FROM ppk_contract_schedules cs JOIN ppk_contracts c ON c.id = cs.contract_id WHERE c.fiscal_year_id = ?', [fiscal_year_id]);
   const contractLines = await s.all<{ contract_id: string; budget_line_id: string }>(
@@ -34,24 +37,32 @@ export async function ppkReport(s: PpkStore, actor: Actor, fiscal_year_id: strin
     'SELECT yv.contract_id, yv.amount FROM ppk_contract_year_values yv JOIN ppk_contracts c ON c.id = yv.contract_id WHERE c.fiscal_year_id = ? AND yv.year = ? AND c.is_multi_year = 1',
     [fiscal_year_id, fy.year])).map((r) => [r.contract_id, r.amount]));
   return buildReport({
-    year: fy.year, cutoff, extend, actuals, schedules, contractLines, plans,
-    lines: lines.map((l) => ({ id: l.id, label: budgetLabel(l), mak: l.mak, detail: l.output_detail, source_code: l.source_code, kind: l.kind, program: l.program_code, pagu_terakhir: l.pagu_terakhir, allocated: l.allocated, billed: l.billed, paid: l.paid })),
+    year: fy.year, cutoff, schedules,
+    parts: parts.map(({ month_from, month_to, ...p }) => ({ ...p, from: month_from, to: (month_to ?? month_from).slice(0, 7) })), contractLines, plans,
+    lines: lines.map((l) => ({ id: l.id, label: budgetLabel(l), mak: l.mak, detail: l.output_detail, source_code: l.source_code, kind: l.kind, program: l.program_code, pagu_terakhir: l.pagu_terakhir, billed: l.billed, paid: l.paid })),
     contracts: contracts.map((c) => ({ ...c, project: contractProject(c), year_value: yearValues.get(c.id) ?? null })), bills
   });
 }
 
-/** Lembar Excel laporan: prognosis per baris anggaran (bulan aktual/estimasi) dan konsolidasi per sumber dana. */
+/** Lembar Excel: ringkasan per program, per bulan layanan, per baris anggaran, RPD, dan kontrak yang diasumsikan berlanjut. */
 export function reportSheets(r: PpkReport): WriteSheet[] {
-  const months = r.lines[0]?.months.map((m) => `${MONTH_LABEL[Number(m.month.slice(5)) - 1]} (${m.month <= r.cutoff ? 'aktual' : 'estimasi'})`) ?? [];
-  const total = (t: ReportTotal) => [t.pagu, t.billed, t.paid, t.estimate, t.prognosis, t.kebutuhan];
+  const ml = r.total.months.map((m) => MONTH_LABEL[Number(m.month.slice(5)) - 1]);
+  const name = (p: string) => p || 'Belum terbebankan';
+  const sum = (t: ReportTotal) => [t.pagu, t.paid, t.proses, t.sisa, t.estimate, t.prognosis, t.akhir];
+  const all = [...r.programs, r.total];
   return [
-    { name: 'Prognosis', header: ['Baris anggaran', 'Sumber dana', 'Jenis', 'Pagu terakhir', 'Realisasi', 'Dibayar', ...months, 'Estimasi', 'Prognosis', 'Kebutuhan (+) / sisa (−)'],
-      rows: r.lines.map((l) => [l.label, l.source_code, l.kind, l.pagu, l.billed, l.paid, ...l.months.map((m) => m.actual + m.estimate), l.estimate, l.prognosis, l.kebutuhan]),
-      widths: [48, 10, 10, 18, 18, 18, ...months.map(() => 16), 18, 18, 20], money: Array.from({ length: months.length + 6 }, (_, i) => i + 3) },
-    { name: 'RPD vs realisasi', header: ['Baris anggaran', 'Sumber dana', 'Pagu terakhir', ...months.map((m) => `RPD ${m.split(' ')[0]}`), 'Total RPD', `RPD s.d. ${r.cutoff}`, `Realisasi s.d. ${r.cutoff}`, 'Deviasi (realisasi − RPD)'],
-      rows: r.lines.filter((l) => l.id).map((l) => [l.label, l.source_code, l.pagu, ...l.months.map((m) => m.plan), l.plan, l.plan_to_cutoff, l.actual_to_cutoff, l.actual_to_cutoff - l.plan_to_cutoff]),
-      widths: [48, 10, 18, ...months.map(() => 14), 18, 18, 18, 20], money: Array.from({ length: months.length + 5 }, (_, i) => i + 2) },
-    { name: 'Per sumber dana', header: ['Sumber dana', 'Pagu terakhir', 'Realisasi', 'Dibayar', 'Estimasi', 'Prognosis', 'Kebutuhan (+) / sisa (−)'],
-      rows: [...r.sources.map((t) => [t.source_code || 'Belum terbebankan', ...total(t)]), ['Total', ...total(r.total)]], widths: [22, 18, 18, 18, 18, 18, 20], money: [1, 2, 3, 4, 5, 6] }
+    { name: 'Ringkasan', header: ['Program', 'Pagu', 'Realisasi (dibayar)', 'Tagihan dalam proses', 'Sisa pagu saat ini', 'Estimasi', 'Prognosis setahun', 'Sisa (+) / kurang (−) akhir tahun'],
+      rows: all.map((t) => [t === r.total ? 'Total' : name(t.program), ...sum(t)]), widths: [28, 20, 20, 20, 20, 20, 20, 24], money: [1, 2, 3, 4, 5, 6, 7] },
+    { name: 'Per bulan layanan', header: ['Program', 'Jenis', ...ml, 'Setahun'],
+      rows: all.flatMap((t) => (['paid', 'proses', 'estimate'] as const).map((k) => [t === r.total ? 'Total' : name(t.program), { paid: 'Dibayar', proses: 'Dalam proses', estimate: 'Estimasi' }[k],
+        ...t.months.map((m) => m[k]), t.months.reduce((a, m) => a + m[k], 0)])),
+      widths: [28, 14, ...ml.map(() => 16), 18], money: Array.from({ length: ml.length + 1 }, (_, i) => i + 2) },
+    { name: 'Per baris anggaran', header: ['Program', 'Baris anggaran', 'Sumber dana', 'Jenis', 'Pagu terakhir', 'Realisasi (dibayar)', 'Tagihan dalam proses', 'Sisa pagu saat ini'],
+      rows: r.lines.map((l) => [name(l.program), l.label, l.source_code, l.kind, l.pagu, l.paid, l.proses, l.sisa]), widths: [24, 48, 10, 10, 18, 18, 18, 18], money: [4, 5, 6, 7] },
+    { name: 'RPD vs realisasi', header: ['Baris anggaran', 'Sumber dana', 'Pagu terakhir', ...ml.map((m) => `RPD ${m}`), 'Total RPD', `RPD s.d. ${r.cutoff}`, `Realisasi s.d. ${r.cutoff}`, 'Deviasi (realisasi − RPD)'],
+      rows: r.lines.map((l) => [l.label, l.source_code, l.pagu, ...l.months.map((m) => m.plan), l.plan, l.plan_to_cutoff, l.actual_to_cutoff, l.actual_to_cutoff - l.plan_to_cutoff]),
+      widths: [48, 10, 18, ...ml.map(() => 14), 18, 18, 18, 20], money: Array.from({ length: ml.length + 5 }, (_, i) => i + 2) },
+    { name: 'Rencana lanjutan', header: ['Program', 'Nomor kontrak', 'Penyedia', 'Selesai', 'Tagihan terakhir (bulan layanan)', 'Nilai per bulan', 'Estimasi lanjutan s.d. Desember'],
+      rows: r.lanjutan.map((c) => [name(c.program), c.contract_number, c.vendor_name, c.effective_end, c.last_billed, c.monthly, c.amount]), widths: [24, 30, 30, 14, 16, 18, 20], money: [5, 6] }
   ];
 }
