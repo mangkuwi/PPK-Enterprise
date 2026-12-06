@@ -39,7 +39,8 @@ export async function ppkReport(s: PpkStore, actor: Actor, fiscal_year_id: strin
   return buildReport({
     year: fy.year, cutoff, schedules,
     parts: parts.map(({ month_from, month_to, ...p }) => ({ ...p, from: month_from, to: (month_to ?? month_from).slice(0, 7) })), contractLines, plans,
-    lines: lines.map((l) => ({ id: l.id, label: budgetLabel(l), mak: l.mak, detail: l.output_detail, source_code: l.source_code, kind: l.kind, program: l.program_code, pagu_terakhir: l.pagu_terakhir, billed: l.billed, paid: l.paid })),
+    // Baris nonaktif (dihapus) tidak ditampilkan, kecuali masih punya tagihan; total pagu sama dengan Database Anggaran.
+    lines: lines.filter((l) => l.is_active || l.billed).map((l) => ({ id: l.id, label: budgetLabel(l), mak: l.mak, detail: l.output_detail, source_code: l.source_code, kind: l.kind, program: l.program_code, pagu_terakhir: l.pagu_terakhir, billed: l.billed, paid: l.paid })),
     contracts: contracts.map((c) => ({ ...c, project: contractProject(c), year_value: yearValues.get(c.id) ?? null })), bills
   });
 }

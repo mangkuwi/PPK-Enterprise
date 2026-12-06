@@ -6,6 +6,7 @@ import { createUser, setPin } from '../electron/main/numbering/users';
 import { sqliteStore, type PpkStore } from '../electron/main/ppk/store';
 import { setPpkRole } from '../electron/main/ppk/access';
 import { saveMaster } from '../electron/main/ppk/master';
+import { ppkReport } from '../electron/main/ppk/reports';
 import { createVendor, setVendorStatus } from '../electron/main/ppk/vendors';
 import { addBudgetRevision, createBudgetLine, listBudgetLines, listBudgetVersions, updateBudgetLine } from '../electron/main/ppk/budget';
 import {
@@ -95,6 +96,7 @@ describe('baris anggaran dan revisi pagu', () => {
     await updateBudgetLine(s, admin, bl.id, bl.version, { description: 'x', is_active: false });
     expect(await listBudgetLines(s, admin)).toHaveLength(0);
     expect(await listBudgetLines(s, admin, { include_inactive: true })).toHaveLength(1);
+    expect((await ppkReport(s, admin, ref.fy, '2026-01')).lines).toHaveLength(0); // baris dihapus tidak muncul di Monitoring
     await expect(updateBudgetLine(s, admin, bl.id, bl.version, { description: 'y', is_active: true })).rejects.toThrow(/pengguna lain/);
   });
   it('program/kegiatan bisa dikoreksi; pindah program memakai kegiatan berkode sama', async () => {
