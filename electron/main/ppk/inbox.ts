@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import AdmZip from 'adm-zip';
 import type { Actor } from '@shared/numbering';
 import type { InvitationDetail, InvitationFile, InvitationStatus } from '@shared/ppk/agenda';
 import type { PpkStore } from './store';
@@ -42,7 +43,7 @@ export async function uploadInvitation(s: PpkStore, actor: Actor, i: { filename:
       VALUES (?, 'undangan', ?, ?, ?, ?, ?, ?, ?, ?)`, [randomUUID(), id, filename, mime, i.content.length, sha, i.content, actor.name, ts]);
     await ppkAudit(t, actor, 'invitation.upload', 'ppk_invitations', id, { filename, size: i.content.length, sha256: sha, duplicate_of: dup });
   });
-  const agenda_id = mime === 'application/pdf' ? await autoAgendaFromPdf(s, actor, id) : null;
+  const agenda_id = READABLE.includes(mime) ? await autoAgendaFromPdf(s, actor, id) : null;
   return { id, duplicate_of: dup, agenda_id };
 }
 
@@ -118,19 +119,36 @@ export async function agendaReports(s: PpkStore, actor: Actor, agendaId: string)
   return s.all("SELECT id, filename, mime_type, size_bytes, created_at FROM ppk_files WHERE owner_type = 'laporan' AND owner_id = ? ORDER BY created_at", [agendaId]);
 }
 
-/** Baca teks lapisan PDF undangan (tanpa AI/OCR) → usulan agenda. null bila tidak ada PDF, PDF hasil pindai tanpa teks, atau bukan format undangan. */
+/** Baca teks undangan PDF (lapisan teks) atau Word DOCX (tanpa AI/OCR) → usulan agenda. null bila tidak ada PDF, PDF hasil pindai tanpa teks, atau bukan format undangan. */
 export async function readInvitationPdf(s: PpkStore, actor: Actor, invitationId: string): Promise<AgendaMessage | null> {
   await requirePpk(s, actor, 'read');
   return readPdf(s, invitationId);
 }
 
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/** Jenis undangan yang teksnya bisa dibaca tanpa AI/OCR. */
+export const READABLE = ['application/pdf', DOCX];
+
+/** Teks DOCX → baris: satu paragraf satu baris, satu baris tabel satu baris (label | : | nilai jadi "label : nilai"). */
+export function docxLines(buf: Buffer): string[] {
+  const xml = new AdmZip(buf).readAsText('word/document.xml');
+  const plain = (x: string) => [...x.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:(?:tab|br)\/>|<\/w:p>/g)].map((m) => m[1] ?? ' ').join('')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  // shortcut: tabel bersarang dibaca sebagai satu baris tabel luar; cukup untuk surat undangan dinas.
+  return [...xml.matchAll(/<w:tr[\s>][\s\S]*?<\/w:tr>|<w:p[\s>][\s\S]*?<\/w:p>/g)]
+    .map((m) => m[0].startsWith('<w:tr') ? [...m[0].matchAll(/<w:tc[\s>][\s\S]*?<\/w:tc>/g)].map((c) => plain(c[0])).join(' ').replace(/\s+/g, ' ').trim() : plain(m[0]))
+    .filter(Boolean);
+}
+
 async function readPdf(s: PpkStore, invitationId: string): Promise<AgendaMessage | null> {
-  const f = await s.get<{ filename: string; content: Buffer }>("SELECT filename, content FROM ppk_files WHERE owner_type = 'undangan' AND owner_id = ? AND mime_type = 'application/pdf' ORDER BY created_at LIMIT 1", [invitationId]);
+  const f = await s.get<{ filename: string; mime_type: string; content: Buffer }>(`SELECT filename, mime_type, content FROM ppk_files WHERE owner_type = 'undangan' AND owner_id = ?
+    AND mime_type IN ('application/pdf', '${DOCX}') ORDER BY created_at LIMIT 1`, [invitationId]);
   if (!f) return null;
   try {
+    if (f.mime_type === DOCX) return parseInvitationText(docxLines(f.content), f.filename);
     const pages = await extractMetrics(new Uint8Array(f.content));
     return parseInvitationText(textLines(pages.flatMap((p) => p.text.map((t) => ({ ...t, page: p.page })))), f.filename);
-  } catch (e) { console.warn('PDF undangan tidak terbaca:', e); return null; } // PDF rusak/terkunci: staf mengisi manual
+  } catch (e) { console.warn('Undangan tidak terbaca:', e); return null; } // file rusak/terkunci: staf mengisi manual
 }
 
 /** Setelah undangan PDF masuk: bila judul dan tanggal terbaca, buat agenda "Perlu verifikasi". Gagal baca = tidak apa-apa, staf mengisi manual. */

@@ -21,7 +21,7 @@ import { agendaDisplay, needsVerification, ASSIGN_STATUS_LABEL, dayName, joinLab
 const ACTION: Record<string, string> = {
   'agenda.create': 'Agenda dibuat', 'agenda.update': 'Agenda diubah', 'agenda.selesai': 'Ditandai selesai', 'agenda.dibatalkan': 'Dibatalkan',
   'agenda.archive': 'Diarsipkan', 'agenda.unarchive': 'Dikembalikan dari arsip', 'agenda.delete': 'Dihapus', 'agenda.restore': 'Dikembalikan dari hapus',
-  'agenda.auto': 'Dibuat otomatis dari PDF undangan', 'agenda.verify': 'Diverifikasi staf', 'agenda.assignment': 'Penugasan diubah', 'agenda.report': 'Laporan rapat diunggah'
+  'agenda.auto': 'Dibuat otomatis dari file undangan', 'agenda.verify': 'Diverifikasi staf', 'agenda.assignment': 'Penugasan diubah', 'agenda.report': 'Laporan rapat diunggah'
 };
 
 /** Penugasan per orang: tugas (staf PPK) dan status Ditugaskan/Diterima/Selesai (orang itu sendiri atau staf PPK). */
@@ -132,7 +132,7 @@ function Detail({ a, reload }: { a: Agenda; reload: () => void }) {
       </div>
 
       {needsVerification(a) && !a.deleted_at && a.status === 'terjadwal' && <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status">
-        <b>Perlu verifikasi.</b> Agenda ini dibuat otomatis dari PDF undangan. Cocokkan tanggal, jam, dan tempat dengan <Link className="underline" to={`/ppk/kotak-masuk/${a.invitation_id}`}>surat aslinya</Link>, ubah bila perlu, lalu tekan Verifikasi.</div>}
+        <b>Perlu verifikasi.</b> Agenda ini dibuat otomatis dari file undangan (PDF atau Word). Cocokkan tanggal, jam, dan tempat dengan <Link className="underline" to={`/ppk/kotak-masuk/${a.invitation_id}`}>surat aslinya</Link>, ubah bila perlu, lalu tekan Verifikasi.</div>}
       {a.deleted_at && <div className="mb-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="status">
         <b>Agenda ini dihapus</b> oleh {a.deleted_by} pada {formatDateTime(a.deleted_at)}. Alasan: {a.delete_reason}. Agenda tidak tampil di jadwal sampai dikembalikan.</div>}
       {!!clash.data?.length && <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status">

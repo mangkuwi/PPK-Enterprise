@@ -113,7 +113,7 @@ function ParsedBox({ m, programMatched }: { m: AgendaMessage; programMatched: bo
   const pdf = m.source === 'pdf';
   return (
     <div className="mb-3 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950" role="status">
-      <div className="font-semibold">{pdf ? 'Terbaca dari isi PDF undangan' : 'Terbaca dari format AGENDA PPK'}</div>
+      <div className="font-semibold">{pdf ? 'Terbaca dari isi file undangan' : 'Terbaca dari format AGENDA PPK'}</div>
       <p className="text-xs text-emerald-900">Formulir sudah diisi dari {pdf ? 'PDF' : 'pesan'}. Periksa setiap kolom dengan surat aslinya; agenda baru tersimpan setelah Anda menekan Simpan.</p>
       <dl className="mt-2 grid grid-cols-[auto,1fr] gap-x-3 gap-y-0.5">
         {(Object.keys(AGENDA_MESSAGE_LABEL) as Array<keyof typeof AGENDA_MESSAGE_LABEL>).filter((f) => !pdf || !['penyelenggara', 'program'].includes(f)).map((f) => (<Fragment key={f}>

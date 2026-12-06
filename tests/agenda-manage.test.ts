@@ -7,10 +7,11 @@ import { sqliteStore, type PpkStore } from '../electron/main/ppk/store';
 import { setPpkRole } from '../electron/main/ppk/access';
 import { agendaConflicts, agendaHistory, createAgenda, deleteAgenda, getAgenda, listAgendas, restoreAgenda, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda, verifyAgenda } from '../electron/main/ppk/agenda';
 import { agendaHome } from '../electron/main/ppk/agendaHome';
-import { agendaReports, fileContent, fileKind, getInvitation, invitationFiles, markInvitation, uploadInvitation, uploadReport } from '../electron/main/ppk/inbox';
+import { agendaReports, docxLines, fileContent, fileKind, getInvitation, invitationFiles, markInvitation, uploadInvitation, uploadReport } from '../electron/main/ppk/inbox';
 import { invitationCounts, listInvitations } from '../electron/main/ppk/agendaHome';
 import { agendaDisplay, overlaps, type AgendaInput } from '@shared/ppk/agenda';
 import fs from 'node:fs';
+import AdmZip from 'adm-zip';
 import type { Actor } from '@shared/numbering';
 
 const D = '2026-12-07';
@@ -178,6 +179,19 @@ describe('agenda otomatis dari PDF undangan', () => {
     expect([v.verified_by, agendaDisplay(v).label, (await getInvitation(s, citra, u.id)).status]).toEqual(['Budi', 'Belum ditugaskan', 'dikonversi']);
     await expect(verifyAgenda(s, budi, a.id)).rejects.toThrow(/tidak perlu/);
     expect((await agendaHistory(s, admin, a.id)).map((h) => h.action)).toEqual(['agenda.auto', 'agenda.verify']);
+  });
+  it('undangan Word DOCX terbaca: paragraf dan tabel label | : | nilai → agenda Perlu verifikasi', async () => {
+    const p = (t: string) => `<w:p><w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`;
+    const row = (...c: string[]) => `<w:tr>${c.map((x) => `<w:tc>${p(x)}</w:tc>`).join('')}</w:tr>`;
+    const zip = new AdmZip();
+    zip.addFile('word/document.xml', Buffer.from(`<w:document><w:body>${p('Nomor</w:t><w:tab/><w:t>: B-77/UJI/11/2026')}${p('Hal</w:t><w:tab/><w:t>: Undangan Rapat')}
+      <w:tbl>${row('Hari/Tanggal', ':', 'Kamis, 3 Desember 2026')}${row('Waktu', ':', '09.00 WIB s.d Selesai')}${row('Tempat', ':', 'Ruang Rapat R&amp;D')}${row('Agenda', ':', 'Rapat Evaluasi SLA')}</w:tbl>
+      <w:p/></w:body></w:document>`));
+    const docx = zip.toBuffer();
+    expect(docxLines(docx)).toEqual(['Nomor : B-77/UJI/11/2026', 'Hal : Undangan Rapat', 'Hari/Tanggal : Kamis, 3 Desember 2026', 'Waktu : 09.00 WIB s.d Selesai', 'Tempat : Ruang Rapat R&D', 'Agenda : Rapat Evaluasi SLA']);
+    const u = await uploadInvitation(s, budi, { filename: 'Undangan.docx', content: docx });
+    const a = await getAgenda(s, citra, u.agenda_id!);
+    expect([a.agenda_date, a.start_time, a.location, a.letter_number, agendaDisplay(a).label]).toEqual(['2026-12-03', '09:00', 'Ruang Rapat R&D', 'B-77/UJI/11/2026', 'Perlu verifikasi']);
   });
   it('PDF yang sama diunggah ulang: agenda tetap dibuat bila unggahan pertama belum punya agenda', async () => {
     const pdf = fs.readFileSync('tests/fixtures/undangan-dinas-contoh.pdf');
