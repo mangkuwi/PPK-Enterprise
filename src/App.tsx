@@ -1,12 +1,8 @@
 import { lazy, Suspense, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { Sidebar } from './components/layout/Sidebar';
-import { AdminOnly } from './features/AdminOnly';
 import { TopBar } from './components/layout/TopBar';
 import DashboardPage from './pages/DashboardPage';
-const TemplatesPage = lazy(() => import('./pages/TemplatesPage'));
-const TemplateEditorPage = lazy(() => import('./pages/TemplateEditorPage'));
-const GeneratorPage = lazy(() => import('./pages/GeneratorPage'));
 const ArchivePage = lazy(() => import('./pages/ArchivePage'));
 const DocumentPage = lazy(() => import('./pages/DocumentPage'));
 const InvitationPage = lazy(() => import('./pages/InvitationPage'));
@@ -15,10 +11,6 @@ const SignaturePage = lazy(() => import('./pages/SignaturePage'));
 const StampPdfPage = lazy(() => import('./pages/StampPdfPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const BankNomorPage = lazy(() => import('./pages/BankNomorPage'));
-const ImporterUploadPage = lazy(() => import('./pages/ImporterUploadPage'));
-const ImporterReviewPage = lazy(() => import('./pages/ImporterReviewPage'));
-const ImportListPage = lazy(() => import('./pages/ImportListPage'));
-const ImporterLatestPage = lazy(() => import('./pages/ImporterLatestPage'));
 const NumberingDashboardPage = lazy(() => import('./pages/NumberingDashboardPage'));
 const NumberingSettingsPage = lazy(() => import('./pages/NumberingSettingsPage'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage'));
@@ -49,10 +41,6 @@ export default function App() {
         <Suspense fallback={<div className="p-6 text-sm text-slate-500">Memuat…</div>}>
         <Routes>
           <Route path="/" element={<DashboardPage />} />
-          <Route path="/generator" element={<AdminOnly><GeneratorPage /></AdminOnly>} />
-          <Route path="/templates" element={<AdminOnly><TemplatesPage /></AdminOnly>} />
-          <Route path="/templates/new" element={<AdminOnly><TemplateEditorPage /></AdminOnly>} />
-          <Route path="/templates/:id" element={<AdminOnly><TemplateEditorPage /></AdminOnly>} />
           <Route path="/archive" element={<ArchivePage />} />
           <Route path="/documents/:id" element={<DocumentPage />} />
           <Route path="/undangan" element={<InvitationPage />} />
@@ -61,13 +49,6 @@ export default function App() {
           <Route path="/berita-acara/:id" element={<BeritaAcaraPage />} />
           <Route path="/tanda-tangan" element={<SignaturePage />} />
           <Route path="/tempel-ttd" element={<StampPdfPage />} />
-          <Route path="/importer" element={<AdminOnly><ImporterUploadPage /></AdminOnly>} />
-          <Route path="/importer/analyze" element={<AdminOnly><ImporterUploadPage pendingOnly /></AdminOnly>} />
-          <Route path="/importer/review" element={<AdminOnly><ImporterLatestPage /></AdminOnly>} />
-          <Route path="/importer/review/:id" element={<AdminOnly><ImporterReviewPage /></AdminOnly>} />
-          <Route path="/importer/preview" element={<AdminOnly><ImporterLatestPage tab="compare" /></AdminOnly>} />
-          <Route path="/importer/templates" element={<AdminOnly><ImportListPage mode="templates" /></AdminOnly>} />
-          <Route path="/importer/history" element={<AdminOnly><ImportListPage mode="history" /></AdminOnly>} />
           <Route path="/bank-nomor" element={<BankNomorPage />} />
           <Route path="/penomoran" element={<NumberingDashboardPage />} />
           <Route path="/penomoran/pengaturan" element={<NumberingSettingsPage />} />
