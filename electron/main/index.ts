@@ -13,6 +13,7 @@ import { registerIpc } from '../ipc';
 import { startServerMode } from '../ipc/web';
 import { currentActor, needsSetup } from './numbering/session';
 import { setPin } from './numbering/users';
+import { applySecretKey } from './secretKey';
 
 /** `--server`: tanpa jendela, hanya melayani browser (uji coba di laptop, nanti VPS). `--port=8080`, `--host=0.0.0.0`. */
 const SERVER = process.argv.includes('--server');
@@ -87,8 +88,16 @@ async function serve() {
   const host = arg('host') ?? process.env.PPK_HOST ?? '0.0.0.0';
   try {
     // Linux tanpa keyring (VPS/Docker, --password-store=basic): token/kunci API tetap bisa disimpan.
-    // shortcut: rahasia hanya dikaburkan, dilindungi izin folder data; ganti dengan berkas kunci bila VPS dipakai bersama pihak lain.
-    if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') safeStorage.setUsePlainTextEncryption(true);
+    if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') {
+      safeStorage.setUsePlainTextEncryption(true);
+      const key = process.env.PPK_SECRET_KEY ?? '';
+      if (key.length >= 16) {
+        try {
+          const r = applySecretKey(safeStorage, getDb(), key);
+          log('info', `PPK_SECRET_KEY aktif; ${r.converted} rahasia lama dienkripsi ulang${r.failed.length ? `, gagal dibuka (isi ulang di Pengaturan): ${r.failed.join(', ')}` : ''}`);
+        } catch (e) { log('error', 'PPK_SECRET_KEY', e); console.error(`\nPPK_SECRET_KEY gagal dipakai: ${e instanceof Error ? e.message : e}\n`); }
+      } else console.warn(`\nPERINGATAN: PPK_SECRET_KEY ${key ? 'kurang dari 16 karakter' : 'belum diisi'} di .env. Token/kunci API hanya dikaburkan, tidak dienkripsi.\n`);
+    }
     // VPS tidak punya aplikasi desktop untuk membuat kata sandi administrator pertama: ambil dari PPK_ADMIN_PASSWORD sekali.
     const pw = process.env.PPK_ADMIN_PASSWORD;
     if (pw && needsSetup(getDb())) {
