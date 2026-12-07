@@ -12,15 +12,11 @@ export const SECTIONS: NavSection[] = [
   sec('dashboard', 'Dashboard', '/', []),
   sec('agenda', 'Agenda & Rapat', '/ppk/agenda', ['/ppk/agenda', '/ppk/kotak-masuk'], [
     { to: '/ppk/agenda', label: 'Agenda' }, { to: '/ppk/kotak-masuk', label: 'Kotak Masuk WhatsApp' }]),
-  sec('buat', 'Buat Surat / Dokumen', '/generator', ['/generator']),
   sec('undangan', 'Surat Undangan', '/undangan', ['/undangan']),
   sec('beritaacara', 'Berita Acara', '/berita-acara', ['/berita-acara']),
   sec('tempel', 'Custom PDF', '/tempel-ttd', ['/tempel-ttd']),
   sec('dokumen', 'Dokumen & Arsip', '/archive', ['/archive', '/documents'], [
     { to: '/archive', label: 'Semua' }, { to: '/archive?status=draft', label: 'Draf & Riwayat' }, { to: '/archive?status=final', label: 'Final (Arsip)' }]),
-  sec('template', 'Template', '/templates', ['/templates', '/importer'], [
-    { to: '/templates', label: 'Daftar Template' }, { to: '/importer', label: 'Impor Template' }, { to: '/importer/review', label: 'Analisis & Mapping' },
-    { to: '/importer/preview', label: 'Preview' }, { to: '/importer/templates', label: 'Template Terimpor' }, { to: '/importer/history', label: 'Riwayat Impor' }]),
   sec('bank', 'Bank Nomor', '/bank-nomor', ['/bank-nomor']),
   sec('register', 'Register Nomor Surat', '/register/surat-keluar', ['/register', '/penomoran/impor', '/penomoran$'], [
     { to: '/register/surat-keluar', label: 'Surat Keluar' }, { to: '/register/nota-dinas', label: 'Nota Dinas' }, { to: '/register/berita-acara', label: 'Berita Acara' },
@@ -38,15 +34,12 @@ export const SECTIONS: NavSection[] = [
 
 export const GROUPS: NavGroup[] = [
   { label: null, sections: ['dashboard', 'agenda'] },
-  { label: 'Administrasi Dokumen', sections: ['buat', 'undangan', 'beritaacara', 'tempel', 'dokumen', 'template'] },
+  { label: 'Administrasi Dokumen', sections: ['undangan', 'beritaacara', 'tempel', 'dokumen'] },
   { label: 'Nomor Surat', sections: ['bank', 'register'] },
   { label: 'Kontraktual', sections: ['kontrak', 'tagihan'] },
   { label: 'Database', sections: ['anggaran', 'penyedia'] },
   { label: null, sections: ['prognosis', 'pengaturan'] }
 ];
-
-/** Menu yang hanya tampil (dan hanya bisa dibuka) untuk Administrator. */
-export const ADMIN_ONLY = ['buat', 'template'];
 
 export const sectionByKey = (key: string) => SECTIONS.find((s) => s.key === key)!;
 
