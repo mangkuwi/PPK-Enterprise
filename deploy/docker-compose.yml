@@ -24,6 +24,7 @@ services:
     environment:
       PPK_ADMIN_PASSWORD: ${PPK_ADMIN_PASSWORD:-}
       PPK_BACKUP_PASSWORD: ${PPK_BACKUP_PASSWORD:-}
+      PPK_SECRET_KEY: ${PPK_SECRET_KEY:-}
     volumes:
       - ppk-data:/data
     stop_grace_period: 30s

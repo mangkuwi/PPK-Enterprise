@@ -113,6 +113,12 @@ berikutnya dienkripsi dan `pulihkan.zip` terenkripsi dari laptop bisa dibuka bil
 bisa dipulihkan, jadi catat di tempat aman. Volume `ppk-data` tetap ada walau kontainer dibuat ulang;
 jangan jalankan `docker compose down -v` (opsi `-v` menghapus data).
 
+**Enkripsi token/kunci API.** Linux di Docker tidak punya brankas kunci, jadi tanpa pengaturan ini token WhatsApp,
+Zoom, s.id, dan Gateway di database hanya dikaburkan. Buat kunci dengan `openssl rand -hex 32`, isi sebagai
+`PPK_SECRET_KEY` di `.env`, lalu `docker compose up -d`. Saat menyala, rahasia lama otomatis dienkripsi ulang
+(tidak perlu diisi ulang); lognya: `docker compose logs app | grep PPK_SECRET_KEY`. Catat kuncinya di tempat aman:
+bila hilang atau diganti, token/kunci API harus diisi ulang di *Pengaturan*.
+
 ## Memperbarui aplikasi
 
 ```
