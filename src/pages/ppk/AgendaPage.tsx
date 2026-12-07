@@ -6,11 +6,11 @@ import { Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/form';
-import { errMsg, useFeedback } from '@/components/ui/feedback';
+import { useFeedback } from '@/components/ui/feedback';
 import { useAsync } from '@/hooks/useAsync';
 import { PpkGate } from '@/features/ppk/PpkGate';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
-import { AgendaForm, EMPTY_AGENDA, agendaToInput } from '@/features/ppk/AgendaForm';
+import { AgendaForm, EMPTY_AGENDA, agendaToInput, useUploadInvitation, type agendaDraft } from '@/features/ppk/AgendaForm';
 import { AgendaRow, useDeleteAgenda } from '@/features/ppk/AgendaViews';
 import { api } from '@/services/api';
 import { jakartaToday } from '@shared/date';
@@ -39,14 +39,8 @@ export default function AgendaPage() {
   const [editing, setEditing] = useState<Agenda | null>(null);
   const remove = useDeleteAgenda(() => list.reload());
 
-  const upload = async () => {
-    try {
-      const r = await api.ppk.invitations.upload();
-      if (!r) return;
-      if (r.duplicate_of) toast('File yang sama persis pernah diunggah. Periksa agar agenda tidak ganda.', 'error');
-      setForm({ ...EMPTY_AGENDA, invitation_id: r.id });
-    } catch (e) { toast(errMsg(e), 'error'); }
-  };
+  const [draft, setDraft] = useState<Awaited<ReturnType<typeof agendaDraft>> | null>(null);
+  const upload = useUploadInvitation(setDraft);
 
   return (
     <Page>
@@ -84,6 +78,9 @@ export default function AgendaPage() {
         </Dialog>
         <Dialog open={!!form} onOpenChange={(o) => { if (!o) setForm(null); }}>
           {form && <AgendaForm initial={form} onSaved={(a) => { setForm(null); navigate(`/ppk/agenda/${a.id}`); }} />}
+        </Dialog>
+        <Dialog open={!!draft} onOpenChange={(o) => { if (!o) setDraft(null); }}>
+          {draft && <AgendaForm initial={draft.input} parsed={draft.parsed} onSaved={(a) => { setDraft(null); navigate(`/ppk/agenda/${a.id}`); }} />}
         </Dialog>
       </PpkGate>
     </Page>
