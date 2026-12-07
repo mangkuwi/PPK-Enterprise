@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DialogContent } from '@/components/ui/dialog';
@@ -152,4 +153,21 @@ export async function agendaDraft(invitationId: string, text: string): Promise<{
   const m = await api.ppk.invitations.readPdf(invitationId).catch(() => null);
   return m ? { parsed: m, input: { ...t.input, title: m.title, agenda_date: m.agenda_date, start_time: m.start_time, end_time: m.end_time, location: m.location,
     meeting_url: m.meeting_url, letter_number: m.letter_number ?? '', letter_date: m.letter_date ?? null, agenda_text: m.agenda_text || text } } : t;
+}
+
+/** Tombol "Unggah surat undangan" (Agenda PPK dan Kotak Masuk): PDF yang terbaca langsung jadi agenda "Perlu verifikasi";
+ *  selain itu formulir dibuka dengan isian dari teks PDF. */
+export function useUploadInvitation(onDraft: (d: { input: AgendaInput; parsed: AgendaMessage | null }) => void, onUploaded?: () => void) {
+  const navigate = useNavigate();
+  const { toast } = useFeedback();
+  return async () => {
+    try {
+      const r = await api.ppk.invitations.upload();
+      if (!r) return;
+      if (r.duplicate_of) toast('File yang sama persis pernah diunggah. Periksa agar agenda tidak ganda.', 'error');
+      onUploaded?.();
+      if (r.agenda_id) { toast('Agenda dibuat otomatis dari PDF. Periksa isinya, lalu tekan Verifikasi.', 'success'); navigate(`/ppk/agenda/${r.agenda_id}`); return; }
+      onDraft(await agendaDraft(r.id, ''));
+    } catch (e) { toast(errMsg(e), 'error'); }
+  };
 }
