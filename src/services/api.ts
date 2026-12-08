@@ -15,6 +15,7 @@ import type { RelatedDocument } from '@shared/ppk/documents';
 import type { ReconRow, Sp2dInput, Sp2dRecord } from '@shared/ppk/sp2d';
 import type { Bill, BulkPayRow, BillDetail, BillFilter, BillInput, PaymentInput, PaymentRow } from '@shared/ppk/bills';
 import type { BillPackageResult } from '@shared/ppk/billPackage';
+import type { JisdorState } from '@shared/jisdor';
 import type { BudgetAmountInput, BudgetLine, BudgetLineInput, BudgetVersion, PlanRow, Warned } from '@shared/ppk/budget';
 import type { AddendumInput, AllocationRow, Contract, ContractDetail, ContractFilter, ContractInput, ContractStatus, ScheduleRow, YearValueRow } from '@shared/ppk/contracts';
 import type { Vendor, VendorFilter, VendorInput, VendorStatus } from '@shared/ppk/vendors';
@@ -60,6 +61,7 @@ const PICK: Record<string, { accept: string; canceled: unknown }> = {
   'ppk:invitations:upload': { accept: DOC, canceled: null },
   'ppk:agendas:uploadReport': { accept: DOC, canceled: null },
   'ppk:bills:readPackage': { accept: '.zip,.pdf', canceled: null },
+  'ppk:reports:setTemplate': { accept: '.pptx', canceled: null },
   'undangan:importExcel': { accept: '.xlsx', canceled: null },
   'ba:importExcel': { accept: '.xlsx', canceled: null }
 };
@@ -322,6 +324,8 @@ export const api = {
       payments: (fiscal_year_id: string) => call<PaymentRow[]>('ppk:bills:payments', { fiscal_year_id }),
       /** Pilih ZIP/PDF paket tagihan lalu baca isinya (tanpa AI/OCR); null bila batal. */
       readPackage: (fiscal_year_id: string) => call<BillPackageResult | null>('ppk:bills:readPackage', { fiscal_year_id }),
+      packagePdf: (token: string, file: string) => call<{ data: string }>('ppk:bills:packagePdf', { token, file }),
+      aiPage: (token: string, file: string, page: number, image: string) => call<BillPackageResult>('ppk:bills:aiPage', { token, file, page, image }),
       exportXlsx: (f: BillFilter & { fiscal_year_id: string; project?: string }) => call<SaveResult>('ppk:bills:export', f)
     },
     import: {
@@ -331,8 +335,15 @@ export const api = {
       data: (token: string, fiscal_year_id: string, program_id: string, commit: boolean) => call<DataImportReport>('ppk:import:data', { token, fiscal_year_id, program_id, commit })
     },
     reports: {
-      get: (fiscal_year_id: string, cutoff: string) => call<PpkReport>('ppk:reports:get', { fiscal_year_id, cutoff }),
-      exportXlsx: (fiscal_year_id: string, cutoff: string) => call<SaveResult>('ppk:reports:export', { fiscal_year_id, cutoff })
+      get: (fiscal_year_id: string, cutoff: string, until?: string) => call<PpkReport>('ppk:reports:get', { fiscal_year_id, cutoff, until }),
+      exportXlsx: (fiscal_year_id: string, cutoff: string, until?: string) => call<SaveResult>('ppk:reports:export', { fiscal_year_id, cutoff, until }),
+      jisdor: () => call<JisdorState>('ppk:jisdor:get', {}),
+      jisdorRefresh: () => call<JisdorState>('ppk:jisdor:refresh', {}),
+      jisdorSet: (date: string, rate: string) => call<JisdorState>('ppk:jisdor:setManual', { date, rate }),
+      templateStatus: () => call<{ set: boolean; updated_at: string | null }>('ppk:reports:templateStatus', {}),
+      setTemplate: () => call<{ set: boolean; updated_at: string | null } | null>('ppk:reports:setTemplate', {}),
+      ppt: (a: { fiscal_year_id: string; cutoff: string; until?: string; program: string | null; title: string; meeting: string; date: string; format: 'pptx' | 'pdf' }) =>
+        call<SaveResult>('ppk:reports:ppt', a)
     },
     plans: {
       get: (id: string) => call<PlanRow[]>('ppk:budget:plan', { id }),

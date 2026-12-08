@@ -10,7 +10,7 @@ import { listContracts } from './contracts';
 import { listBills } from './bills';
 
 /** Laporan realisasi + prognosis satu tahun anggaran; cutoff = bulan laporan terakhir yang dianggap aktual ('YYYY-MM'). */
-export async function ppkReport(s: PpkStore, actor: Actor, fiscal_year_id: string, cutoff: string): Promise<PpkReport> {
+export async function ppkReport(s: PpkStore, actor: Actor, fiscal_year_id: string, cutoff: string, until?: string): Promise<PpkReport> {
   await requirePpk(s, actor, 'read');
   const fy = await s.get<{ year: number }>('SELECT year FROM ppk_fiscal_years WHERE id = ?', [fiscal_year_id]);
   if (!fy) throw new PpkError('INVALID', 'Tahun anggaran tidak ditemukan.');
@@ -37,7 +37,7 @@ export async function ppkReport(s: PpkStore, actor: Actor, fiscal_year_id: strin
     'SELECT yv.contract_id, yv.amount FROM ppk_contract_year_values yv JOIN ppk_contracts c ON c.id = yv.contract_id WHERE c.fiscal_year_id = ? AND yv.year = ? AND c.is_multi_year = 1',
     [fiscal_year_id, fy.year])).map((r) => [r.contract_id, r.amount]));
   return buildReport({
-    year: fy.year, cutoff, schedules,
+    year: fy.year, cutoff, until, schedules,
     parts: parts.map(({ month_from, month_to, ...p }) => ({ ...p, from: month_from, to: (month_to ?? month_from).slice(0, 7) })), contractLines, plans,
     // Baris nonaktif (dihapus) tidak ditampilkan, kecuali masih punya tagihan; total pagu sama dengan Database Anggaran.
     lines: lines.filter((l) => l.is_active || l.billed).map((l) => ({ id: l.id, label: budgetLabel(l), mak: l.mak, detail: l.output_detail, source_code: l.source_code, kind: l.kind, program: l.program_code, pagu_terakhir: l.pagu_terakhir, billed: l.billed, paid: l.paid })),
@@ -52,7 +52,7 @@ export function reportSheets(r: PpkReport): WriteSheet[] {
   const sum = (t: ReportTotal) => [t.pagu, t.paid, t.proses, t.sisa, t.estimate, t.prognosis, t.akhir];
   const all = [...r.programs, r.total];
   return [
-    { name: 'Ringkasan', header: ['Program', 'Pagu', 'Realisasi (dibayar)', 'Tagihan dalam proses', 'Sisa pagu saat ini', 'Estimasi', 'Prognosis setahun', 'Sisa (+) / kurang (−) akhir tahun'],
+    { name: 'Ringkasan', header: ['Program', 'Pagu', 'Realisasi (dibayar)', 'Tagihan dalam proses', 'Sisa pagu saat ini', `Estimasi s.d. ${r.until}`, `Prognosis s.d. ${r.until}`, `Sisa (+) / kurang (−) s.d. ${r.until}`],
       rows: all.map((t) => [t === r.total ? 'Total' : name(t.program), ...sum(t)]), widths: [28, 20, 20, 20, 20, 20, 20, 24], money: [1, 2, 3, 4, 5, 6, 7] },
     { name: 'Per bulan layanan', header: ['Program', 'Jenis', ...ml, 'Setahun'],
       rows: all.flatMap((t) => (['paid', 'proses', 'estimate'] as const).map((k) => [t === r.total ? 'Total' : name(t.program), { paid: 'Dibayar', proses: 'Dalam proses', estimate: 'Estimasi' }[k],
@@ -63,6 +63,12 @@ export function reportSheets(r: PpkReport): WriteSheet[] {
     { name: 'RPD vs realisasi', header: ['Baris anggaran', 'Sumber dana', 'Pagu terakhir', ...ml.map((m) => `RPD ${m}`), 'Total RPD', `RPD s.d. ${r.cutoff}`, `Realisasi s.d. ${r.cutoff}`, 'Deviasi (realisasi − RPD)'],
       rows: r.lines.map((l) => [l.label, l.source_code, l.pagu, ...l.months.map((m) => m.plan), l.plan, l.plan_to_cutoff, l.actual_to_cutoff, l.actual_to_cutoff - l.plan_to_cutoff]),
       widths: [48, 10, 18, ...ml.map(() => 14), 18, 18, 18, 20], money: Array.from({ length: ml.length + 5 }, (_, i) => i + 2) },
+    { name: 'Ketersediaan anggaran', header: ['Program', 'Pagu', 'Komitmen (dibayar + proses + sisa kontrak berjalan)', 'Sisa setelah pembelian', 'Sisa pagu setelah pembayaran',
+      'Biaya layanan per bulan', 'Cukup untuk (bulan)', 'Mulai', 'Sampai'],
+      rows: all.map((t) => [t === r.total ? 'Total' : name(t.program), t.pagu, t.komitmen, t.sisa_beli, t.sisa_bayar, t.per_bulan, t.cukup_bulan ?? '', t.cukup_mulai ?? '', t.cukup_sampai ?? '']),
+      widths: [28, 20, 24, 20, 20, 20, 12, 10, 10], money: [1, 2, 3, 4, 5] },
+    { name: 'Pembelian parsial', header: ['Program', 'Nomor kontrak', 'Penyedia', 'Selesai', 'Biaya per bulan'],
+      rows: r.partial.map((c) => [name(c.program), c.contract_number, c.vendor_name, c.effective_end, c.per_bulan]), widths: [24, 30, 30, 14, 18], money: [4] },
     { name: 'Rencana lanjutan', header: ['Program', 'Nomor kontrak', 'Penyedia', 'Selesai', 'Tagihan terakhir (bulan layanan)', 'Nilai per bulan', 'Estimasi lanjutan s.d. Desember'],
       rows: r.lanjutan.map((c) => [name(c.program), c.contract_number, c.vendor_name, c.effective_end, c.last_billed, c.monthly, c.amount]), widths: [24, 30, 30, 14, 16, 18, 20], money: [5, 6] }
   ];

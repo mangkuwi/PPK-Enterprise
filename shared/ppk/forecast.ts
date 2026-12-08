@@ -89,19 +89,28 @@ export interface ProgramMonth { month: string; paid: number; proses: number; est
 /** Ringkasan satu program (atau Total). akhir = pagu − prognosis: negatif = kurang. */
 export interface ReportTotal {
   program: string; pagu: number; paid: number; proses: number; sisa: number; estimate: number; lanjutan: number; prognosis: number; akhir: number; months: ProgramMonth[];
+  /**
+   * Ketersediaan anggaran (pembelian parsial). komitmen = dibayar + proses + sisa kontrak berjalan s.d. tanggal selesainya;
+   * sisa_beli = pagu − komitmen; sisa_bayar = pagu − dibayar; per_bulan = biaya layanan sebulan kontrak aktif;
+   * cukup_bulan = berapa bulan lagi sisa_beli cukup sesudah kontrak berjalan selesai (cukup_mulai), s.d. cukup_sampai.
+   */
+  komitmen: number; sisa_beli: number; sisa_bayar: number; per_bulan: number; cukup_bulan: number | null; cukup_mulai: string | null; cukup_sampai: string | null;
 }
 export interface PpkReport {
-  year: number; cutoff: string;
+  /** until = akhir periode prognosis ('YYYY-MM'); estimasi hanya s.d. bulan ini. */
+  year: number; cutoff: string; until: string;
   lines: ReportLine[]; programs: ReportTotal[]; total: ReportTotal;
   bills: { draft: number; draft_amount: number; unpaid: number; unpaid_amount: number };
   /** Kontrak aktif yang sudah atau akan selesai dalam 2 bulan sesudah bulan laporan. */
   ending: Array<{ id: string; contract_number: string; project: string; vendor_name: string; effective_end: string; sisa_kontrak: number }>;
+  /** Pembelian parsial: kontrak aktif yang selesai sebelum Desember (anggaran belum cukup setahun). */
+  partial: Array<{ id: string; contract_number: string; project: string; program: string; vendor_name: string; effective_end: string; per_bulan: number }>;
   /** Kontrak yang estimasinya melewati tanggal selesai (diasumsikan berlanjut s.d. Desember). */
   lanjutan: Array<{ id: string; contract_number: string; project: string; program: string; vendor_name: string; effective_end: string; last_billed: string; monthly: number; amount: number }>;
 }
 
 export interface ReportInput {
-  year: number; cutoff: string;
+  year: number; cutoff: string; until?: string;
   lines: ForecastLine[];
   parts: BillPart[];
   contracts: ForecastContract[];
@@ -115,6 +124,7 @@ export interface ReportInput {
 export function buildReport(i: ReportInput): PpkReport {
   const months = monthRange(`${i.year}-01`, `${i.year}-12`);
   const yearEnd = `${i.year}-12`;
+  const until = i.until && i.until <= yearEnd && i.until >= `${i.year}-01` ? i.until : yearEnd;
   const idx = (m: string) => months.indexOf(m);
   const lines: ReportLine[] = i.lines.map((l) => ({
     id: l.id, label: l.label, mak: l.mak, detail: l.detail, source_code: l.source_code, kind: l.kind, program: l.program,
@@ -139,7 +149,10 @@ export function buildReport(i: ReportInput): PpkReport {
     l.actual_to_cutoff = l.months.filter((m) => m.month <= i.cutoff).reduce((a, m) => a + m.paid, 0);
   }
 
-  const empty = (program: string): ReportTotal => ({ program, pagu: 0, paid: 0, proses: 0, sisa: 0, estimate: 0, lanjutan: 0, prognosis: 0, akhir: 0, months: months.map((month) => ({ month, paid: 0, proses: 0, estimate: 0 })) });
+  const empty = (program: string): ReportTotal => ({ program, pagu: 0, paid: 0, proses: 0, sisa: 0, estimate: 0, lanjutan: 0, prognosis: 0, akhir: 0, months: months.map((month) => ({ month, paid: 0, proses: 0, estimate: 0 })),
+    komitmen: 0, sisa_beli: 0, sisa_bayar: 0, per_bulan: 0, cukup_bulan: null, cukup_mulai: null, cukup_sampai: null });
+  /** Estimasi sisa kontrak berjalan (bukan rencana lanjutan) s.d. Desember, dan bulan selesai kontrak terakhir per program. */
+  const running = new Map<string, number>(); const lastEnd = new Map<string, string>();
   const progs = new Map<string, ReportTotal>();
   const prog = (code: string) => { let t = progs.get(code); if (!t) progs.set(code, (t = empty(code))); return t; };
   for (const l of lines) {
@@ -149,7 +162,7 @@ export function buildReport(i: ReportInput): PpkReport {
   }
 
   // Estimasi per kontrak, dibebankan ke program kontrak (bukan ke baris DIPA/Saldo Kas: pembagian itu ditentukan saat tagihan datang).
-  const lanjutan: PpkReport['lanjutan'] = [];
+  const lanjutan: PpkReport['lanjutan'] = []; const partial: PpkReport['partial'] = [];
   for (const raw of i.contracts.filter((x) => x.status === 'aktif')) {
     const program = i.contractLines.filter((x) => x.contract_id === raw.id).map((x) => byId.get(x.budget_line_id)?.program).find((x) => x !== undefined) ?? '';
     const sched = Object.fromEntries(i.schedules.filter((s) => s.contract_id === raw.id).map((s) => [s.month, s.planned_amount]));
@@ -166,14 +179,37 @@ export function buildReport(i: ReportInput): PpkReport {
       est = Object.entries(contractEstimate(c, sched, i.cutoff, yearEnd)).map(([month, amount]) => ({ month, amount, lanjutan: false }));
     }
     const t = prog(program);
-    for (const e of est) { const k = idx(e.month); if (k < 0) continue; t.months[k].estimate += e.amount; t.estimate += e.amount; if (e.lanjutan) t.lanjutan += e.amount; }
+    for (const e of est) {
+      const k = idx(e.month); if (k < 0) continue;
+      if (!e.lanjutan) running.set(program, (running.get(program) ?? 0) + e.amount);
+      if (e.month > until) continue;
+      t.months[k].estimate += e.amount; t.estimate += e.amount; if (e.lanjutan) t.lanjutan += e.amount;
+    }
+    // Biaya sebulan: tagihan bulan terakhir, selain itu estimasi pertama (jadwal atau sisa kontrak dibagi rata).
+    const lastBilled = billed && Object.keys(billed).filter((m) => billed[m] > 0).sort().pop();
+    const perBulan = lastBilled ? (sched[nextMonth(lastBilled)] ?? billed![lastBilled]) : est[0]?.amount ?? 0;
+    t.per_bulan += perBulan;
+    const endM = raw.effective_end.slice(0, 7);
+    if ((lastEnd.get(program) ?? '') < endM) lastEnd.set(program, endM);
+    if (endM < yearEnd) partial.push({ id: raw.id, contract_number: raw.contract_number, project: raw.project ?? '', program, vendor_name: raw.vendor_name, effective_end: raw.effective_end, per_bulan: perBulan });
   }
 
-  const finish = (t: ReportTotal) => { t.sisa = t.pagu - t.paid - t.proses; t.prognosis = t.paid + t.proses + t.estimate; t.akhir = t.pagu - t.prognosis; return t; };
-  const programs = [...progs.values()].sort((a, b) => (a.program ? 0 : 1) - (b.program ? 0 : 1) || a.program.localeCompare(b.program)).map(finish);
+  const finish = (t: ReportTotal, run: number, end: string | undefined) => {
+    t.sisa = t.pagu - t.paid - t.proses; t.prognosis = t.paid + t.proses + t.estimate; t.akhir = t.pagu - t.prognosis;
+    t.komitmen = t.paid + t.proses + run; t.sisa_beli = t.pagu - t.komitmen; t.sisa_bayar = t.pagu - t.paid;
+    if (t.per_bulan > 0 && end) {
+      // Bulan sesudah kontrak berjalan terakhir selesai (paling awal bulan sesudah bulan laporan).
+      const mulai = nextMonth(end > i.cutoff ? end : i.cutoff);
+      t.cukup_bulan = Math.max(0, Math.floor(t.sisa_beli / t.per_bulan)); t.cukup_mulai = mulai;
+      t.cukup_sampai = t.cukup_bulan ? monthRange(mulai, '9999-12')[t.cukup_bulan - 1] : null;
+    }
+    return t;
+  };
+  const programs = [...progs.values()].sort((a, b) => (a.program ? 0 : 1) - (b.program ? 0 : 1) || a.program.localeCompare(b.program))
+    .map((t) => finish(t, running.get(t.program) ?? 0, lastEnd.get(t.program)));
   const total = empty('Total');
   for (const p of programs) {
-    for (const k of ['pagu', 'paid', 'proses', 'estimate', 'lanjutan'] as const) total[k] += p[k];
+    for (const k of ['pagu', 'paid', 'proses', 'estimate', 'lanjutan', 'per_bulan'] as const) total[k] += p[k];
     p.months.forEach((m, k) => { total.months[k].paid += m.paid; total.months[k].proses += m.proses; total.months[k].estimate += m.estimate; });
   }
 
@@ -181,7 +217,9 @@ export function buildReport(i: ReportInput): PpkReport {
   const live = i.bills.filter((b) => b.status !== 'dibatalkan');
   const drafts = live.filter((b) => b.status === 'draft'); const unpaid = live.filter((b) => b.status === 'diverifikasi' && b.paid < b.total);
   return {
-    year: i.year, cutoff: i.cutoff, lines, programs, total: finish(total),
+    year: i.year, cutoff: i.cutoff, until, lines, programs,
+    total: finish(total, [...running.values()].reduce((a, b) => a + b, 0), [...lastEnd.values()].sort().pop()),
+    partial: partial.sort((a, b) => a.program.localeCompare(b.program) || a.effective_end.localeCompare(b.effective_end)),
     bills: { draft: drafts.length, draft_amount: drafts.reduce((a, b) => a + b.total, 0), unpaid: unpaid.length, unpaid_amount: unpaid.reduce((a, b) => a + b.total - b.paid, 0) },
     ending: i.contracts.filter((c) => c.status === 'aktif' && c.effective_end.slice(0, 7) <= soon).sort((a, b) => a.effective_end.localeCompare(b.effective_end))
       .map(({ id, contract_number, project = '', vendor_name, effective_end, sisa_kontrak }) => ({ id, contract_number, project, vendor_name, effective_end, sisa_kontrak })),

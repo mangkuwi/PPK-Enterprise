@@ -14,9 +14,16 @@ import { getMainWindow } from '../main/window';
 import { runPpkImport } from '../main/ppk/import';
 import { dataImportTemplate, runDataImport } from '../main/ppk/dataImport';
 import { ppkReport, reportSheets } from '../main/ppk/reports';
+import { pptReportFile, setReportTemplate, templateStatus } from '../main/ppk/pptReport';
+import { dataDir } from '../main/database';
+import { docxToPdf } from '../main/soffice';
+import { jisdorState, refreshJisdor, setJisdorManual } from '../main/jisdor';
+import { parseKursInput } from '@shared/jisdor';
 import { addSp2d, sp2dReport, voidSp2d } from '../main/ppk/sp2d';
 import { agendaConflicts, agendaHistory, agendaPeople, createAgenda, deleteAgenda, getAgenda, restoreAgenda, listAgendas, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda, verifyAgenda } from '../main/ppk/agenda';
-import { MAX_PACKAGE, readBillPackage } from '../main/ppk/billPackage';
+import { MAX_PACKAGE, packagePdf, readBillPackage, transcribePackagePages } from '../main/ppk/billPackage';
+import { aiComplete } from './settings';
+import { TRANSCRIBE_PROMPT } from '@shared/ppk/billPackage';
 import { MAX_FILE, agendaReports, fileContent, getInvitation, invitationFiles, markInvitation, readInvitationPdf, uploadInvitation, uploadReport } from '../main/ppk/inbox';
 import { relatedDocuments } from '../main/ppk/documents';
 import { archiveTask, listTasks, saveTask, setTaskDone } from '../main/ppk/tasks';
@@ -27,7 +34,7 @@ import { sqliteStore } from '../main/ppk/store';
 import { peekPpkActor, ppkActor, ppkStore } from '../main/ppk/server';
 import { registerPpkServerHandlers } from './ppkServer';
 import { registerPpkGatewayHandlers } from './ppkGateway';
-import { listPpkUsers, ppkAccess, setPpkRole } from '../main/ppk/access';
+import { listPpkUsers, ppkAccess, requirePpk, setPpkRole } from '../main/ppk/access';
 import { listMaster, listTaxRates, saveMaster } from '../main/ppk/master';
 import { VENDOR_EXPORT_HEADER, createVendor, getVendor, listVendors, setVendorStatus, similarVendors, updateVendor, vendorExportRow } from '../main/ppk/vendors';
 import { addBudgetRevision, createBudgetLine, getBudgetPlan, listBudgetLines, listBudgetVersions, setBudgetPlan, updateBudgetLine } from '../main/ppk/budget';
@@ -144,6 +151,11 @@ export function registerPpkHandlers() {
     if (fs.statSync(f).size > MAX_PACKAGE) throw new Error('Ukuran file maksimal 50 MB.');
     return readBillPackage(st(), actor(), fiscal_year_id, { filename: path.basename(f), content: fs.readFileSync(f) });
   });
+  handle('ppk:bills:packagePdf', z.object({ token: z.string().regex(/^[0-9a-f]{32}$/), file: text(300) }), ({ token, file }) => packagePdf(st(), actor(), token, file));
+  // Satu halaman per panggilan: batas isi permintaan mode web 2 MB.
+  handle('ppk:bills:aiPage', z.object({ token: z.string().regex(/^[0-9a-f]{32}$/), file: text(300), page: z.number().int().min(1).max(2000),
+    image: z.string().max(1_900_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/) }),
+    ({ token, file, page, image }) => transcribePackagePages(st(), actor(), token, [{ file, page, image }], (img) => aiComplete(TRANSCRIBE_PROMPT, 'Salin teks halaman ini.', [img])));
   handle('ppk:bills:payments', z.object({ fiscal_year_id: S.id }), ({ fiscal_year_id }) => listPayments(st(), actor(), fiscal_year_id));
 
   // Ekspor Excel memakai filter yang sama dengan halaman, jadi isi berkas = yang tampil di layar.
@@ -191,11 +203,34 @@ export function registerPpkHandlers() {
     return r;
   });
 
-  const reportArgs = z.object({ fiscal_year_id: S.id, cutoff: z.string().regex(/^\d{4}-\d{2}$/) });
-  handle('ppk:reports:get', reportArgs, (a) => ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff));
+  const reportArgs = z.object({ fiscal_year_id: S.id, cutoff: z.string().regex(/^\d{4}-\d{2}$/), until: z.string().regex(/^\d{4}-\d{2}$/).optional() });
+  handle('ppk:reports:get', reportArgs, (a) => ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff, a.until));
   handle('ppk:reports:export', reportArgs, async (a) => {
-    const r = await ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff);
-    return saveFile(writeXlsx(reportSheets(r)), `Prognosis-PPK-${r.year}-sd-${r.cutoff}.xlsx`, 'xlsx');
+    const r = await ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff, a.until);
+    return saveFile(writeXlsx(reportSheets(r)), `Prognosis-PPK-${r.year}-sd-${r.cutoff}${r.until < `${r.year}-12` ? `-periode-sd-${r.until}` : ''}.xlsx`, 'xlsx');
+  });
+
+  handle('ppk:jisdor:get', S.empty, async () => { await requirePpk(st(), actor(), 'read'); return jisdorState(getDb()); });
+  handle('ppk:jisdor:refresh', S.empty, async () => { await requirePpk(st(), actor(), 'write'); return refreshJisdor(getDb()); });
+  handle('ppk:jisdor:setManual', z.object({ date: day.regex(/^\d{4}-\d{2}-\d{2}$/), rate: text(30) }), async ({ date, rate }) => {
+    await requirePpk(st(), actor(), 'master');
+    const r = parseKursInput(rate);
+    if (!r) throw new Error('Kurs tidak wajar. Contoh: 18.404,00');
+    setJisdorManual(getDb(), date, r);
+    return jisdorState(getDb());
+  });
+  handle('ppk:reports:templateStatus', S.empty, () => templateStatus(dataDir()));
+  handle('ppk:reports:setTemplate', S.empty, async () => {
+    const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'PowerPoint', extensions: ['pptx'] }] });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const f = res.filePaths[0];
+    return setReportTemplate(st(), actor(), dataDir(), { filename: path.basename(f), content: fs.readFileSync(f) });
+  });
+  handle('ppk:reports:ppt', reportArgs.extend({ program: text(100).nullable(), title: text(200), meeting: text(200), date: text(60), format: z.enum(['pptx', 'pdf']) }), async (a) => {
+    const r = await ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff, a.until);
+    const pptx = await pptReportFile(st(), actor(), dataDir(), r, { title: a.title, meeting: a.meeting, date: a.date, program: a.program });
+    const name = `Laporan-PPK-${r.year}-sd-${r.cutoff}${a.program ? `-${a.program.replace(/[^A-Za-z0-9]+/g, '-')}` : ''}`;
+    return a.format === 'pdf' ? saveFile(await docxToPdf(pptx, 'pptx'), `${name}.pdf`, 'pdf') : saveFile(pptx, `${name}.pptx`, 'pptx');
   });
 
   handle('ppk:budget:plan', z.object({ id: S.id }), ({ id }) => getBudgetPlan(st(), actor(), id));
