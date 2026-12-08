@@ -21,3 +21,22 @@ describe('masuk dengan nama pengguna yang diketik (VPS)', () => {
     expect(() => loginByName(db, 'Sari Wulandari', 'rahasia-sari')).toThrow('Nama pengguna atau kata sandi salah.'); // nama ganda: tidak menebak
   });
 });
+
+describe('sesi browser keluar saat kata sandi diganti (seperti Better Auth)', () => {
+  it('reset kata sandi mengeluarkan sesi lama; sesi yang mengganti sendiri tetap masuk', async () => {
+    const { webStore } = await import('../electron/main/webContext');
+    const { currentActor, login } = await import('../electron/main/numbering/session');
+    const db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db);
+    const admin = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
+    setPin(db, admin, admin.id, 'rahasia-admin');
+    const sari = createUser(db, admin, { name: 'Sari', role: 'operator', pin: 'rahasia-sari' });
+    const hp = { actor: null, server: null } as any, laptop = { actor: null, server: null } as any;
+    webStore.run(hp, () => login(db, sari.id, 'rahasia-sari'));
+    webStore.run(laptop, () => login(db, sari.id, 'rahasia-sari'));
+    webStore.run(laptop, () => setPin(db, { id: sari.id, name: 'Sari', role: 'operator' }, sari.id, 'sandi-baru-sari'));
+    expect(webStore.run(laptop, () => currentActor(db)).id).toBe(sari.id);
+    expect(() => webStore.run(hp, () => currentActor(db))).toThrow('Masuk dengan akun Anda');
+    setPin(db, admin, sari.id, 'direset-admin'); // admin reset dari desktop
+    expect(() => webStore.run(laptop, () => currentActor(db))).toThrow('Masuk dengan akun Anda');
+  });
+});

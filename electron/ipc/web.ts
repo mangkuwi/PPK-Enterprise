@@ -29,6 +29,7 @@ import { log } from '../main/logger';
 
 const DEFAULT_PORT = 8080;
 const IDLE_MS = 12 * 3600_000; // sesi browser kedaluwarsa setelah 12 jam tidak dipakai
+const MAX_AGE_MS = 7 * 24 * 3600_000; // dan paling lama 7 hari sejak masuk, walau terus dipakai (seperti Better Auth)
 const MAX_BODY = 2 * 1024 * 1024;
 const MAX_UPLOAD = 50 * 1024 * 1024; // sama dengan batas terbesar handler (impor DOCX/template)
 const DOWNLOAD_MS = 10 * 60_000;
@@ -63,7 +64,7 @@ function pruneDownloads(now = Date.now()) {
 let serverOpts: { port: number; host: string } | null = null;
 
 /** Kunci = sessionKey(token cookie). Disimpan ke berkas agar sesi bertahan saat aplikasi di-restart (pembaruan VPS). */
-const sessions = new Map<string, { ctx: WebCtx; seen: number }>();
+const sessions = new Map<string, { ctx: WebCtx; seen: number; born?: number }>();
 const sessionsFile = () => path.join(dataDir(), 'web-sessions.json');
 let sessionsSavedAt = 0;
 /** Langsung saat masuk/keluar; "terakhir dipakai" cukup diperbarui paling sering sekali per menit. */
@@ -136,7 +137,7 @@ export async function invokeFromWeb(token: string | null, channel: unknown, payl
   const login = LOGIN_CHANNELS.has(channel);
   if (login && loginBlocked(ip)) return { result: { ok: false, error: LOGIN_BLOCKED_MSG }, token };
   const now = Date.now();
-  for (const [k, v] of sessions) if (now - v.seen > IDLE_MS) sessions.delete(k);
+  for (const [k, v] of sessions) if (now - v.seen > IDLE_MS || now - (v.born ?? v.seen) > MAX_AGE_MS) sessions.delete(k);
   pruneDownloads(now);
   const s = token ? sessions.get(sessionKey(token)) : undefined;
   const ctx: WebCtx = s?.ctx ?? { actor: null, server: null };
@@ -154,7 +155,7 @@ export async function invokeFromWeb(token: string | null, channel: unknown, payl
     log('info', `Login web ${channel} ${result.ok ? 'berhasil' : 'gagal'} dari ${ip || '?'}`);
   }
   // Sesi baru hanya disimpan setelah berhasil masuk, agar permintaan tanpa login tidak menumpuk sesi.
-  if (!s && (ctx.actor || ctx.server)) { token = crypto.randomBytes(32).toString('hex'); sessions.set(sessionKey(token), { ctx, seen: now }); saveSessions(true); }
+  if (!s && (ctx.actor || ctx.server)) { token = crypto.randomBytes(32).toString('hex'); sessions.set(sessionKey(token), { ctx, seen: now, born: now }); saveSessions(true); }
   else if (s && !ctx.actor && !ctx.server) { sessions.delete(sessionKey(token!)); token = null; saveSessions(true); }
   else if (s) saveSessions();
   const out: Invoked = { result, token };
@@ -268,7 +269,7 @@ function start(): Promise<void> {
     });
     s.listen(port(), serverOpts?.host ?? '0.0.0.0', () => {
       server = s;
-      for (const [k, v] of readSessions<{ ctx: WebCtx; seen: number }>(sessionsFile(), IDLE_MS)) sessions.set(k, v);
+      for (const [k, v] of readSessions<{ ctx: WebCtx; seen: number; born?: number }>(sessionsFile(), IDLE_MS)) sessions.set(k, v);
       log('info', `Mode web aktif di port ${port()}`); resolve(); });
   });
 }

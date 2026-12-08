@@ -3,6 +3,7 @@ import type { DB } from '../db';
 import { PASSWORD_RULE, validSecret, type Actor, type AppUser, type Role } from '@shared/numbering';
 import { NumberingError } from './errors';
 import { audit } from './audit';
+import { restampSelf } from './session';
 import { clearFails, lockedMinutes, lockMessage, recordFail } from './lockout';
 
 import { nowIso } from './clock';
@@ -66,6 +67,7 @@ export function setPin(db: DB, actor: Actor, id: string, pin: string | null) {
   const r = db.prepare('UPDATE app_users SET pin_hash=?, pin_salt=? WHERE id=?').run(pin && salt ? hash(pin, salt) : null, salt, id);
   if (!r.changes) throw new NumberingError('NOT_FOUND', 'Pengguna tidak ditemukan.');
   audit(db, actor, pin ? 'user.set_pin' : 'user.clear_pin', 'user', id, {});
+  if (actor.id === id) restampSelf(db);
 }
 
 /** allowNoPin: hanya saat belum ada satu pun kata sandi (pertama kali) atau mode server; selain itu akun tanpa kata sandi tidak bisa masuk. */

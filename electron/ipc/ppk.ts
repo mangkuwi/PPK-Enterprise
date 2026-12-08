@@ -8,6 +8,7 @@ import { handle } from './handle';
 import * as S from './schemas';
 import { saveFile } from './numbering';
 import { getDb } from '../main/database';
+import { restampSelf } from '../main/numbering/session';
 import { readXlsx, writeXlsx, type Sheet } from '../main/numbering/xlsx';
 import { getMainWindow } from '../main/window';
 import { runPpkImport } from '../main/ppk/import';
@@ -86,7 +87,7 @@ export function registerPpkHandlers() {
   handle('ppk:accounts:setActive', z.object({ user_id: S.id, active: z.boolean() }), async ({ user_id, active }) => { await setAccountActive(st(), actor(), user_id, active); return true; });
   handle('ppk:accounts:setPhone', z.object({ user_id: S.id, phone: z.string().max(30) }), async ({ user_id, phone }) => { await setAccountPhone(st(), actor(), user_id, phone); return true; });
   handle('ppk:accounts:resetPassword', z.object({ user_id: S.id, password }), async ({ user_id, password: p }) => { await resetAccountPassword(st(), actor(), user_id, p); return true; });
-  handle('ppk:accounts:changeOwn', z.object({ old_password: password, password }), async (i) => { await changeOwnPassword(st(), actor(), i.old_password, i.password); return true; });
+  handle('ppk:accounts:changeOwn', z.object({ old_password: password, password }), async (i) => { await changeOwnPassword(st(), actor(), i.old_password, i.password); restampSelf(getDb()); return true; });
   handle('ppk:setRole', z.object({ user_id: S.id, role: z.enum(PPK_ROLES).nullable() }), async ({ user_id, role }) => { await setPpkRole(st(), actor(), user_id, role); return true; });
 
   handle('ppk:master:list', z.object({ key: masterKey }), ({ key }) => listMaster(st(), actor(), key));
