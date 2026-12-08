@@ -67,4 +67,21 @@ describe('laporan prognosis', () => {
   it('prognosis = jumlah bulan (dibayar + proses + estimasi)', () => {
     for (const p of [...r.programs, r.total]) expect(p.months.reduce((a, m) => a + m.paid + m.proses + m.estimate, 0)).toBe(p.prognosis);
   });
+  it('periode prognosis: estimasi hanya s.d. bulan akhir periode', () => {
+    const q = buildReport({ ...base, until: '2026-06' });
+    expect(q.until).toBe('2026-06');
+    expect(q.programs[1]).toMatchObject({ estimate: 300, lanjutan: 0, prognosis: 600, akhir: -250 });
+    expect(buildReport({ ...base, until: '2026-03' }).programs[1]).toMatchObject({ estimate: 0, prognosis: 300, akhir: 50 });
+    expect(buildReport({ ...base, until: '2027-01' }).until).toBe('2026-12'); // di luar tahun = Desember
+  });
+  it('ketersediaan anggaran: sisa setelah pembelian, setelah pembayaran, dan cukup berapa bulan', () => {
+    const sat = r.programs[1];
+    expect(sat).toMatchObject({ komitmen: 600, sisa_beli: -250, sisa_bayar: 150, per_bulan: 100, cukup_bulan: 0, cukup_mulai: '2026-07', cukup_sampai: null });
+    expect(r.programs[0]).toMatchObject({ komitmen: 0, sisa_beli: 1000, per_bulan: 0, cukup_bulan: null });
+    const more = buildReport({ ...base, until: '2026-03', lines: base.lines.map((l) => (l.id === 'rm' ? { ...l, pagu_terakhir: 1100 } : l)) }).programs[1];
+    expect(more).toMatchObject({ sisa_beli: 500, cukup_bulan: 5, cukup_mulai: '2026-07', cukup_sampai: '2026-11' }); // tidak bergantung periode
+  });
+  it('pembelian parsial = kontrak aktif yang selesai sebelum Desember', () => {
+    expect(r.partial.map((x) => [x.contract_number, x.effective_end, x.per_bulan])).toEqual([['KTR-2', '2026-04-30', 50], ['KTR-1', '2026-06-30', 100]]);
+  });
 });

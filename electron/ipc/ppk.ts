@@ -198,11 +198,11 @@ export function registerPpkHandlers() {
     return r;
   });
 
-  const reportArgs = z.object({ fiscal_year_id: S.id, cutoff: z.string().regex(/^\d{4}-\d{2}$/) });
-  handle('ppk:reports:get', reportArgs, (a) => ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff));
+  const reportArgs = z.object({ fiscal_year_id: S.id, cutoff: z.string().regex(/^\d{4}-\d{2}$/), until: z.string().regex(/^\d{4}-\d{2}$/).optional() });
+  handle('ppk:reports:get', reportArgs, (a) => ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff, a.until));
   handle('ppk:reports:export', reportArgs, async (a) => {
-    const r = await ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff);
-    return saveFile(writeXlsx(reportSheets(r)), `Prognosis-PPK-${r.year}-sd-${r.cutoff}.xlsx`, 'xlsx');
+    const r = await ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff, a.until);
+    return saveFile(writeXlsx(reportSheets(r)), `Prognosis-PPK-${r.year}-sd-${r.cutoff}${r.until < `${r.year}-12` ? `-periode-sd-${r.until}` : ''}.xlsx`, 'xlsx');
   });
 
   handle('ppk:budget:plan', z.object({ id: S.id }), ({ id }) => getBudgetPlan(st(), actor(), id));

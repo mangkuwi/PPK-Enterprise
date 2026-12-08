@@ -333,8 +333,8 @@ export const api = {
       data: (token: string, fiscal_year_id: string, program_id: string, commit: boolean) => call<DataImportReport>('ppk:import:data', { token, fiscal_year_id, program_id, commit })
     },
     reports: {
-      get: (fiscal_year_id: string, cutoff: string) => call<PpkReport>('ppk:reports:get', { fiscal_year_id, cutoff }),
-      exportXlsx: (fiscal_year_id: string, cutoff: string) => call<SaveResult>('ppk:reports:export', { fiscal_year_id, cutoff })
+      get: (fiscal_year_id: string, cutoff: string, until?: string) => call<PpkReport>('ppk:reports:get', { fiscal_year_id, cutoff, until }),
+      exportXlsx: (fiscal_year_id: string, cutoff: string, until?: string) => call<SaveResult>('ppk:reports:export', { fiscal_year_id, cutoff, until })
     },
     plans: {
       get: (id: string) => call<PlanRow[]>('ppk:budget:plan', { id }),
