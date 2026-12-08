@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Zip } from '../electron/main/ooxml/zip';
 import { buildPptx, reportSlides } from '../electron/main/ppk/pptReport';
+import { keyPoints, status } from '../electron/main/ppk/pptVisual';
 import { buildReport, type ReportInput } from '@shared/ppk/forecast';
 
 const input: ReportInput = {
@@ -33,10 +34,22 @@ describe('laporan PowerPoint', () => {
   const r = buildReport(input);
   it('isi slide memakai angka laporan yang sama, rupiah penuh', () => {
     const s = reportSlides(r, null);
-    expect(s.map((x) => x.title)).toEqual(['Ringkasan Anggaran TA 2026 (realisasi s.d. Mar 2026)', 'Ketersediaan Anggaran', 'Realisasi dan Prognosis per Bulan Layanan — Total', 'Tagihan Belum Dibayar', 'Pembelian Parsial (kontrak selesai sebelum Desember)']);
-    expect(s[0].table!.rows[0].slice(0, 6)).toEqual(['SATRIA', 'Rp1.000.000', 'Rp150.000', 'Rp150.000', 'Rp700.000', 'Rp1.200.000']);
-    expect(s[0].table!.rows[0][6]).toMatch(/^[-−]Rp200\.000$/);
-    expect(s[0].table!.rows.at(-1)![0]).toBe('Total');
+    expect(s.map((x) => x.title)).toEqual(['Ringkasan Anggaran TA 2026', 'Ketersediaan Anggaran per Program', 'Realisasi dan Prognosis per Bulan — Total',
+      'Lampiran: Ringkasan Anggaran TA 2026 (realisasi s.d. Mar 2026)', 'Lampiran: Ketersediaan Anggaran', 'Lampiran: Realisasi dan Prognosis per Bulan Layanan — Total', 'Lampiran: Tagihan Belum Dibayar', 'Lampiran: Pembelian Parsial (kontrak selesai sebelum Desember)']);
+    const t = s[3].table!;
+    expect(t.rows[0].slice(0, 6)).toEqual(['SATRIA', 'Rp1.000.000', 'Rp150.000', 'Rp150.000', 'Rp700.000', 'Rp1.200.000']);
+    expect(t.rows[0][6]).toMatch(/^[-−]Rp200\.000$/);
+    expect(t.rows.at(-1)![0]).toBe('Total');
+    // Slide visual: kartu angka memakai rupiah penuh dari laporan yang sama.
+    expect(s[0].shapes).toContain('Rp1.000.000'); expect(s[0].shapes).toContain('Rp1.200.000'); expect(s[0].shapes).not.toMatch(/Juta|Miliar/);
+  });
+  it('poin penting dan status disusun dari angka, tanpa AI', () => {
+    expect(status(r.total)).toEqual({ label: 'Diperkirakan kurang', color: 'C62828' });
+    const p = keyPoints(r, r.total, r.programs);
+    expect(p[0]).toBe('Realisasi dibayar s.d. Mar 2026 Rp150.000 (15,0% dari pagu).');
+    expect(p[1]).toMatch(/melebihi pagu Rp200\.000\.$/);
+    expect(p).toContain('SATRIA diperkirakan kurang Rp200.000.');
+    expect(p.at(-1)).toBe('1 tagihan belum dibayar senilai Rp150.000.');
   });
   it('data kosong = peringatan, bukan angka', () => {
     const s = reportSlides(buildReport({ ...input, lines: [] }), null);
@@ -50,15 +63,15 @@ describe('laporan PowerPoint', () => {
     expect(cover).toContain('<a:t>Laporan PPK</a:t>'); expect(cover).toContain('<a:t>Rapat Koordinasi</a:t>'); expect(cover).toContain('<a:t>Tanggal : 8 Desember 2026</a:t>');
     expect(cover).toContain('<a:rPr lang="en-US" b="1"><a:latin typeface="Yu Gothic"/></a:rPr>'); // format asli dipakai
     const ids = [...z.text('ppt/presentation.xml')!.matchAll(/r:id="([^"]+)"/g)].map((m) => m[1]);
-    expect(ids).toEqual(['rId1', 'rIdLap0', 'rIdLap1', 'rIdLap2', 'rIdLap3', 'rIdLap4', 'rId4']);
+    expect(ids).toEqual(['rId1', ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `rIdLap${i}`), 'rId4']);
     expect(z.has('ppt/slides/slide2.xml') || z.has('ppt/slides/slide3.xml') || z.has('ppt/notesSlides/notesSlide2.xml')).toBe(false);
     const first = z.text('ppt/slides/slide1000.xml')!;
-    expect(first).toContain('<a:t>Ringkasan Anggaran TA 2026 (realisasi s.d. Mar 2026)</a:t>');
-    expect(first).toContain('<a:tbl>'); expect(first).not.toContain('Isi presentasi');
+    expect(first).toContain('<a:t>Ringkasan Anggaran TA 2026</a:t>'); expect(first).toContain('Poin penting'); expect(first).not.toContain('Isi presentasi');
+    expect(z.text('ppt/slides/slide1003.xml')).toContain('<a:tbl>');
     expect(z.text('ppt/slides/_rels/slide1000.xml.rels')).toContain('slideLayout12.xml');
     expect(z.text('ppt/slides/_rels/slide1000.xml.rels')).not.toContain('notesSlide');
     const types = z.text('[Content_Types].xml')!;
-    expect(types).toContain('/ppt/slides/slide1004.xml'); expect(types).not.toContain('slide2.xml'); expect(types).not.toContain('notesSlide2');
+    expect(types).toContain('/ppt/slides/slide1007.xml'); expect(types).not.toContain('slide2.xml'); expect(types).not.toContain('notesSlide2');
   });
   it('template yang bukan PPTX ditolak', () => {
     const z = new Zip(); z.set('a.txt', 'x');

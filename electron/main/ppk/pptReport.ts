@@ -6,6 +6,7 @@ import type { PpkStore } from './store';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import { formatRupiah } from '@shared/ppk/money';
 import { MONTH_LABEL, type PpkReport, type ReportTotal } from '@shared/ppk/forecast';
+import { C, availabilitySlide, monthlySlide, summarySlide } from './pptVisual';
 
 /**
  * Laporan PowerPoint dari template resmi BAKTI yang diunggah admin (tidak disimpan di repo).
@@ -16,7 +17,7 @@ import { MONTH_LABEL, type PpkReport, type ReportTotal } from '@shared/ppk/forec
 
 export interface PptOptions { title: string; meeting: string; date: string; program: string | null }
 export interface PptTable { header: string[]; rows: string[][]; widths: number[] }
-export interface PptSlide { title: string; table?: PptTable; note?: string }
+export interface PptSlide { title: string; table?: PptTable; note?: string; shapes?: string }
 
 const NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -34,9 +35,15 @@ export function reportSlides(r: PpkReport, program: string | null): PptSlide[] {
   if (!progs.length || !r.lines.length) {
     return [{ title: 'Data belum tersedia', note: `Belum ada baris anggaran${program !== null ? ` untuk program ${progName(program)}` : ''} di TA ${r.year}. Laporan tidak diisi angka perkiraan.` }];
   }
+  // Halaman visual dulu (mudah dibaca dalam rapat), tabel angka lengkap sesudahnya sebagai lampiran.
+  const tot = program === null ? r.total : progs[0];
+  const only = program === null ? r.programs : progs;
+  out.push({ title: `Ringkasan Anggaran TA ${r.year}`, shapes: summarySlide(r, tot, only) });
+  out.push({ title: 'Ketersediaan Anggaran per Program', shapes: availabilitySlide(r, only) });
+  out.push({ title: `Realisasi dan Prognosis per Bulan — ${label(tot)}`, shapes: monthlySlide(r, tot) });
   const add = (title: string, t: PptTable) => {
     for (let i = 0; i < Math.max(1, t.rows.length); i += ROWS_PER_SLIDE)
-      out.push({ title: i ? `${title} (lanjutan)` : title, table: { ...t, rows: t.rows.slice(i, i + ROWS_PER_SLIDE) } });
+      out.push({ title: `Lampiran: ${title}${i ? ' (lanjutan)' : ''}`, table: { ...t, rows: t.rows.slice(i, i + ROWS_PER_SLIDE) } });
   };
   add(`Ringkasan Anggaran TA ${r.year} (realisasi s.d. ${cutoff})`, {
     header: ['Program', 'Pagu', 'Realisasi (dibayar)', 'Tagihan dalam proses', 'Sisa pagu saat ini', `Prognosis s.d. ${until}`, `Sisa / kurang s.d. ${until}`],
@@ -49,7 +56,6 @@ export function reportSlides(r: PpkReport, program: string | null): PptSlide[] {
       t.cukup_bulan === null ? '—' : t.cukup_bulan === 0 ? `Tidak cukup untuk ${month(t.cukup_mulai)}` : `${t.cukup_bulan} bulan (${month(t.cukup_mulai)} – ${month(t.cukup_sampai)})`]),
     widths: [2.2, 1.7, 1.8, 1.8, 1.7, 2.1]
   });
-  const tot = program === null ? r.total : progs[0];
   add(`Realisasi dan Prognosis per Bulan Layanan — ${label(tot)}`, {
     header: ['Bulan', 'Dibayar', 'Tagihan dalam proses', 'Estimasi', 'Jumlah'],
     rows: tot.months.map((m) => [month(m.month), rp(m.paid), rp(m.proses), rp(m.estimate), rp(m.paid + m.proses + m.estimate)]),
@@ -69,10 +75,13 @@ export function reportSlides(r: PpkReport, program: string | null): PptSlide[] {
   return out;
 }
 
-const cell = (text: string, head: boolean, right: boolean) =>
-  `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="${right ? 'r' : 'l'}"/><a:r><a:rPr lang="id-ID" sz="1000"${head ? ' b="1"' : ''} dirty="0">`
-  + `${head ? '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>' : ''}</a:rPr><a:t>${esc(text)}</a:t></a:r></a:p></a:txBody>`
-  + `<a:tcPr marL="45720" marR="45720" marT="27432" marB="27432" anchor="ctr"><a:solidFill><a:srgbClr val="${head ? '00808A' : 'FFFFFF'}"/></a:solidFill></a:tcPr></a:tc>`;
+const line = (tag: string) => `<a:${tag} w="6350"><a:solidFill><a:srgbClr val="D5DEDE"/></a:solidFill></a:${tag}>`;
+const BORDERS = ['lnL', 'lnR', 'lnT', 'lnB'].map(line).join('');
+/** Sel tabel: kepala teal, baris berselang abu muda, garis tipis; baris Total tebal. */
+const cell = (text: string, head: boolean, right: boolean, band: boolean, bold: boolean) =>
+  `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="${right ? 'r' : 'l'}"/><a:r><a:rPr lang="id-ID" sz="1000"${head || bold ? ' b="1"' : ''} dirty="0">`
+  + `<a:solidFill><a:srgbClr val="${head ? 'FFFFFF' : '1F2D2D'}"/></a:solidFill></a:rPr><a:t>${esc(text)}</a:t></a:r></a:p></a:txBody>`
+  + `<a:tcPr marL="64008" marR="64008" marT="36576" marB="36576" anchor="ctr">${BORDERS}<a:solidFill><a:srgbClr val="${head ? C.teal : band ? C.card : 'FFFFFF'}"/></a:solidFill></a:tcPr></a:tc>`;
 
 /** Tabel DrawingML di posisi isi slide; kolom angka (berawalan "Rp") rata kanan. */
 export function tableXml(t: PptTable, x: number, y: number, width: number): string {
@@ -80,11 +89,11 @@ export function tableXml(t: PptTable, x: number, y: number, width: number): stri
   const cols = t.widths.map((w) => Math.round(w * unit));
   const rowH = 330000;
   const right = (i: number) => t.rows.some((r) => /^(Rp|-Rp|−Rp|\d+$)/.test(r[i] ?? ''));
-  const tr = (cells: string[], head: boolean) => `<a:tr h="${rowH}">${cells.map((c, i) => cell(c, head, right(i))).join('')}</a:tr>`;
+  const tr = (cells: string[], head: boolean, n = 0) => `<a:tr h="${rowH}">${cells.map((c, i) => cell(c, head, right(i), n % 2 === 1, cells[0] === 'Total')).join('')}</a:tr>`;
   return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="900" name="Tabel Laporan"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
     + `<p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cols.reduce((a, b) => a + b, 0)}" cy="${rowH * (t.rows.length + 1)}"/></p:xfrm>`
     + `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1" bandRow="1"/>`
-    + `<a:tblGrid>${cols.map((w) => `<a:gridCol w="${w}"/>`).join('')}</a:tblGrid>${tr(t.header, true)}${t.rows.map((r) => tr(r, false)).join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+    + `<a:tblGrid>${cols.map((w) => `<a:gridCol w="${w}"/>`).join('')}</a:tblGrid>${tr(t.header, true)}${t.rows.map((r, n) => tr(r, false, n)).join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 }
 
 /** Ganti seluruh teks paragraf yang teksnya cocok, memakai format run pertamanya. */
@@ -130,9 +139,9 @@ export function buildPptx(template: Buffer, slides: PptSlide[], o: PptOptions): 
       const head = /^[\s\S]*?(?=<a:p>)/.exec(inner)?.[0] ?? '';
       return `<p:txBody>${head}${setParagraph(/<a:p>[\s\S]*?<\/a:p>/.exec(inner)?.[0] ?? '<a:p></a:p>', () => true, sl.title)}</p:txBody>`;
     })) : proto;
-    const body = sl.table ? tableXml(sl.table, 457200, y, slideW - 914400)
+    const body = sl.shapes ?? (sl.table ? tableXml(sl.table, 457200, y, slideW - 914400)
       : `<p:sp><p:nvSpPr><p:cNvPr id="901" name="Catatan"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="${y}"/><a:ext cx="${slideW - 914400}" cy="900000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>`
-        + `<p:txBody><a:bodyPr wrap="square"/><a:lstStyle/><a:p><a:r><a:rPr lang="id-ID" sz="1600" b="1" dirty="0"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:rPr><a:t>${esc(sl.note ?? '')}</a:t></a:r></a:p></p:txBody></p:sp>`;
+        + `<p:txBody><a:bodyPr wrap="square"/><a:lstStyle/><a:p><a:r><a:rPr lang="id-ID" sz="1600" b="1" dirty="0"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:rPr><a:t>${esc(sl.note ?? '')}</a:t></a:r></a:p></p:txBody></p:sp>`);
     xml = box ? xml.replace(box[0], body) : xml.replace('</p:spTree>', `${body}</p:spTree>`);
     const name = `ppt/slides/slide${1000 + i}.xml`;
     zip.set(name, xml);
