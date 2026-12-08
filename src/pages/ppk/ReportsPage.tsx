@@ -81,7 +81,7 @@ export default function ReportsPage() {
           <Select className="w-56" value={cutoff} onChange={(e) => setCutoff(e.target.value)} aria-label="Bulan laporan">
             {MONTH_LABEL.map((m, i) => { const v = `${year}-${String(i + 1).padStart(2, '0')}`; return <option key={v} value={v}>Bulan laporan {m} {year}</option>; })}
           </Select>
-          <Select className="w-56" value={until} onChange={(e) => setUntil(e.target.value)} aria-label="Periode prognosis">
+          <Select className="w-64" value={until} onChange={(e) => setUntil(e.target.value)} aria-label="Periode prognosis">
             {MONTH_LABEL.map((m, i) => { const v = `${year}-${String(i + 1).padStart(2, '0')}`; return <option key={v} value={v}>Prognosis Jan – {m} {year}</option>; })}
           </Select>
           <Switch checked={showPlan} onChange={setShowPlan} label="Tampilkan RPD vs realisasi" />
