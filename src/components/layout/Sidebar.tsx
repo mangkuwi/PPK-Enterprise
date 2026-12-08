@@ -4,6 +4,9 @@ import { BarChart3, Building2, CalendarDays, Database, ChevronDown, ChevronsLeft
 import { GROUPS, sectionByKey, sectionFor } from '@shared/nav';
 import { useActor } from '@/features/numbering/NumberingContext';
 import { cn } from '@/lib/utils';
+import { useAsync } from '@/hooks/useAsync';
+import { api } from '@/services/api';
+import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { BrandLogos } from './Brand';
 import satelliteArt from '@/assets/branding/ilustrasi-satelit-sidebar.svg';
 
@@ -19,6 +22,19 @@ const OPEN_KEY = 'nd.sidebar.open';
 const read = () => { try { const v = localStorage.getItem(KEY); return v === null ? window.innerWidth < 1100 : v === '1'; } catch { return false; } };
 const readOpen = (): Record<string, boolean> => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{}') as Record<string, boolean>; } catch { return {}; } };
 
+/** Angka pekerjaan di samping menu (agenda hari ini, dokumen dalam proses, tagihan belum dibayar); dimuat ulang tiap pindah halaman. */
+function useMenuCounts(path: string): Record<string, number> {
+  const { access } = usePpkAccess();
+  const ppk = !!access?.perms.includes('read');
+  const q = useAsync(async () => {
+    const [st, home, bills] = await Promise.all([api.stats(), ppk ? api.ppk.agendas.home() : null, ppk ? api.ppk.bills.list({ status: 'diverifikasi' }) : null]);
+    return { agenda: home?.today_agendas.filter((a) => a.status !== 'dibatalkan').length ?? 0, dokumen: st.activeDrafts + st.inReview, tagihan: bills?.filter((b) => b.paid < b.total).length ?? 0 };
+  }, [ppk, path]);
+  return q.data ?? {};
+}
+
+const Count = ({ n, red }: { n?: number; red?: boolean }) => (n ? <span className={cn('ml-auto mr-1 shrink-0 rounded-full px-1.5 text-[11px] font-bold leading-[18px] text-white', red ? 'bg-red-500' : 'bg-white/20')}>{n}</span> : null);
+
 const PHONE = '(max-width: 767px)';
 const usePhone = () => useSyncExternalStore((cb) => { const m = matchMedia(PHONE); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb); }, () => matchMedia(PHONE).matches);
 
@@ -31,6 +47,7 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
   const loc = useLocation();
   const { serverUser } = useActor();
   const current = sectionFor(loc.pathname)?.key;
+  const counts = useMenuCounts(loc.pathname);
   const navRef = useRef<HTMLElement>(null);
   // Menu aktif selalu terlihat (layar pendek / laci HP), tanpa menggeser halaman.
   useEffect(() => { navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); }, [current, mobileOpen]);
@@ -44,7 +61,7 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
         className={cn('group/l relative flex items-center gap-3 rounded-lg px-3 text-sm transition-all duration-200', sub && !collapsed ? 'py-1.5 pl-4' : 'py-2.5 font-medium', collapsed && 'justify-center px-0',
           on ? 'bg-gradient-to-r from-blue-600 to-sky-500 font-semibold text-white shadow-lg shadow-blue-900/40' : 'text-slate-300 hover:translate-x-0.5 hover:bg-white/10 hover:text-white')}>
         {sub && !collapsed && <span aria-hidden className={cn('h-1.5 w-1.5 shrink-0 rounded-full transition-colors', on ? 'bg-white' : 'bg-slate-500 group-hover/l:bg-sky-300')} />}
-        {(!sub || collapsed) && <Icon size={18} className={cn('shrink-0 transition-colors', on ? 'text-white' : 'text-slate-400 group-hover/l:text-sky-300')} />}{!collapsed && <span className="truncate">{s.label}</span>}
+        {(!sub || collapsed) && <Icon size={18} className={cn('shrink-0 transition-colors', on ? 'text-white' : 'text-slate-400 group-hover/l:text-sky-300')} />}{!collapsed && <span className="truncate">{s.label}</span>}{!collapsed && <Count n={counts[key]} red={key !== 'agenda'} />}
       </NavLink>
     );
   };
@@ -75,7 +92,7 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
               {collapsed ? <div className="mx-3 my-2 border-t border-white/10" />
                 : <button onClick={() => setOpen({ ...open, [label]: !isOpen })} aria-expanded={isOpen}
                   className={cn('group/g flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors', hasCurrent ? 'bg-white/5 text-white' : 'text-slate-300 hover:bg-white/10 hover:text-white')}>
-                  <span className="flex items-center gap-3">{(() => { const Icon = GROUP_ICON[label] ?? Layers; return <Icon size={18} className={cn('transition-colors', hasCurrent ? 'text-sky-300' : 'text-slate-400 group-hover/g:text-sky-300')} />; })()}{label}</span>
+                  <span className="flex min-w-0 items-center gap-3">{(() => { const Icon = GROUP_ICON[label] ?? Layers; const n = isOpen ? 0 : g.sections.reduce((t, k) => t + (counts[k] ?? 0), 0); return <span className="relative"><Icon size={18} className={cn('transition-colors', hasCurrent ? 'text-sky-300' : 'text-slate-400 group-hover/g:text-sky-300')} />{n > 0 && <span className="absolute -right-2 -top-2 rounded-full bg-red-500 px-1 text-[10px] font-bold leading-4 text-white">{n}</span>}</span>; })()}{label}</span>
                   <ChevronDown size={15} className={cn('transition-transform duration-300', isOpen && 'rotate-180')} />
                 </button>}
               {/* Buka/tutup beranimasi (grid 0fr→1fr); isi yang tertutup tidak bisa difokus/diklik. */}
