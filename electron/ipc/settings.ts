@@ -22,8 +22,11 @@ function allowedEndpoint(raw: string): URL {
   return u;
 }
 
-/** Panggilan ke layanan AI yang dikonfigurasi pengguna (opsional). Hanya teks yang diberikan yang dikirim. */
-export async function aiComplete(system: string, user: string): Promise<string> {
+/**
+ * Panggilan ke layanan AI yang dikonfigurasi pengguna (opsional). Hanya teks (dan gambar, bila diberikan) yang dikirim.
+ * Gambar memakai format pesan OpenAI-compatible (image_url data URL); model harus bisa membaca gambar.
+ */
+export async function aiComplete(system: string, user: string, images: string[] = []): Promise<string> {
   const s = getSettings(getDb());
   if (s.ai_enabled !== 'true') throw new Error('Fitur AI belum diaktifkan di Pengaturan.');
   if (!s.ai_endpoint || !s.ai_model) throw new Error('Endpoint dan model AI belum dikonfigurasi.');
@@ -33,7 +36,8 @@ export async function aiComplete(system: string, user: string): Promise<string> 
   if (enc) headers.Authorization = `Bearer ${safeStorage.decryptString(Buffer.from(enc, 'base64'))}`;
   const res = await net.fetch(url.toString(), {
     method: 'POST', headers,
-    body: JSON.stringify({ model: s.ai_model, temperature: 0.2, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+    body: JSON.stringify({ model: s.ai_model, temperature: 0.2, messages: [{ role: 'system', content: system }, { role: 'user', content: images.length
+      ? [{ type: 'text', text: user }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] : user }] }),
     signal: AbortSignal.timeout(90_000)
   }).catch((e) => { throw new Error(e?.name === 'TimeoutError' ? 'Layanan AI tidak menjawab dalam 90 detik.' : `Layanan AI tidak dapat dihubungi: ${e instanceof Error ? e.message : e}`); });
   if (!res.ok) throw new Error(`Layanan AI menjawab ${res.status}.`);

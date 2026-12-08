@@ -322,6 +322,8 @@ export const api = {
       payments: (fiscal_year_id: string) => call<PaymentRow[]>('ppk:bills:payments', { fiscal_year_id }),
       /** Pilih ZIP/PDF paket tagihan lalu baca isinya (tanpa AI/OCR); null bila batal. */
       readPackage: (fiscal_year_id: string) => call<BillPackageResult | null>('ppk:bills:readPackage', { fiscal_year_id }),
+      packagePdf: (token: string, file: string) => call<{ data: string }>('ppk:bills:packagePdf', { token, file }),
+      aiPage: (token: string, file: string, page: number, image: string) => call<BillPackageResult>('ppk:bills:aiPage', { token, file, page, image }),
       exportXlsx: (f: BillFilter & { fiscal_year_id: string; project?: string }) => call<SaveResult>('ppk:bills:export', f)
     },
     import: {

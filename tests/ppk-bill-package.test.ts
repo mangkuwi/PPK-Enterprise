@@ -158,3 +158,17 @@ describe('pembantu', () => {
     expect(monthBounds('2028-02')).toEqual(['2028-02-01', '2028-02-29']);
   });
 });
+
+describe('asal isian dan DPP nilai lain', () => {
+  it('setiap isian menunjuk jenis dokumen asalnya', () => {
+    expect(parseBillPackage(pages).sources).toEqual({
+      contract_id: 'invoice', bill_number: 'invoice', bill_date: 'invoice', amount: 'invoice', faktur_number: 'faktur', ba_number: 'ba_pphp'
+    });
+  });
+  it('DPP harus harga jual atau 11/12 × harga jual', () => {
+    const c = (dpp: number) => packageChecks({ ...parseBillPackage(pages), dpp }).find((x) => x.label === 'DPP sesuai harga jual');
+    expect(c(916_666_667)?.status).toBe('ok');
+    expect(c(1_000_000_000)).toBeUndefined(); // DPP = harga jual: tidak perlu dicek
+    expect(c(900_000_000)?.status).toBe('beda');
+  });
+});

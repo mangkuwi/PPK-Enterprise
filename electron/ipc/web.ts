@@ -43,7 +43,7 @@ export const WEB_DENIED = new Set([
 ]);
 
 /** Di mode server (tanpa desktop) boleh dipakai administrator dari browser. */
-const SERVER_ADMIN = new Set(['settings:set', 'backup:create', 'ppk:gateway:configure']);
+const SERVER_ADMIN = new Set(['settings:set', 'settings:setAiKey', 'backup:create', 'ppk:gateway:configure']);
 
 /** Berkas milik satu panggilan dari browser: unggahan yang dibawa, unduhan dan tautan yang dihasilkan. */
 interface Call { upload: string | null; downloads: string[]; open: string | null }

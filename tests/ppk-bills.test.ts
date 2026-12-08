@@ -10,13 +10,14 @@ import { createBudgetLine, getBudgetLine } from '../electron/main/ppk/budget';
 import { addAddendum, createContract, getContract, setContractStatus } from '../electron/main/ppk/contracts';
 import { addPayment, getBill, listBills, listPayments, saveBill, setBillStatus, voidPayment } from '../electron/main/ppk/bills';
 import { billSheets } from '../electron/main/ppk/exports';
+import { readBillPackage } from '../electron/main/ppk/billPackage';
 import { readXlsx, writeXlsx } from '../electron/main/numbering/xlsx';
 import { Zip } from '../electron/main/ooxml/zip';
 import { billStage, fundingOrder, splitByRemaining, type BillInput } from '@shared/ppk/bills';
 import type { Actor } from '@shared/numbering';
 
 let db: DB; let s: PpkStore; let admin: Actor;
-let rm: string; let blu: string; let contractId: string;
+let rm: string; let blu: string; let contractId: string; let contractArgs: Parameters<typeof createContract>[2];
 
 const bill = (o: Partial<BillInput> = {}): BillInput => ({
   contract_id: contractId, bill_number: 'INV-06', bill_date: '2026-07-05', received_date: null, service_month: '2026-06', period_start: null, period_end: null,
@@ -41,10 +42,10 @@ beforeEach(async () => {
   const p = (amount: number) => ({ amount, effective_date: '2026-01-02', source_document: 'DIPA', notes: '' });
   rm = (await createBudgetLine(s, admin, { ...base, funding_source_id: id("SELECT id FROM ppk_funding_sources WHERE code='RM'") }, p(1_500_000_000))).id;
   blu = (await createBudgetLine(s, admin, { ...base, funding_source_id: id("SELECT id FROM ppk_funding_sources WHERE code='BLU'") }, p(5_000_000_000))).id;
-  const c = await createContract(s, admin, { fiscal_year_id: fy, unit_id: unit.id as string, vendor_id: vendor.id, program_id: prog.id as string, activity_id: act.id as string,
+  contractArgs = { fiscal_year_id: fy, unit_id: unit.id as string, vendor_id: vendor.id, program_id: prog.id as string, activity_id: act.id as string,
     service_package_id: null, contract_type: 'biasa', contract_number: 'KTR-1', vendor_contract_number: '', contract_date: '2026-01-05', description: 'Sewa',
-    initial_value: 3_000_000_000, start_date: '2026-01-01', end_date: '2026-12-31', is_multi_year: false, term_start: null, term_end: null, prior_year_paid: 0, notes: '' });
-  contractId = c.id;
+    initial_value: 3_000_000_000, start_date: '2026-01-01', end_date: '2026-12-31', is_multi_year: false, term_start: null, term_end: null, prior_year_paid: 0, notes: '' };
+  contractId = (await createContract(s, admin, contractArgs)).id;
 });
 
 describe('migrasi v10', () => {
@@ -173,5 +174,39 @@ describe('ekspor Excel tagihan & pembayaran', () => {
     const back = readXlsx(writeXlsx([tagihan, bayar]));
     expect(back[0].rows[1][tagihan.header.indexOf('Nilai tagihan')]).toBe(1_110_000_000);
     expect(Zip.read(writeXlsx([tagihan])).data('xl/worksheets/sheet1.xml')!.toString()).toMatch(/<c r="H2" s="2"><v>1110000000<\/v>/);
+  });
+});
+
+/** PDF satu halaman dengan baris teks (Helvetica), untuk menguji pembaca paket tagihan dengan data aplikasi. */
+function textPdf(lines: string[]): Buffer {
+  const body = `BT /F1 10 Tf 40 800 Td ${lines.map((l, i) => `${i ? '0 -16 Td ' : ''}(${l}) Tj`).join(' ')} ET`;
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${body.length} >>\nstream\n${body}\nendstream`];
+  let out = '%PDF-1.4\n'; const at: number[] = [];
+  objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
+  return Buffer.from(`${out}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`, 'latin1');
+}
+
+describe('cek paket tagihan dengan data aplikasi', () => {
+  it('invoice ganda di kontrak lain, bulan di luar kontrak, jadwal, dan tagihan sebelumnya', async () => {
+    const c2 = await createContract(s, admin, { ...contractArgs, contract_number: '9001/PKS/PPK.6/2026', initial_value: 6_000_000_000, end_date: '2026-06-30' });
+    await setContractStatus(s, admin, contractId, 'aktif', ''); await setContractStatus(s, admin, c2.id, 'aktif', '');
+    await saveBill(s, admin, null, null, bill({ bill_number: 'INV-07', service_month: '2026-05' })); // kontrak lain, penyedia sama
+    await saveBill(s, admin, null, null, bill({ contract_id: c2.id, bill_number: 'INV-06B', service_month: '2026-06', amount: 1_000_000_000,
+      funding: [{ budget_line_id: rm, amount: 1_000_000_000 }] }));
+    db.prepare("INSERT INTO ppk_contract_schedules (contract_id, month, planned_amount, updated_by, updated_at) VALUES (?, ?, ?, 'x', 'x')").run(c2.id, '2026-07', 1_000_000_000);
+    const r = await readBillPackage(s, admin, contractArgs.fiscal_year_id, { filename: 'Invoice.pdf', content: textPdf([
+      'INVOICE', 'Invoice No INV-07', 'PERIODE: JULI 2026', 'Surat Pesanan No.: 9001/PKS/PPK.6/2026', 'Jumlah Tagihan/Amount Total 1.110.000.000,-'
+    ]) });
+    const c = Object.fromEntries(r.checks.map((x) => [x.label, x]));
+    expect(r.values.contract_id).toBe(c2.id);
+    expect(c['Nomor invoice sudah dipakai di kontrak lain'].detail).toContain('KTR-1');
+    expect(c['Bulan layanan dalam masa kontrak'].status).toBe('beda');
+    expect(c['Nilai tagihan dan jadwal bulanan kontrak'].status).toBe('beda');
+    expect(c['Dibanding tagihan sebelumnya']).toMatchObject({ status: 'beda' });
+    expect(c['Dibanding tagihan sebelumnya'].detail).toContain('+Rp110.000.000');
   });
 });
