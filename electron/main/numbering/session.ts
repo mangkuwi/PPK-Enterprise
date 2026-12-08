@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import type { DB } from '../db';
 import type { Actor } from '@shared/numbering';
 import { NumberingError } from './errors';
-import { authenticate, toActor } from './users';
+import { authenticate, hash, toActor } from './users';
 import { getRawSetting, setSettings } from '../repo';
 import { webCtx } from '../webContext';
 
@@ -19,8 +20,9 @@ export function currentActor(db: DB): Actor {
   const me = w ? w.actor : current;
   const keep = (a: Actor | null) => { if (w) w.actor = a; else current = a; return a; };
   if (me) {
-    const r = db.prepare('SELECT id, name, role, is_active FROM app_users WHERE id=?').get(me.id) as any;
-    if (r && r.is_active) return keep(toActor(r))!;
+    const r = db.prepare('SELECT id, name, role, is_active, pin_hash FROM app_users WHERE id=?').get(me.id) as any;
+    if (w && r) w.pw ??= stamp(r.pin_hash); // sesi lama (sebelum pembaruan ini) mulai dijaga dari sekarang
+    if (r && r.is_active && (!w || w.pw === stamp(r.pin_hash))) return keep(toActor(r))!;
     keep(null);
   }
   // Browser tidak pernah masuk otomatis ke akun lokal. Di mode server, browser yang sudah masuk ke akun server PPK
@@ -43,10 +45,16 @@ export function peekActor(db: DB): Actor | null { try { return currentActor(db);
 
 export function login(db: DB, userId: string, pin?: string | null): Actor {
   const w = webCtx();
-  if (w) return (w.actor = authenticate(db, userId, pin, false)); // browser: kata sandi selalu wajib
+  if (w) { w.actor = authenticate(db, userId, pin, false); restampSelf(db); return w.actor; } // browser: kata sandi selalu wajib
   current = authenticate(db, userId, pin, autoAllowed(db));
   setSettings(db, { active_user_id: current.id });
   return current;
+}
+const stamp = (h: string | null) => createHash('sha256').update(h ?? '').digest('hex').slice(0, 16);
+/** Setelah masuk / mengganti kata sandi sendiri: sesi browser ini tetap berlaku, sesi lain akun ini keluar. */
+export function restampSelf(db: DB) {
+  const w = webCtx();
+  if (w?.actor) w.pw = stamp((db.prepare('SELECT pin_hash FROM app_users WHERE id=?').get(w.actor.id) as any)?.pin_hash ?? null);
 }
 export function logout() { const w = webCtx(); if (w) w.actor = null; else current = null; }
 export function resetSessionForTests() { current = null; }
@@ -62,7 +70,7 @@ export function loginByName(db: DB, name: string, pin?: string | null): Actor {
   const want = normName(name);
   const ids = (db.prepare('SELECT id, name FROM app_users WHERE is_active=1').all() as Array<{ id: string; name: string }>)
     .filter((u) => normName(u.name) === want).map((u) => u.id);
-  if (ids.length !== 1) throw new NumberingError('FORBIDDEN', BAD_LOGIN);
+  if (ids.length !== 1) { hash(pin ?? '', 'x'.repeat(32)); throw new NumberingError('FORBIDDEN', BAD_LOGIN); } // waktu jawab sama: nama tak dikenal tidak bisa ditebak dari lamanya
   try { return login(db, ids[0], pin); } catch (e) {
     if (e instanceof NumberingError && (e.code === 'NOT_FOUND' || e.message === 'Kata sandi salah.')) throw new NumberingError('FORBIDDEN', BAD_LOGIN);
     throw e;
