@@ -17,6 +17,8 @@ import { ppkReport, reportSheets } from '../main/ppk/reports';
 import { pptReportFile, setReportTemplate, templateStatus } from '../main/ppk/pptReport';
 import { dataDir } from '../main/database';
 import { docxToPdf } from '../main/soffice';
+import { jisdorState, refreshJisdor, setJisdorManual } from '../main/jisdor';
+import { parseKursInput } from '@shared/jisdor';
 import { addSp2d, sp2dReport, voidSp2d } from '../main/ppk/sp2d';
 import { agendaConflicts, agendaHistory, agendaPeople, createAgenda, deleteAgenda, getAgenda, restoreAgenda, listAgendas, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda, verifyAgenda } from '../main/ppk/agenda';
 import { MAX_PACKAGE, packagePdf, readBillPackage, transcribePackagePages } from '../main/ppk/billPackage';
@@ -32,7 +34,7 @@ import { sqliteStore } from '../main/ppk/store';
 import { peekPpkActor, ppkActor, ppkStore } from '../main/ppk/server';
 import { registerPpkServerHandlers } from './ppkServer';
 import { registerPpkGatewayHandlers } from './ppkGateway';
-import { listPpkUsers, ppkAccess, setPpkRole } from '../main/ppk/access';
+import { listPpkUsers, ppkAccess, requirePpk, setPpkRole } from '../main/ppk/access';
 import { listMaster, listTaxRates, saveMaster } from '../main/ppk/master';
 import { VENDOR_EXPORT_HEADER, createVendor, getVendor, listVendors, setVendorStatus, similarVendors, updateVendor, vendorExportRow } from '../main/ppk/vendors';
 import { addBudgetRevision, createBudgetLine, getBudgetPlan, listBudgetLines, listBudgetVersions, setBudgetPlan, updateBudgetLine } from '../main/ppk/budget';
@@ -208,6 +210,15 @@ export function registerPpkHandlers() {
     return saveFile(writeXlsx(reportSheets(r)), `Prognosis-PPK-${r.year}-sd-${r.cutoff}${r.until < `${r.year}-12` ? `-periode-sd-${r.until}` : ''}.xlsx`, 'xlsx');
   });
 
+  handle('ppk:jisdor:get', S.empty, async () => { await requirePpk(st(), actor(), 'read'); return jisdorState(getDb()); });
+  handle('ppk:jisdor:refresh', S.empty, async () => { await requirePpk(st(), actor(), 'write'); return refreshJisdor(getDb()); });
+  handle('ppk:jisdor:setManual', z.object({ date: day.regex(/^\d{4}-\d{2}-\d{2}$/), rate: text(30) }), async ({ date, rate }) => {
+    await requirePpk(st(), actor(), 'master');
+    const r = parseKursInput(rate);
+    if (!r) throw new Error('Kurs tidak wajar. Contoh: 18.404,00');
+    setJisdorManual(getDb(), date, r);
+    return jisdorState(getDb());
+  });
   handle('ppk:reports:templateStatus', S.empty, () => templateStatus(dataDir()));
   handle('ppk:reports:setTemplate', S.empty, async () => {
     const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'PowerPoint', extensions: ['pptx'] }] });

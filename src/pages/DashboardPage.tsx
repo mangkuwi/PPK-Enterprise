@@ -9,6 +9,7 @@ import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { useActor } from '@/features/numbering/NumberingContext';
 import { AgendaCalendar, shortDate, timeText } from '@/features/ppk/AgendaViews';
 import { TodoList } from '@/features/ppk/TodoList';
+import { KursJisdor } from '@/features/ppk/KursJisdor';
 import { useAsync } from '@/hooks/useAsync';
 import { api } from '@/services/api';
 import { cn, formatDateTime } from '@/lib/utils';
@@ -362,6 +363,7 @@ export default function DashboardPage() {
             {([['/bank-nomor', Hash, 'Tambahkan Nomor'], ['/ppk/tagihan', Receipt, 'Catat Tagihan'], ['/ppk/laporan', TrendingUp, 'Prognosis']] as const).map(([to, Icon, label]) => (
               <Link key={label} to={to} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700 hover:bg-slate-200"><Icon size={14} />{label}</Link>))}
           </div>
+          {ppk && <KursJisdor canRefresh={!!access?.perms.includes('write')} canSet={!!access?.perms.includes('master')} />}
         </Panel>
         <ActivityPanel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-5' : 'col-span-2 sm:col-span-6'} ppk={ppk} docs={s?.recentDocuments ?? []} />
         <Panel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-12' : 'col-span-2 sm:col-span-6'} icon={FilePlus2} title="Dokumen Terbaru" to="/archive">

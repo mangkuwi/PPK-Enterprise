@@ -5,6 +5,7 @@ import { dataDir, defaultBackupDir, getDb, initDatabase } from './database';
 import { restoreFullFile } from './backup';
 import { backupPassword } from './backupKey';
 import { AUTO_DIR, runAutoBackup } from './autoBackup';
+import { refreshJisdor } from './jisdor';
 import { autoServerBackup } from './ppk/server';
 import { getSettings } from './repo';
 import { log } from './logger';
@@ -56,6 +57,9 @@ if (!app.requestSingleInstanceLock()) {
     // Cek backup otomatis 1 menit setelah mulai lalu tiap jam; backup dibuat bila yang terakhir sudah lewat 24 jam.
     const tick = () => autoBackup().catch((e) => log('error', 'Backup otomatis', e));
     setTimeout(tick, 60_000); setInterval(tick, 3600_000);
+    // Kurs JISDOR (BI terbit tiap hari kerja ±10.00 WIB): ambil 2 menit setelah mulai lalu tiap 3 jam.
+    const kurs = () => void refreshJisdor(getDb());
+    setTimeout(kurs, 120_000); setInterval(kurs, 3 * 3600_000);
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createMainWindow(); });
   });
 

@@ -15,6 +15,7 @@ import type { RelatedDocument } from '@shared/ppk/documents';
 import type { ReconRow, Sp2dInput, Sp2dRecord } from '@shared/ppk/sp2d';
 import type { Bill, BulkPayRow, BillDetail, BillFilter, BillInput, PaymentInput, PaymentRow } from '@shared/ppk/bills';
 import type { BillPackageResult } from '@shared/ppk/billPackage';
+import type { JisdorState } from '@shared/jisdor';
 import type { BudgetAmountInput, BudgetLine, BudgetLineInput, BudgetVersion, PlanRow, Warned } from '@shared/ppk/budget';
 import type { AddendumInput, AllocationRow, Contract, ContractDetail, ContractFilter, ContractInput, ContractStatus, ScheduleRow, YearValueRow } from '@shared/ppk/contracts';
 import type { Vendor, VendorFilter, VendorInput, VendorStatus } from '@shared/ppk/vendors';
@@ -336,6 +337,9 @@ export const api = {
     reports: {
       get: (fiscal_year_id: string, cutoff: string, until?: string) => call<PpkReport>('ppk:reports:get', { fiscal_year_id, cutoff, until }),
       exportXlsx: (fiscal_year_id: string, cutoff: string, until?: string) => call<SaveResult>('ppk:reports:export', { fiscal_year_id, cutoff, until }),
+      jisdor: () => call<JisdorState>('ppk:jisdor:get', {}),
+      jisdorRefresh: () => call<JisdorState>('ppk:jisdor:refresh', {}),
+      jisdorSet: (date: string, rate: string) => call<JisdorState>('ppk:jisdor:setManual', { date, rate }),
       templateStatus: () => call<{ set: boolean; updated_at: string | null }>('ppk:reports:templateStatus', {}),
       setTemplate: () => call<{ set: boolean; updated_at: string | null } | null>('ppk:reports:setTemplate', {}),
       ppt: (a: { fiscal_year_id: string; cutoff: string; until?: string; program: string | null; title: string; meeting: string; date: string; format: 'pptx' | 'pdf' }) =>

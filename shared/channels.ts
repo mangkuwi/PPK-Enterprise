@@ -25,7 +25,7 @@ export const CHANNELS = [
   'ppk:contracts:list', 'ppk:contracts:get', 'ppk:contracts:create', 'ppk:contracts:update', 'ppk:contracts:setStatus',
   'ppk:contracts:addAddendum', 'ppk:contracts:voidAddendum', 'ppk:contracts:setSchedule', 'ppk:contracts:setAllocations',
   'ppk:bills:list', 'ppk:bills:get', 'ppk:bills:save', 'ppk:bills:setStatus', 'ppk:bills:addPayment', 'ppk:bills:voidPayment',
-  'ppk:bills:payments', 'ppk:bills:payVerified', 'ppk:bills:readPackage', 'ppk:reports:templateStatus', 'ppk:reports:setTemplate', 'ppk:reports:ppt', 'ppk:bills:packagePdf', 'ppk:bills:aiPage', 'ppk:budget:export', 'ppk:contracts:export', 'ppk:bills:export',
+  'ppk:bills:payments', 'ppk:bills:payVerified', 'ppk:bills:readPackage', 'ppk:reports:templateStatus', 'ppk:jisdor:get', 'ppk:jisdor:refresh', 'ppk:jisdor:setManual', 'ppk:reports:setTemplate', 'ppk:reports:ppt', 'ppk:bills:packagePdf', 'ppk:bills:aiPage', 'ppk:budget:export', 'ppk:contracts:export', 'ppk:bills:export',
   'ppk:import:pick', 'ppk:import:run', 'ppk:import:template', 'ppk:import:data', 'ppk:reports:get', 'ppk:reports:export',
   'ppk:budget:plan', 'ppk:budget:setPlan', 'ppk:contracts:setYearValues', 'ppk:sp2d:report', 'ppk:sp2d:add', 'ppk:sp2d:void', 'ppk:documents:related',
   'ppk:tasks:list', 'ppk:tasks:save', 'ppk:tasks:setDone', 'ppk:tasks:archive', 'ppk:activity',
