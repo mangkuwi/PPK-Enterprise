@@ -41,11 +41,11 @@ const files = new Map<string, { buf: Buffer; name: string }>();
 const MAX_XLSX = 25 * 1024 * 1024;
 const fileOf = (token: string) => { const f = files.get(token); if (!f) throw new Error('Berkas impor sudah tidak tersedia. Pilih ulang berkas Excel.'); return f; };
 
-export async function saveFile(buf: Buffer, name: string, ext: 'xlsx' | 'pdf') {
+export async function saveFile(buf: Buffer, name: string, ext: 'xlsx' | 'pdf' | 'pptx') {
   const s = repo.getSettings(getDb());
   let dir = '';
   try { if (s.export_dir && fs.statSync(s.export_dir).isDirectory()) dir = s.export_dir; } catch { /* abaikan */ }
-  const res = await dialog.showSaveDialog(getMainWindow()!, { defaultPath: dir ? path.join(dir, name) : name, filters: [{ name: ext === 'xlsx' ? 'Excel' : 'PDF', extensions: [ext] }] });
+  const res = await dialog.showSaveDialog(getMainWindow()!, { defaultPath: dir ? path.join(dir, name) : name, filters: [{ name: { xlsx: 'Excel', pdf: 'PDF', pptx: 'PowerPoint' }[ext], extensions: [ext] }] });
   if (res.canceled || !res.filePath) return { canceled: true as const };
   fs.writeFileSync(res.filePath, buf);
   return { canceled: false as const, path: res.filePath };

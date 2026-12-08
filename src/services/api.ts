@@ -60,6 +60,7 @@ const PICK: Record<string, { accept: string; canceled: unknown }> = {
   'ppk:invitations:upload': { accept: DOC, canceled: null },
   'ppk:agendas:uploadReport': { accept: DOC, canceled: null },
   'ppk:bills:readPackage': { accept: '.zip,.pdf', canceled: null },
+  'ppk:reports:setTemplate': { accept: '.pptx', canceled: null },
   'undangan:importExcel': { accept: '.xlsx', canceled: null },
   'ba:importExcel': { accept: '.xlsx', canceled: null }
 };
@@ -334,7 +335,11 @@ export const api = {
     },
     reports: {
       get: (fiscal_year_id: string, cutoff: string, until?: string) => call<PpkReport>('ppk:reports:get', { fiscal_year_id, cutoff, until }),
-      exportXlsx: (fiscal_year_id: string, cutoff: string, until?: string) => call<SaveResult>('ppk:reports:export', { fiscal_year_id, cutoff, until })
+      exportXlsx: (fiscal_year_id: string, cutoff: string, until?: string) => call<SaveResult>('ppk:reports:export', { fiscal_year_id, cutoff, until }),
+      templateStatus: () => call<{ set: boolean; updated_at: string | null }>('ppk:reports:templateStatus', {}),
+      setTemplate: () => call<{ set: boolean; updated_at: string | null } | null>('ppk:reports:setTemplate', {}),
+      ppt: (a: { fiscal_year_id: string; cutoff: string; until?: string; program: string | null; title: string; meeting: string; date: string; format: 'pptx' | 'pdf' }) =>
+        call<SaveResult>('ppk:reports:ppt', a)
     },
     plans: {
       get: (id: string) => call<PlanRow[]>('ppk:budget:plan', { id }),

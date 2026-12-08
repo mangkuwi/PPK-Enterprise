@@ -14,6 +14,9 @@ import { getMainWindow } from '../main/window';
 import { runPpkImport } from '../main/ppk/import';
 import { dataImportTemplate, runDataImport } from '../main/ppk/dataImport';
 import { ppkReport, reportSheets } from '../main/ppk/reports';
+import { pptReportFile, setReportTemplate, templateStatus } from '../main/ppk/pptReport';
+import { dataDir } from '../main/database';
+import { docxToPdf } from '../main/soffice';
 import { addSp2d, sp2dReport, voidSp2d } from '../main/ppk/sp2d';
 import { agendaConflicts, agendaHistory, agendaPeople, createAgenda, deleteAgenda, getAgenda, restoreAgenda, listAgendas, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda, verifyAgenda } from '../main/ppk/agenda';
 import { MAX_PACKAGE, packagePdf, readBillPackage, transcribePackagePages } from '../main/ppk/billPackage';
@@ -203,6 +206,20 @@ export function registerPpkHandlers() {
   handle('ppk:reports:export', reportArgs, async (a) => {
     const r = await ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff, a.until);
     return saveFile(writeXlsx(reportSheets(r)), `Prognosis-PPK-${r.year}-sd-${r.cutoff}${r.until < `${r.year}-12` ? `-periode-sd-${r.until}` : ''}.xlsx`, 'xlsx');
+  });
+
+  handle('ppk:reports:templateStatus', S.empty, () => templateStatus(dataDir()));
+  handle('ppk:reports:setTemplate', S.empty, async () => {
+    const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'PowerPoint', extensions: ['pptx'] }] });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const f = res.filePaths[0];
+    return setReportTemplate(st(), actor(), dataDir(), { filename: path.basename(f), content: fs.readFileSync(f) });
+  });
+  handle('ppk:reports:ppt', reportArgs.extend({ program: text(100).nullable(), title: text(200), meeting: text(200), date: text(60), format: z.enum(['pptx', 'pdf']) }), async (a) => {
+    const r = await ppkReport(st(), actor(), a.fiscal_year_id, a.cutoff, a.until);
+    const pptx = await pptReportFile(st(), actor(), dataDir(), r, { title: a.title, meeting: a.meeting, date: a.date, program: a.program });
+    const name = `Laporan-PPK-${r.year}-sd-${r.cutoff}${a.program ? `-${a.program.replace(/[^A-Za-z0-9]+/g, '-')}` : ''}`;
+    return a.format === 'pdf' ? saveFile(await docxToPdf(pptx, 'pptx'), `${name}.pdf`, 'pdf') : saveFile(pptx, `${name}.pptx`, 'pptx');
   });
 
   handle('ppk:budget:plan', z.object({ id: S.id }), ({ id }) => getBudgetPlan(st(), actor(), id));

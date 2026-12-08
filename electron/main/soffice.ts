@@ -12,12 +12,13 @@ export function findSoffice(): string | null {
   return cands.find((c) => fs.existsSync(c)) ?? null;
 }
 
-export async function docxToPdf(docx: Buffer): Promise<Buffer> {
+/** DOCX (bawaan) atau PPTX → PDF lewat LibreOffice. */
+export async function docxToPdf(docx: Buffer, ext: 'docx' | 'pptx' = 'docx'): Promise<Buffer> {
   const exe = findSoffice();
   if (!exe) throw new Error('LibreOffice tidak ditemukan.');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nd-pdf-'));
   try {
-    const input = path.join(dir, 'dokumen.docx');
+    const input = path.join(dir, `dokumen.${ext}`);
     fs.writeFileSync(input, docx);
     await new Promise<void>((resolve, reject) => {
       execFile(exe, ['--headless', '--norestore', `-env:UserInstallation=${pathToFileURL(path.join(dir, 'profile')).href}`, '--convert-to', 'pdf', '--outdir', dir, input],

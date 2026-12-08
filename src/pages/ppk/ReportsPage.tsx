@@ -1,9 +1,11 @@
 import { Fragment, useState } from 'react';
-import { ChevronDown, ChevronRight, Download } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Presentation } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Select, Switch } from '@/components/ui/form';
+import { Field, Input, Select, Switch } from '@/components/ui/form';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { formatDateID, jakartaToday } from '@shared/date';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync } from '@/hooks/useAsync';
 import { cn } from '@/lib/utils';
@@ -53,6 +55,7 @@ export default function ReportsPage() {
   const [picked, setCutoff] = useState('');
   const cutoff = picked.startsWith(String(year)) ? picked : year ? defaultCutoff(year) : '';
   const [showPlan, setShowPlan] = useState(false);
+  const [ppt, setPpt] = useState(false);
   // Periode prognosis Januari s.d. bulan ini (keputusan pemilik 2026-12-08: Jan–Mar, Jan–Jun, Jan–Des, dll.).
   const [pickedUntil, setUntil] = useState('');
   const until = pickedUntil.startsWith(String(year)) ? pickedUntil : year ? `${year}-12` : '';
@@ -68,7 +71,9 @@ export default function ReportsPage() {
     <Page>
       <PpkGate>
         <PageHeader title="Monitoring & Prognosis" subtitle="Realisasi = tagihan yang sudah dibayar, per bulan layanan. Catatan internal; angka resmi tetap SAKTI/FO."
-          actions={<Button variant="outline" onClick={exportXlsx} disabled={!r}><Download size={16} />Ekspor Excel</Button>} />
+          actions={<><Button variant="outline" onClick={() => setPpt(true)} disabled={!r}><Presentation size={16} />Laporan PowerPoint</Button>
+            <Button variant="outline" onClick={exportXlsx} disabled={!r}><Download size={16} />Ekspor Excel</Button></>} />
+        {ppt && r && <PptDialog r={r} fyId={fyId} onClose={() => setPpt(false)} />}
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <Select className="w-40" value={fyId} onChange={(e) => setFy(e.target.value)} aria-label="Tahun anggaran">
             {years.map((y) => <option key={y.id} value={y.id}>TA {y.year}</option>)}
@@ -294,4 +299,47 @@ function Ending({ r }: { r: PpkReport }) {
       </table>
     </Card>
   </>;
+}
+
+/** Laporan PowerPoint/PDF dari template resmi BAKTI; angka = laporan yang sedang tampil (tahun, bulan laporan, periode). */
+function PptDialog({ r, fyId, onClose }: { r: PpkReport; fyId: string; onClose: () => void }) {
+  const { toast } = useFeedback();
+  const tpl = useAsync(() => api.ppk.reports.templateStatus(), []);
+  const [o, setO] = useState({ title: `LAPORAN MONITORING ANGGARAN PPK TA ${r.year}`, meeting: '', date: formatDateID(jakartaToday()), program: '' });
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof o) => (e: { target: { value: string } }) => setO((x) => ({ ...x, [k]: e.target.value }));
+  const upload = async () => {
+    try { const x = await api.ppk.reports.setTemplate(); if (x) { tpl.reload(); toast('Template PowerPoint disimpan.', 'success'); } } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  const make = async (format: 'pptx' | 'pdf') => {
+    setBusy(true);
+    try {
+      const x = await api.ppk.reports.ppt({ fiscal_year_id: fyId, cutoff: r.cutoff, until: r.until, program: o.program === '' ? null : o.program, title: o.title, meeting: o.meeting, date: o.date, format });
+      if (!x.canceled) toast(`Tersimpan: ${x.path}`, 'success');
+    } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent title="Laporan PowerPoint" description={`Angka sama dengan halaman ini: TA ${r.year}, realisasi s.d. ${MONTH_LABEL[Number(r.cutoff.slice(5)) - 1]}, prognosis s.d. ${MONTH_LABEL[Number(r.until.slice(5)) - 1]}.`}
+        footer={<><Button variant="outline" onClick={onClose}>Tutup</Button>
+          <Button variant="outline" disabled={busy || !tpl.data?.set} onClick={() => make('pdf')}>{busy ? 'Membuat…' : 'Unduh PDF'}</Button>
+          <Button disabled={busy || !tpl.data?.set} onClick={() => make('pptx')}>{busy ? 'Membuat…' : 'Unduh PowerPoint'}</Button></>}>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 p-2 text-sm">
+            <span>{tpl.data?.set ? `Template resmi terpasang (${tpl.data.updated_at?.slice(0, 10)}).` : 'Template resmi belum diunggah.'}</span>
+            <Button size="sm" variant="outline" onClick={upload}>{tpl.data?.set ? 'Ganti template' : 'Unggah template (.pptx)'}</Button>
+          </div>
+          <Field label="Judul presentasi"><Input value={o.title} onChange={set('title')} maxLength={200} /></Field>
+          <Field label="Rapat"><Input value={o.meeting} onChange={set('meeting')} maxLength={200} placeholder="mis. Koordinasi PPK" /></Field>
+          <Field label="Tanggal"><Input value={o.date} onChange={set('date')} maxLength={60} /></Field>
+          <Field label="Program">
+            <Select value={o.program} onChange={set('program')}>
+              <option value="">Semua program</option>
+              {r.programs.filter((p) => p.program).map((p) => <option key={p.program} value={p.program}>{p.program}</option>)}
+            </Select>
+          </Field>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
