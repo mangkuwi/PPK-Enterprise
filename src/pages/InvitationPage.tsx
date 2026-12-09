@@ -377,11 +377,23 @@ function Workspace({ id }: { id: string | null }) {
           </Card>}
 
           {tab === 'D' && <Card className="space-y-3 p-4">
+            <Field label="Penanda tangan">
+              <Select value={f.penanda_user_id ?? ''} aria-label="Penanda tangan" onChange={(e) => {
+                const u = users.find((x) => x.id === e.target.value);
+                set(u ? { penanda_user_id: u.id, penanda_nama: u.name, penanda_jabatan: '' }
+                  : { penanda_user_id: null, penanda_nama: settings.official_name, penanda_jabatan: settings.official_title || 'Pejabat Pembuat Komitmen' });
+              }}>
+                <option value="">Pejabat PPK (bawaan)</option>
+                {users.filter((u) => u.is_active || u.id === f.penanda_user_id).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </Select>
+            </Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Jabatan penanda tangan" required><Input value={f.penanda_jabatan} onChange={(e) => set({ penanda_jabatan: e.target.value })} /></Field>
-              <Field label="Nama penanda tangan" required><Input value={f.penanda_nama} onChange={(e) => set({ penanda_nama: e.target.value })} /></Field>
+              <Field label="Jabatan penanda tangan" required><Input value={f.penanda_jabatan} onChange={(e) => set({ penanda_jabatan: e.target.value })} placeholder="mis. Kepala Divisi …" /></Field>
+              <Field label="Nama penanda tangan (boleh bergelar)" required><Input value={f.penanda_nama} onChange={(e) => set({ penanda_nama: e.target.value })} /></Field>
             </div>
-            <p className="text-xs text-slate-500">Tanda tangan {f.penanda_nama.trim() || 'Pejabat PPK'} tidak dipasang saat menyusun surat. Gambar tanda tangan masuk otomatis setelah semua paraf lengkap dan Pejabat PPK, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan". Nama di sini harus sama dengan nama akun Pejabat PPK.</p>
+            <p className="text-xs text-slate-500">{f.penanda_user_id
+              ? `Surat ini ditandatangani ${f.penanda_nama.trim() || 'akun yang dipilih'}, bukan Pejabat PPK. Gambar tanda tangan masuk otomatis setelah semua paraf lengkap dan ${f.penanda_nama.trim() || 'penanda tangan'}, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan" (ia perlu mengunggah gambar tanda tangan di Paraf & Tanda Tangan).`
+              : `Tanda tangan ${f.penanda_nama.trim() || 'Pejabat PPK'} tidak dipasang saat menyusun surat. Gambar tanda tangan masuk otomatis setelah semua paraf lengkap dan Pejabat PPK, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan". Nama di sini harus sama dengan nama akun Pejabat PPK. Pilih akun lain di atas bila surat ditandatangani pejabat/staf selain PPK.`}</p>
             <div>
               <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold uppercase text-slate-600">Tabel paraf</span>
                 <Button size="sm" variant="ghost" onClick={() => set({ paraf: [...f.paraf, { nama: '', jabatan: '' }] })}><Plus size={14} />Tambah baris</Button></div>
@@ -443,10 +455,14 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
   const { actor } = useActor();
   const { access } = usePpkAccess();
   const { toast } = useFeedback();
-  const contacts = useAsync(() => api.undangan.ppkContacts().catch(() => []), []);
+  const contacts = useAsync(() => api.undangan.ppkContacts(d.document.id).catch(() => []), [d.document.id, d.form.penanda_user_id]);
   const [phone, setPhone] = useState('');
   const id = d.document.id; const review = d.document.status === 'review';
   const isPpk = access?.role === 'ppk';
+  // Penanda tangan fleksibel: akun yang dipilih di surat; bila tidak dipilih, Pejabat PPK.
+  const other = !!d.form.penanda_user_id;
+  const isSigner = other ? d.form.penanda_user_id === actor?.id : isPpk;
+  const who = other ? d.form.penanda_nama.trim() : 'Pejabat PPK';
   const { isAdmin } = useActor();
   const canProxy = isAdmin || access?.role === 'admin';
   const rows = parafRows(d.form);
@@ -466,10 +482,10 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
     // Tab dibuka sebelum await agar tidak diblokir browser; wa:open tidak dipakai karena di mode browser membuka WA di komputer server.
     const tab = window.open('', '_blank');
     try {
-      if (!ppk) throw new Error('Belum ada akun Pejabat PPK. Administrator mengatur peran "Pejabat PPK" di Pengaturan PPK → Akun Staf.');
+      if (!ppk) throw new Error(other ? `Akun ${who} tidak ditemukan atau tidak aktif.` : 'Belum ada akun Pejabat PPK. Administrator mengatur peran "Pejabat PPK" di Pengaturan PPK → Akun Staf.');
       const e164 = normalizeWaPhone(phone || ppk.phone || '');
-      if (!e164) throw new Error(`Nomor WhatsApp ${ppk.name} belum tersimpan. Ketik nomornya di kolom "Nomor WhatsApp PPK" di kotak hijau ini (mis. 0812-3456-7890), lalu tekan Kirim lagi. Nomor itu disimpan untuk pengiriman berikutnya.`);
-      if (phone.trim() && e164 !== ppk.phone) await api.undangan.savePpkPhone(ppk.id, phone).then(() => contacts.reload()).catch((err) => toast(`Nomor tidak tersimpan: ${errMsg(err)}`, 'error'));
+      if (!e164) throw new Error(`Nomor WhatsApp ${ppk.name} belum tersimpan. Ketik nomornya di kolom "Nomor WhatsApp" di kotak hijau ini (mis. 0812-3456-7890), lalu tekan Kirim lagi. Nomor itu disimpan untuk pengiriman berikutnya.`);
+      if (phone.trim() && e164 !== ppk.phone) await api.undangan.savePpkPhone(ppk.id, phone, id).then(() => contacts.reload()).catch((err) => toast(`Nomor tidak tersimpan: ${errMsg(err)}`, 'error'));
       const url = waLink(e164, await ppkMessage(), /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'web');
       if (tab) tab.location.href = url; else window.open(url, '_blank');
     } catch (e) { tab?.close(); toast(errMsg(e), 'error'); }
@@ -481,19 +497,19 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
   return (
     <Card className="mb-4 space-y-3 p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold text-slate-900">Paraf dan persetujuan PPK</h2>
+        <h2 className="font-semibold text-slate-900">Paraf dan persetujuan {who}</h2>
       </div>
       {review && <div className="rounded-lg border border-green-200 bg-green-50 p-3">
-        <div className="mb-2 flex items-center gap-2 font-semibold text-green-900"><MessageCircle size={16} />Kirim ke PPK lewat WhatsApp</div>
+        <div className="mb-2 flex items-center gap-2 font-semibold text-green-900"><MessageCircle size={16} />Kirim ke {other ? who : 'PPK'} lewat WhatsApp</div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <label className="sm:w-80">
-            <span className="mb-1 block text-xs font-semibold uppercase text-slate-600">Nomor WhatsApp PPK{ppk ? ` · ${ppk.name}` : ''}</span>
+            <span className="mb-1 block text-xs font-semibold uppercase text-slate-600">Nomor WhatsApp {other ? 'penanda tangan' : 'PPK'}{ppk ? ` · ${ppk.name}` : ''}</span>
             <Input className="bg-white" inputMode="tel" placeholder={ppk?.phone ? formatWaPhone(ppk.phone) : '0812-3456-7890'} value={phone} onChange={(e) => setPhone(e.target.value)} />
           </label>
-          <Button className="bg-green-600 text-white hover:bg-green-700" onClick={sendToPpk}><MessageCircle size={16} />Kirim tautan ke PPK</Button>
+          <Button className="bg-green-600 text-white hover:bg-green-700" onClick={sendToPpk}><MessageCircle size={16} />Kirim tautan ke {other ? who : 'PPK'}</Button>
           <Button variant="outline" className="bg-white" onClick={copyMessage}><Copy size={16} />Salin pesan</Button>
         </div>
-        <p className="mt-2 text-xs text-slate-600">Membuka WhatsApp Web (komputer) atau aplikasi WhatsApp (HP) dengan pesan berisi tautan surat ini. Tekan Kirim di WhatsApp. {ppk?.phone ? 'Kosongkan nomor untuk memakai nomor PPK yang tersimpan.' : 'Nomor yang diketik disimpan untuk pengiriman berikutnya.'}</p>
+        <p className="mt-2 text-xs text-slate-600">Membuka WhatsApp Web (komputer) atau aplikasi WhatsApp (HP) dengan pesan berisi tautan surat ini. Tekan Kirim di WhatsApp. {ppk?.phone ? 'Kosongkan nomor untuk memakai nomor yang tersimpan.' : 'Nomor yang diketik disimpan untuk pengiriman berikutnya.'}</p>
       </div>}
       <ul className="space-y-1">
         {rows.map((p, i) => {
@@ -514,14 +530,14 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
         {!inTable && <>Anda masuk sebagai <b>{actor?.name ?? 'tamu'}</b>, yang tidak ada di tabel paraf. </>}
         Menunggu paraf: <b>{others.map((p) => p.nama.trim()).join(', ')}</b>. Paraf elektronik dibubuhkan pemilik akunnya: minta mereka membuka surat ini lalu menekan "Bubuhkan paraf saya".
         {canProxy && ' Sebagai administrator, Anda juga dapat membubuhkan paraf tersimpan mereka dengan tombol di baris namanya (tercatat atas nama Anda di log audit). Tombol tidak muncul bila staf itu belum mengunggah gambar paraf.'}</p>}
-      <p className="text-xs text-slate-500">{d.signoffs.some((x) => x.kind !== 'paraf') ? 'Surat sudah disetujui Pejabat PPK.' : `Tanda tangan ${d.form.penanda_nama.trim() || 'Pejabat PPK'} masuk otomatis setelah semua paraf lengkap dan Pejabat PPK, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan".`}</p>
+      <p className="text-xs text-slate-500">{d.signoffs.some((x) => x.kind !== 'paraf') ? `Surat sudah disetujui ${who}.` : `Tanda tangan ${d.form.penanda_nama.trim() || 'Pejabat PPK'} masuk otomatis setelah semua paraf lengkap dan ${who}, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan".`}</p>
       {review && <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
-        {isPpk && <>
+        {isSigner && <>
           <Button size="sm" disabled={busy} onClick={() => run(() => api.undangan.approve(id, 'tersimpan'), 'Disetujui dan ditandatangani. Nomor terbit; agenda dibuat.')}>Setujui dengan tanda tangan tersimpan</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.undangan.approve(id, 'basah'), 'Disetujui. Cetak lalu tanda tangani basah. Agenda dibuat.')}>Setujui, tanda tangan basah</Button>
         </>}
         <Input className="h-8 max-w-xs text-xs" placeholder="Catatan bila dikembalikan" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Catatan pengembalian" />
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.undangan.setStatus(id, 'draft', reason), 'Surat dikembalikan ke draf; paraf gugur.').then(() => setReason(''))}>{isPpk ? 'Kembalikan' : 'Tarik ke draf'}</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.undangan.setStatus(id, 'draft', reason), 'Surat dikembalikan ke draf; paraf gugur.').then(() => setReason(''))}>{isSigner ? 'Kembalikan' : 'Tarik ke draf'}</Button>
       </div>}
     </Card>
   );

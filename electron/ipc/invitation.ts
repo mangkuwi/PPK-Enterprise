@@ -31,7 +31,7 @@ const form = z.object({
   agenda: z.array(t(1000)).max(30),
   penerima: z.array(z.object({ nama: t(500), butir: z.array(t(500)).max(300) })).max(100),
   penerima_di: z.enum(['lampiran', 'badan']), judul_daftar: t(500),
-  penanda_jabatan: t(300), penanda_nama: t(200),
+  penanda_jabatan: t(300), penanda_nama: t(200), penanda_user_id: S.id.nullish(),
   paraf: z.array(z.object({ nama: t(200), jabatan: t(300), user_id: S.id.nullish() })).max(10),
   salinan_konsep: z.boolean(), salinan_bersih: z.boolean(), lampiran_jadwal: z.boolean()
 });
@@ -59,13 +59,15 @@ export function registerInvitationHandlers() {
     return inv.parafInvitation(db(), a, id, user_id ?? null, a.role === 'admin' || acc.role === 'admin');
   });
   // Nomor WhatsApp Pejabat PPK disimpan dari kotak "Kirim ke PPK" agar tidak perlu diketik ulang.
-  handle('undangan:savePpkPhone', z.object({ user_id: S.id, phone: t(30) }), async ({ user_id, phone }) => {
+  // doc_id: nomor penanda tangan non-PPK yang dipilih di surat itu (penanda tangan fleksibel).
+  handle('undangan:savePpkPhone', z.object({ user_id: S.id, phone: t(30), doc_id: S.id.optional() }), async ({ user_id, phone, doc_id }) => {
     const a = actor(); const acc = await ppkAccess(ppkStore(db()), a);
     if (acc.role === 'pembaca' || !acc.role) throw new Error('Akun Anda tidak dapat mengubah nomor WhatsApp PPK.');
     const e164 = normalizeWaPhone(phone);
     if (!e164) throw new Error('Nomor WhatsApp tidak valid, mis. 0812-3456-7890.');
     const s = ppkStore(db());
-    if (!(await s.get("SELECT 1 FROM ppk_user_roles WHERE user_id=? AND role='ppk'", [user_id]))) throw new Error('Akun tersebut bukan Pejabat PPK.');
+    const isSigner = !!doc_id && inv.getInvitation(db(), doc_id).form.penanda_user_id === user_id;
+    if (!isSigner && !(await s.get("SELECT 1 FROM ppk_user_roles WHERE user_id=? AND role='ppk'", [user_id]))) throw new Error('Akun tersebut bukan Pejabat PPK.');
     await s.run('INSERT INTO ppk_user_phones (user_id, phone, updated_by, updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET phone=excluded.phone, updated_by=excluded.updated_by, updated_at=excluded.updated_at',
       [user_id, e164, a.id, new Date().toISOString()]);
     await ppkAudit(s, a, 'ppk.phone.set', 'user', user_id, { phone: e164 });
@@ -77,8 +79,14 @@ export function registerInvitationHandlers() {
     const warning = await agendaStep(() => agendasFromInvitation(ppkStore(db()), a, d), 'dibuat');
     return { ...d, warning };
   });
-  handle('undangan:ppkContacts', S.empty, () => ppkStore(db()).all<{ id: string; name: string; phone: string | null }>(
-    "SELECT u.id, u.name, p.phone FROM app_users u JOIN ppk_user_roles r ON r.user_id = u.id AND r.role = 'ppk' LEFT JOIN ppk_user_phones p ON p.user_id = u.id WHERE u.is_active = 1 ORDER BY u.name", []));
+  // doc_id: bila surat memilih penanda tangan selain PPK, kontak yang dikembalikan adalah akun tersebut.
+  handle('undangan:ppkContacts', z.object({ doc_id: S.id.optional() }).default({}), ({ doc_id }) => {
+    const signer = doc_id ? inv.getInvitation(db(), doc_id).form.penanda_user_id : null;
+    return signer
+      ? ppkStore(db()).all<{ id: string; name: string; phone: string | null }>('SELECT u.id, u.name, p.phone FROM app_users u LEFT JOIN ppk_user_phones p ON p.user_id = u.id WHERE u.id = ? AND u.is_active = 1', [signer])
+      : ppkStore(db()).all<{ id: string; name: string; phone: string | null }>(
+        "SELECT u.id, u.name, p.phone FROM app_users u JOIN ppk_user_roles r ON r.user_id = u.id AND r.role = 'ppk' LEFT JOIN ppk_user_phones p ON p.user_id = u.id WHERE u.is_active = 1 ORDER BY u.name", []);
+  });
   handle('tandatangan:mine', S.empty, () => sig.mySpecimens(db(), actor()));
   handle('tandatangan:upload', z.object({ kind: z.enum(['paraf', 'ttd']), data_url: z.string().max(1_500_000) }), async (i) => { const a = actor(); await signer(a); return sig.uploadSpecimen(db(), a, i.kind, i.data_url); });
   handle('tandatangan:revoke', z.object({ id: S.id, reason: t(500) }), ({ id, reason }) => { sig.revokeSpecimen(db(), actor(), id, reason); return true; });

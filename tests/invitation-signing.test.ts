@@ -76,6 +76,20 @@ describe('paraf & tanda tangan elektronik', () => {
     expect(err(() => parafInvitation(db, budi, id))).toMatch(/sudah membubuhkan/);
   });
 
+  it('penanda tangan fleksibel: akun lain (bukan PPK) yang dipilih menyetujui; PPK tidak lagi berhak', () => {
+    const n = generateBatch(db, admin, { register_id: getRegister(db, 'SURAT_KELUAR').id, number_date: '2026-12-01', quantity: 1 }).records[0];
+    const id = saveInvitation(db, budi, { form: form({ penanda_jabatan: 'Kepala Divisi', penanda_nama: 'Citra', penanda_user_id: citra.id }), number_record_id: n.id }).document.id;
+    uploadSpecimen(db, budi, 'paraf', png()); uploadSpecimen(db, citra, 'ttd', png(120, 40));
+    parafInvitation(db, budi, id); setInvitationStatus(db, budi, id, 'review');
+    expect(listInvitations(db, { id: citra.id, isPpk: false })[0].menunggu).toBe('ttd');
+    expect(listInvitations(db, { id: ppk.id, isPpk: true })[0].menunggu).toBeNull();
+    expect(err(() => approveInvitation(db, ppk, id, 'tersimpan', true))).toMatch(/Hanya akun tersebut/);
+    const d = approveInvitation(db, citra, id, 'tersimpan', false);
+    expect(d.document.status).toBe('final');
+    expect(d.signoffs.map((x) => [x.kind, x.user_name])).toEqual([['paraf', 'Budi'], ['ttd', 'Citra']]);
+    expect(media(id).sort()).toEqual(['word/media/sig-p0.png', 'word/media/sig-ttd.png']);
+  });
+
   it('paraf bisa dibubuhkan sejak draf dan tetap berlaku saat diajukan; surat Final menolak paraf', () => {
     const n = generateBatch(db, admin, { register_id: getRegister(db, 'SURAT_KELUAR').id, number_date: '2026-12-01', quantity: 1 }).records[0];
     const id = saveInvitation(db, budi, { form: form(), number_record_id: n.id }).document.id;
