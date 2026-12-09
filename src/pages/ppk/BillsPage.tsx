@@ -22,8 +22,8 @@ import { budgetLabel } from '@shared/ppk/budget';
 import { activePpk } from '@shared/ppk/master';
 import { proposeTax, type FakturCode } from '@shared/ppk/tax';
 import { jakartaToday } from '@shared/date';
-import type { BillPackageResult } from '@shared/ppk/billPackage';
-import { PackageReport } from '@/features/ppk/BillPackagePanel';
+import type { BillPackageResult, SourceField } from '@shared/ppk/billPackage';
+import { PackagePreview, PackageReview, packageDiffs, type PageView } from '@/features/ppk/BillPackagePanel';
 import {
   BILL_STATUS_LABEL, PAYMENT_CHANNELS, billStage, fundingOrder, splitByRemaining,
   type Bill, type BillFundingRow, type BillFundingView, type BillInput, type BillStatus, type PaymentChannel, type PaymentInput
@@ -92,6 +92,14 @@ export default function BillsPage() {
   const live = rows.filter((b) => b.status !== 'dibatalkan');
   const sum = (k: 'total' | 'net' | 'paid') => live.reduce((a, b) => a + b[k], 0);
 
+  if (form) return (
+    <Page className="pb-0 sm:pb-0">
+      <PpkGate>
+        <BillForm fiscalYearId={fyId} bill={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={(b) => { setForm(null); list.reload(); setOpen(b.id); }} />
+      </PpkGate>
+    </Page>
+  );
+
   return (
     <Page>
       <PpkGate>
@@ -155,7 +163,6 @@ export default function BillsPage() {
         </>)}
         {view === 'pembayaran' && fyId && <PaymentList fiscalYearId={fyId} bills={rows} onOpen={setOpen} />}
         <p className="mt-3 text-xs text-slate-500">Realisasi di sini adalah catatan internal PPK. Angka resmi tetap mengikuti SAKTI/SP2D dan aplikasi FO.</p>
-        {form && <BillForm fiscalYearId={fyId} bill={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={(b) => { setForm(null); list.reload(); setOpen(b.id); }} />}
         {bulk && <BulkPayDialog fiscalYearId={fyId} onClose={() => setBulk(false)} onDone={() => { setBulk(false); list.reload(); }} />}
         {open && !form && <BillDetailDialog id={open} canWrite={can('write')} onClose={() => setOpen(null)} onEdit={setForm} onChanged={list.reload} />}
       </PpkGate>
@@ -163,6 +170,9 @@ export default function BillsPage() {
   );
 }
 
+const STEPS = ['Periksa dokumen', 'Periksa isian', 'Sumber dana & simpan'] as const;
+
+/** Tambah/ubah tagihan sebagai satu halaman penuh, tiga langkah; dokumen paket tampil di samping (HP: dari bawah layar). */
 function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: string; bill: Bill | null; onClose: () => void; onSaved: (b: Bill) => void }) {
   const { toast } = useFeedback(); const warn = useWarnings();
   const contracts = useAsync(() => api.ppk.contracts.list({ fiscal_year_id: fiscalYearId }), [fiscalYearId]);
@@ -191,19 +201,26 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
   const [manualTax, setManualTax] = useState(!!bill);
   const [busy, setBusy] = useState(false);
   const [pkg, setPkg] = useState<BillPackageResult | null>(null);
+  // Ubah tagihan tidak punya paket: mulai di langkah 2.
+  const [step, setStep] = useState(bill ? 1 : 0);
+  const [view, setView] = useState<PageView | null>(null);
+  const [sheet, setSheet] = useState(false);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const show = (p: PageView) => { setView(p); setSheet(true); };
   const applyPackage = (r: BillPackageResult) => {
     setPkg(r);
     setV((x) => ({ ...x, ...r.values, received_date: x.received_date ?? today(), ppn: null, pph23: null }));
     setManualTax(false);
     if (r.values.contract_id && r.values.contract_id !== v.contract_id) setFunding([]);
+    setView((cur) => cur ?? (r.docs.find((d) => d.pages.length) ? { file: r.docs.find((d) => d.pages.length)!.file, page: r.docs.find((d) => d.pages.length)!.pages[0] } : null));
   };
   const readPackage = async () => {
     setBusy(true);
     try {
       const r = await api.ppk.bills.readPackage(fiscalYearId);
       if (!r) return;
-      applyPackage(r);
-      toast(r.docs.length ? 'Paket terbaca. Periksa isian dan hasil cek sebelum menyimpan.' : 'Tidak ada dokumen tagihan yang dikenali; isi manual.', r.docs.length ? 'success' : 'error');
+      applyPackage(r); setChecked(new Set());
+      toast(r.docs.length ? 'Paket terbaca. Periksa dokumen dan isian sebelum menyimpan.' : 'Tidak ada dokumen tagihan yang dikenali; isi manual.', r.docs.length ? 'success' : 'error');
     } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   const set = <K extends keyof BillInput>(k: K, val: BillInput[K]) => setV((x) => ({ ...x, [k]: val }));
@@ -237,96 +254,177 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
   };
   const used = new Set(rows.map((r) => r.budget_line_id));
 
+  const diffs = pkg ? packageDiffs(pkg) : [];
+  const doneDiffs = diffs.filter((c) => checked.has(c.label)).length;
+  // Isian yang terbaca dari paket: latar kuning + tautan ke halaman asalnya.
+  const auto = (k: keyof BillInput) => !!pkg && pkg.values[k] !== undefined && pkg.values[k] !== null && pkg.values[k] !== '';
+  const hl = (k: keyof BillInput) => (auto(k) ? 'border-amber-300 bg-amber-50' : undefined);
+  const Src = ({ f }: { f: SourceField }) => {
+    const s = pkg?.sources.find((x) => x.field === f);
+    return s ? <button type="button" className="mt-1 text-xs text-amber-800 hover:underline" onClick={() => show({ file: s.file, page: s.pages[0] })}>dari {s.doc} hal. {s.pages[0]} · <span className="text-sky-700">Lihat</span></button> : null;
+  };
+  const first = bill ? 1 : 0;
+  const hint = [
+    diffs.length ? <><span className={doneDiffs < diffs.length ? 'font-semibold text-red-700' : 'font-semibold text-green-700'}>{doneDiffs} dari {diffs.length}</span> perbedaan sudah dicek</> : pkg ? 'Dokumen paket sudah dibaca.' : 'Baca paket tagihan atau isi manual.',
+    pkg ? 'Periksa isian kuning dengan dokumennya.' : 'Isi data tagihan.',
+    ready ? <>Tagihan disimpan sebagai <b>draf</b>, masih bisa diubah sebelum diverifikasi.</> : <span className="text-red-700">Lengkapi isian wajib (langkah 2) dan sumber dana sampai totalnya sama.</span>
+  ][step];
+
   return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent wide title={bill ? `Ubah Tagihan — ${bill.bill_number}` : 'Tambah Tagihan'} description="Tagihan tersimpan sebagai draf. Setelah diverifikasi, isinya terkunci."
-        footer={<><Button variant="outline" onClick={onClose}>Batal</Button><Button disabled={busy || !ready} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan'}</Button></>}>
-        {!bill && (
-          <div className="mb-4 rounded-md border border-slate-200 bg-slate-50 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm text-slate-600">Punya paket tagihan dari penyedia (ZIP atau PDF)? Isian di bawah bisa dibaca dari teks dokumennya.</p>
-              <Button size="sm" variant="outline" disabled={busy} onClick={readPackage}><FileArchive size={14} />Baca paket tagihan</Button>
-            </div>
-            {pkg && <PackageReport r={pkg} onResult={applyPackage} />}
-          </div>
-        )}
-        <div className="grid gap-3 md:grid-cols-3">
-          <Field label="Kontrak" required className="md:col-span-2">
-            <Select value={v.contract_id} onChange={(e) => { set('contract_id', e.target.value); setFunding([]); }} disabled={!!bill}>
-              <option value="">— Pilih kontrak aktif —</option>
-              {contracts.data?.filter((c) => c.status === 'aktif' || c.status === 'selesai' || c.id === v.contract_id).map((c) =>
-                <option key={c.id} value={c.id}>{c.contract_number} · {c.vendor_name}</option>)}
-            </Select>
-          </Field>
-          <Field label="Sisa kontrak">{contract ? <div className="py-2 text-right tabular-nums">{rp(contract.sisa_kontrak + (bill ? bill.total : 0))}</div> : <div className="py-2 text-slate-400">—</div>}</Field>
-          <Field label="Nomor tagihan" required><Input value={v.bill_number} onChange={(e) => set('bill_number', e.target.value)} /></Field>
-          <Field label="Tanggal tagihan" required><Input type="date" {...d('bill_date')} /></Field>
-          <Field label="Tanggal diterima"><Input type="date" {...d('received_date')} /></Field>
-          <Field label="Bulan layanan" required><Input type="month" value={v.service_month} onChange={(e) => set('service_month', e.target.value)} /></Field>
-          <Field label="Awal periode layanan"><Input type="date" {...d('period_start')} /></Field>
-          <Field label="Akhir periode layanan"><Input type="date" {...d('period_end')} /></Field>
-          <Field label="Nilai kena pajak (termasuk PPN)" required><RupiahInput value={ok(v.amount) ? v.amount : null} onChange={(n) => set('amount', n ?? NaN)} /></Field>
-          <Field label="Pass-through (tanpa pajak)"><RupiahInput value={v.pass_through} onChange={(n) => set('pass_through', n ?? NaN)} /></Field>
-          <Field label="Nilai tagihan"><div className="py-2 text-right font-semibold tabular-nums">{rp(total)}</div></Field>
-          <Field label="Kode faktur">
-            <Select value={v.faktur_code ?? ''} onChange={(e) => set('faktur_code', (e.target.value || null) as FakturCode | null)}>
-              <option value="02">02 — PPN + PPh 23 dipungut</option><option value="04">04 — hanya PPh 23</option><option value="">Tanpa faktur (tanpa pajak)</option>
-            </Select>
-          </Field>
-          <Field label="Nomor faktur"><Input value={v.faktur_number} onChange={(e) => set('faktur_number', e.target.value)} /></Field>
-          <div className="flex items-end pb-2"><Switch checked={manualTax} onChange={(b) => { setManualTax(b); if (b) setV((x) => ({ ...x, ppn: proposal?.ppn ?? 0, pph23: proposal?.pph23 ?? 0 })); }} label="Angka pajak faktur berbeda" /></div>
-          <Field label="PPN" hint={proposal ? `Usulan ${rp(proposal.ppn)} · DPP ${rp(proposal.dpp)}` : undefined}>
-            {manualTax ? <RupiahInput value={v.ppn} onChange={(n) => set('ppn', n)} /> : <div className="py-2 text-right tabular-nums">{rp(ppn)}</div>}
-          </Field>
-          <Field label="PPh 23" hint={proposal ? `Usulan ${rp(proposal.pph23)}` : undefined}>
-            {manualTax ? <RupiahInput value={v.pph23} onChange={(n) => set('pph23', n)} /> : <div className="py-2 text-right tabular-nums">{rp(pph23)}</div>}
-          </Field>
-          <Field label="Diterima penyedia (bersih)"><div className="py-2 text-right font-semibold tabular-nums">{rp(net)}</div></Field>
-          <Field label="Potongan (denda/SLA)"><RupiahInput value={v.deduction} onChange={(n) => set('deduction', n ?? NaN)} /></Field>
-          <Field label="Alasan potongan" required={!!v.deduction} className="md:col-span-2"><Input value={v.deduction_reason} onChange={(e) => set('deduction_reason', e.target.value)} /></Field>
-          <Field label="Nomor BA pembayaran"><Input value={v.ba_number} onChange={(e) => set('ba_number', e.target.value)} /></Field>
-          <Field label="Tanggal BA"><Input type="date" {...d('ba_date')} /></Field>
-          <Field label="Pejabat PPK penandatangan">
-            <Select value={v.official_id ?? ''} onChange={(e) => set('official_id', e.target.value || null)}>
-              <option value="">— Tidak diisi —</option>{officials.data?.list.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </Select>
-          </Field>
-          <Field label="Kurs (valas)" hint="Desimal dengan titik, mis. 15850.25"><Input value={v.fx_rate} onChange={(e) => set('fx_rate', e.target.value)} inputMode="decimal" /></Field>
-          <Field label="Nilai valas"><Input value={v.fx_amount} onChange={(e) => set('fx_amount', e.target.value)} inputMode="decimal" /></Field>
-          <Field label="Catatan"><Input value={v.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+    <div className="flex min-h-full flex-col">
+      <button type="button" onClick={onClose} className="self-start text-sm text-navy-700 hover:underline">← Daftar tagihan</button>
+      <h1 className="mt-1 break-words text-xl font-bold text-navy-900">{bill ? `Ubah Tagihan ${bill.bill_number}` : pkg?.contract_label ? `Tagihan baru · ${pkg.contract_label}` : 'Tambah Tagihan'}</h1>
+      <p className="text-sm text-slate-500">{pkg ? `Dibaca dari paket penyedia (${pkg.docs.length} dokumen). Semua isian tetap wajib diperiksa.` : 'Tagihan tersimpan sebagai draf. Setelah diverifikasi, isinya terkunci.'}</p>
+
+      <ol className="my-4 grid grid-cols-3 gap-2" aria-label="Langkah">
+        {STEPS.map((label, i) => {
+          const sub = [diffs.length ? `${diffs.length} perbedaan${doneDiffs === diffs.length ? ' sudah dicek' : ''}` : pkg ? 'Paket terbaca' : 'Baca paket tagihan',
+            pkg ? `${pkg.sources.length} isian terbaca otomatis` : 'Data tagihan', rp(total)][i];
+          return (
+            <li key={label} className={cn(i < first && 'hidden')}>
+              <button type="button" onClick={() => setStep(i)} aria-current={step === i ? 'step' : undefined}
+                className={cn('flex h-full w-full flex-col items-center gap-1 rounded-lg border bg-white p-2 text-center sm:flex-row sm:gap-3 sm:px-3 sm:text-left',
+                  step === i ? 'border-2 border-navy-700 bg-navy-50' : 'border-slate-200 hover:bg-slate-50')}>
+                <span className={cn('grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold',
+                  step === i ? 'bg-navy-700 text-white' : i < step ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-600')}>{i < step ? '✓' : i + 1}</span>
+                <span className="min-w-0"><span className="block text-sm font-semibold text-navy-900">{label}</span>
+                  <span className={cn('hidden text-xs sm:block', i === 0 && diffs.length > doneDiffs ? 'font-semibold text-red-700' : 'text-slate-500')}>{sub}</span></span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className={cn('grid flex-1 items-start gap-4', pkg && step < 2 && 'lg:grid-cols-2')}>
+        <div className="min-w-0">
+          {step === 0 && (
+            <Card className="p-4">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-slate-600">{pkg ? 'Ganti paket bila salah pilih.' : 'Punya paket tagihan dari penyedia (ZIP atau PDF)? Isian tagihan bisa dibaca dari teks dokumennya.'}</p>
+                <div className="flex gap-2">
+                  <Button size="sm" variant={pkg ? 'outline' : 'default'} disabled={busy} onClick={readPackage}><FileArchive size={14} />{busy ? 'Membaca…' : pkg ? 'Ganti paket' : 'Baca paket tagihan'}</Button>
+                  {!pkg && <Button size="sm" variant="outline" onClick={() => setStep(1)}>Isi manual tanpa paket</Button>}
+                </div>
+              </div>
+              {pkg && <PackageReview r={pkg} onResult={applyPackage} show={show} checked={checked}
+                onCheck={(l) => setChecked((s) => { const n = new Set(s); if (n.has(l)) n.delete(l); else n.add(l); return n; })} />}
+            </Card>
+          )}
+
+          {step === 1 && (
+            <Card className="p-4">
+              {pkg && <p className="mb-3 text-xs text-slate-600"><span className="mr-1 inline-block h-3 w-3 rounded-sm border border-amber-300 bg-amber-50 align-[-2px]" />Kuning = terbaca otomatis dari dokumen. Klik "Lihat" untuk mencocokkan dengan halaman aslinya.</p>}
+              <div className={cn('grid gap-3', pkg ? 'md:grid-cols-2' : 'md:grid-cols-3')}>
+                <div className="md:col-span-2">
+                  <Field label="Kontrak" required>
+                    <Select className={hl('contract_id')} value={v.contract_id} onChange={(e) => { set('contract_id', e.target.value); setFunding([]); }} disabled={!!bill}>
+                      <option value="">— Pilih kontrak aktif —</option>
+                      {contracts.data?.filter((c) => c.status === 'aktif' || c.status === 'selesai' || c.id === v.contract_id).map((c) =>
+                        <option key={c.id} value={c.id}>{c.contract_number} · {c.vendor_name}</option>)}
+                    </Select>
+                  </Field><Src f="contract_id" />
+                </div>
+                <Field label="Sisa kontrak">{contract ? <div className="py-2 text-right tabular-nums">{rp(contract.sisa_kontrak + (bill ? bill.total : 0))}</div> : <div className="py-2 text-slate-400">—</div>}</Field>
+                <div><Field label="Nomor tagihan" required><Input className={hl('bill_number')} value={v.bill_number} onChange={(e) => set('bill_number', e.target.value)} /></Field><Src f="bill_number" /></div>
+                <div><Field label="Tanggal tagihan" required><Input className={hl('bill_date')} type="date" {...d('bill_date')} /></Field><Src f="bill_date" /></div>
+                <Field label="Tanggal diterima"><Input type="date" {...d('received_date')} /></Field>
+                <Field label="Bulan layanan" required><Input className={hl('service_month')} type="month" value={v.service_month} onChange={(e) => set('service_month', e.target.value)} /></Field>
+                <Field label="Awal periode layanan"><Input className={hl('period_start')} type="date" {...d('period_start')} /></Field>
+                <Field label="Akhir periode layanan"><Input className={hl('period_end')} type="date" {...d('period_end')} /></Field>
+                <div><Field label="Nilai kena pajak (termasuk PPN)" required><RupiahInput className={hl('amount')} value={ok(v.amount) ? v.amount : null} onChange={(n) => set('amount', n ?? NaN)} /></Field><Src f="amount" /></div>
+                <Field label="Pass-through (tanpa pajak)"><RupiahInput value={v.pass_through} onChange={(n) => set('pass_through', n ?? NaN)} /></Field>
+                <Field label="Nilai tagihan"><div className="py-2 text-right font-semibold tabular-nums">{rp(total)}</div></Field>
+                <Field label="Kode faktur">
+                  <Select className={hl('faktur_code')} value={v.faktur_code ?? ''} onChange={(e) => set('faktur_code', (e.target.value || null) as FakturCode | null)}>
+                    <option value="02">02 — PPN + PPh 23 dipungut</option><option value="04">04 — hanya PPh 23</option><option value="">Tanpa faktur (tanpa pajak)</option>
+                  </Select>
+                </Field>
+                <div><Field label="Nomor faktur"><Input className={hl('faktur_number')} value={v.faktur_number} onChange={(e) => set('faktur_number', e.target.value)} /></Field><Src f="faktur_number" /></div>
+                <div className="flex items-end pb-2"><Switch checked={manualTax} onChange={(b) => { setManualTax(b); if (b) setV((x) => ({ ...x, ppn: proposal?.ppn ?? 0, pph23: proposal?.pph23 ?? 0 })); }} label="Angka pajak faktur berbeda" /></div>
+                <Field label="PPN" hint={proposal ? `Usulan ${rp(proposal.ppn)} · DPP ${rp(proposal.dpp)}` : undefined}>
+                  {manualTax ? <RupiahInput value={v.ppn} onChange={(n) => set('ppn', n)} /> : <div className="py-2 text-right tabular-nums">{rp(ppn)}</div>}
+                </Field>
+                <Field label="PPh 23" hint={proposal ? `Usulan ${rp(proposal.pph23)}` : undefined}>
+                  {manualTax ? <RupiahInput value={v.pph23} onChange={(n) => set('pph23', n)} /> : <div className="py-2 text-right tabular-nums">{rp(pph23)}</div>}
+                </Field>
+                <Field label="Diterima penyedia (bersih)"><div className="py-2 text-right font-semibold tabular-nums">{rp(net)}</div></Field>
+                <Field label="Potongan (denda/SLA)"><RupiahInput value={v.deduction} onChange={(n) => set('deduction', n ?? NaN)} /></Field>
+                <Field label="Alasan potongan" required={!!v.deduction} className={pkg ? undefined : 'md:col-span-2'}><Input value={v.deduction_reason} onChange={(e) => set('deduction_reason', e.target.value)} /></Field>
+                <div><Field label="Nomor BA pembayaran"><Input className={hl('ba_number')} value={v.ba_number} onChange={(e) => set('ba_number', e.target.value)} /></Field><Src f="ba_number" /></div>
+                <Field label="Tanggal BA"><Input className={hl('ba_date')} type="date" {...d('ba_date')} /></Field>
+                <Field label="Pejabat PPK penandatangan">
+                  <Select value={v.official_id ?? ''} onChange={(e) => set('official_id', e.target.value || null)}>
+                    <option value="">— Tidak diisi —</option>{officials.data?.list.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Kurs (valas)" hint="Desimal dengan titik, mis. 15850.25"><Input value={v.fx_rate} onChange={(e) => set('fx_rate', e.target.value)} inputMode="decimal" /></Field>
+                <Field label="Nilai valas"><Input value={v.fx_amount} onChange={(e) => set('fx_amount', e.target.value)} inputMode="decimal" /></Field>
+                <Field label="Catatan" className={pkg ? 'md:col-span-2' : undefined}><Input className={hl('notes')} value={v.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+              </div>
+            </Card>
+          )}
+
+          {step === 2 && (<>
+            <Card className="mb-4 p-4">
+              <h3 className="mb-2 text-sm font-semibold text-navy-900">Ringkasan</h3>
+              <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm tabular-nums">
+                <dt>Nilai tagihan</dt><dd className="text-right">{rp(total)}</dd>
+                <dt>PPN dipungut</dt><dd className="text-right">{rp(ppn)}</dd>
+                <dt>PPh 23</dt><dd className="text-right">{rp(pph23)}</dd>
+                <dt>Potongan</dt><dd className="text-right">{rp(ok(v.deduction) ? v.deduction : null)}</dd>
+                <dt className="mt-1 border-t border-slate-200 pt-2 text-base font-bold text-navy-900">Diterima penyedia</dt>
+                <dd className="mt-1 border-t border-slate-200 pt-2 text-right text-base font-bold text-navy-900">{rp(net)}</dd>
+              </dl>
+            </Card>
+            <Card className="p-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-navy-900">Sumber dana</h3>
+                <Button size="sm" variant="outline" disabled={!contract || total <= 0} onClick={autoSplit}><Wand2 size={14} />Bagi otomatis sesuai sisa pagu</Button>
+              </div>
+              {!rows.length && <p className="text-sm text-slate-500">Belum dibagi. Gunakan pembagian otomatis (DIPA dulu, RM → PNBP → BLU) atau tambah baris.</p>}
+              {!!rows.length && (
+                <div className="overflow-x-auto"><table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Baris anggaran</th><th className="px-3 py-2 text-right">Sisa pagu realisasi</th><th className="px-3 py-2 text-right">Nilai</th><th /></tr></thead>
+                  <tbody>{rows.map((r, i) => (
+                    <tr key={i} className="border-t border-slate-100">
+                      <td className="min-w-48 px-3 py-1.5">
+                        <Select aria-label="Baris anggaran" value={r.budget_line_id} onChange={(e) => setFunding(rows.map((x, j) => (j === i ? { ...x, budget_line_id: e.target.value } : x)))}>
+                          <option value="">— Pilih —</option>
+                          {lines.data?.filter((l) => l.id === r.budget_line_id || !used.has(l.id)).map((l) => <option key={l.id} value={l.id}>{budgetLabel(l)}</option>)}
+                        </Select>
+                      </td>
+                      <td className={cn('px-3 py-1.5 text-right tabular-nums', r.budget_line_id && ok(r.amount) && r.amount > remaining(r.budget_line_id) && 'text-red-700')}>{r.budget_line_id ? rp(remaining(r.budget_line_id)) : '—'}</td>
+                      <td className="min-w-36 px-3 py-1.5"><RupiahInput aria-label="Nilai sumber dana" value={ok(r.amount) ? r.amount : null} onChange={(n) => setFunding(rows.map((x, j) => (j === i ? { ...x, amount: n ?? NaN } : x)))} /></td>
+                      <td className="px-1 text-right"><Button size="icon" variant="ghost" aria-label="Hapus baris" title="Hapus baris" onClick={() => setFunding(rows.filter((_, j) => j !== i))}><Trash2 size={15} /></Button></td>
+                    </tr>))}</tbody>
+                  <tfoot className="border-t-2 border-slate-200 font-semibold"><tr>
+                    <td className="px-3 py-2" colSpan={2}>Total {sumFunding !== total && <span className="font-normal text-red-700">(harus {rp(total)})</span>}</td>
+                    <td className={cn('px-3 py-2 text-right tabular-nums', sumFunding !== total ? 'text-red-700' : 'text-green-700')}>{rp(sumFunding)}</td><td />
+                  </tr></tfoot>
+                </table></div>
+              )}
+              <Button className="mt-2" size="sm" variant="outline" onClick={() => setFunding([...rows, { budget_line_id: '', amount: Math.max(0, total - sumFunding) }])}><Plus size={14} />Tambah baris</Button>
+            </Card>
+          </>)}
         </div>
 
-        <div className="mt-5 border-t border-slate-200 pt-4">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-navy-900">Sumber dana</h3>
-            <Button size="sm" variant="outline" disabled={!contract || total <= 0} onClick={autoSplit}><Wand2 size={14} />Bagi otomatis sesuai sisa pagu</Button>
+        {pkg && view && step < 2 && (
+          <div className={cn('lg:sticky lg:top-0 lg:h-[calc(100vh-12rem)]',
+            'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-16 max-lg:z-40 max-lg:rounded-t-2xl max-lg:bg-slate-900/40 max-lg:pt-2', !sheet && 'max-lg:hidden')}>
+            <PackagePreview r={pkg} view={view} onView={setView} onClose={() => setSheet(false)} />
           </div>
-          {!rows.length && <p className="text-sm text-slate-500">Belum dibagi. Gunakan pembagian otomatis (DIPA dulu, RM → PNBP → BLU) atau tambah baris.</p>}
-          {!!rows.length && (
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Baris anggaran</th><th className="px-3 py-2 text-right">Sisa pagu realisasi</th><th className="px-3 py-2 text-right">Nilai</th><th /></tr></thead>
-              <tbody>{rows.map((r, i) => (
-                <tr key={i} className="border-t border-slate-100">
-                  <td className="px-3 py-1.5">
-                    <Select aria-label="Baris anggaran" value={r.budget_line_id} onChange={(e) => setFunding(rows.map((x, j) => (j === i ? { ...x, budget_line_id: e.target.value } : x)))}>
-                      <option value="">— Pilih —</option>
-                      {lines.data?.filter((l) => l.id === r.budget_line_id || !used.has(l.id)).map((l) => <option key={l.id} value={l.id}>{budgetLabel(l)}</option>)}
-                    </Select>
-                  </td>
-                  <td className={cn('px-3 py-1.5 text-right tabular-nums', r.budget_line_id && ok(r.amount) && r.amount > remaining(r.budget_line_id) && 'text-red-700')}>{r.budget_line_id ? rp(remaining(r.budget_line_id)) : '—'}</td>
-                  <td className="px-3 py-1.5"><RupiahInput aria-label="Nilai sumber dana" value={ok(r.amount) ? r.amount : null} onChange={(n) => setFunding(rows.map((x, j) => (j === i ? { ...x, amount: n ?? NaN } : x)))} /></td>
-                  <td className="px-1 text-right"><Button size="icon" variant="ghost" aria-label="Hapus baris" title="Hapus baris" onClick={() => setFunding(rows.filter((_, j) => j !== i))}><Trash2 size={15} /></Button></td>
-                </tr>))}</tbody>
-              <tfoot className="border-t-2 border-slate-200 font-semibold"><tr>
-                <td className="px-3 py-2" colSpan={2}>Total {sumFunding !== total && <span className="font-normal text-red-700">(harus {rp(total)})</span>}</td>
-                <td className={cn('px-3 py-2 text-right tabular-nums', sumFunding !== total && 'text-red-700')}>{rp(sumFunding)}</td><td />
-              </tr></tfoot>
-            </table>
-          )}
-          <Button className="mt-2" size="sm" variant="outline" onClick={() => setFunding([...rows, { budget_line_id: '', amount: Math.max(0, total - sumFunding) }])}><Plus size={14} />Tambah baris</Button>
+        )}
+      </div>
+
+      <div className="sticky bottom-0 z-30 -mx-3 mt-4 flex flex-col gap-2 border-t border-slate-200 bg-white px-3 py-3 shadow-[0_-4px_12px_rgba(15,23,42,0.06)] sm:-mx-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <p className="text-sm text-slate-600">{hint}</p>
+        <div className="flex gap-2 [&>button]:flex-1 sm:[&>button]:flex-none">
+          <Button variant="outline" onClick={() => (step > first ? setStep(step - 1) : onClose())}>{step > first ? '← Kembali' : 'Batal'}</Button>
+          {step < 2 ? <Button onClick={() => setStep(step + 1)}>Lanjut: {STEPS[step + 1]} →</Button>
+            : <Button disabled={busy || !ready} onClick={save}>{busy ? 'Menyimpan…' : bill ? 'Simpan perubahan' : 'Simpan draf tagihan'}</Button>}
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </div>
   );
 }
 
