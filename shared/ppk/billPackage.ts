@@ -147,6 +147,8 @@ export interface BillPackageResult {
   /** Halaman hasil pindai yang teksnya dibaca AI atas permintaan staf. */
   ai_pages: ScannedPages[];
   docs: PackageDoc[];
+  /** Semua PDF yang diunggah (pages 0 = tidak bisa dibuka), agar staf bisa memastikan berkasnya benar. */
+  files: Array<{ name: string; pages: number }>;
   /** File yang tidak bisa dibuka (rusak atau terkunci). */
   unread: string[];
   scanned: ScannedPages[];

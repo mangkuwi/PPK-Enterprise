@@ -176,6 +176,7 @@ async function analyze(s: PpkStore, actor: Actor, token: string, cache: Cached):
     const d = p.docs.find((x) => x.kind === kind);
     return d ? [{ field, label: SOURCE_FIELD_LABEL[field], doc: d.label, file: d.file, pages: d.pages }] : [];
   });
-  return { token, sources, ai_pages: cache.ai, docs: p.docs, unread, scanned: p.scanned, values, contract_label: contract ? `${contract.contract_number} · ${contract.vendor_name}` : null, checks,
+  const files = cache.pdfs.map((f) => ({ name: f.name, pages: pages.filter((x) => x.file === f.name).length }));
+  return { token, sources, ai_pages: cache.ai, docs: p.docs, files, unread, scanned: p.scanned, values, contract_label: contract ? `${contract.contract_number} · ${contract.vendor_name}` : null, checks,
     completeness: packageCompleteness(p.docs, REQUIRED_DOCS, p.scanned.length > 0) };
 }

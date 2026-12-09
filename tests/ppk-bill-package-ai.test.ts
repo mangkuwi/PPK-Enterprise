@@ -30,6 +30,7 @@ describe('baca halaman pindai dengan AI (atas pilihan staf)', () => {
   it('halaman pindai dibaca ulang dari teks salinan AI dan ditandai', async () => {
     const r = await readBillPackage(s, admin, fy, { filename: 'Invoice Periode September 2026.pdf', content: blankPdf() });
     expect(r.scanned).toEqual([{ file: 'Invoice Periode September 2026.pdf', pages: [1] }]);
+    expect(r.files).toEqual([{ name: 'Invoice Periode September 2026.pdf', pages: 1 }]);
     expect((await packagePdf(s, admin, r.token, 'Invoice Periode September 2026.pdf')).data.length).toBeGreaterThan(100);
 
     const sent: string[] = [];
