@@ -1,10 +1,20 @@
 {
   "extraKnownMarketplaces": {
     "anti-slop": {
-      "source": { "source": "github", "repo": "miqdadbadjuber/anti-slop" }
+      "source": {
+        "source": "github",
+        "repo": "miqdadbadjuber/anti-slop"
+      }
+    },
+    "diagram-design": {
+      "source": {
+        "source": "github",
+        "repo": "cathrynlavery/diagram-design"
+      }
     }
   },
   "enabledPlugins": {
-    "antislop@anti-slop": true
+    "antislop@anti-slop": true,
+    "diagram-design@diagram-design": true
   }
 }
