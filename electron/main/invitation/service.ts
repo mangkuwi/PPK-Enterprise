@@ -4,7 +4,7 @@ import type { DB } from '../db';
 import type { Actor } from '@shared/numbering';
 import type { DocStatus } from '@shared/types';
 import { DEFAULT_SETTINGS, layoutFromSettings } from '@shared/settings';
-import { INVITATION_KEY, cleanGroups, nameMatches, outputs, parafRows, parseInvitation, sameForm, validateInvitation, type InvitationForm, type SignKind, type Signoff, type UndanganDetail, type UndanganSummary } from '@shared/invitation';
+import { INVITATION_KEY, canSignInvitation, cleanGroups, outputs, parafRows, parseInvitation, sameForm, validateInvitation, type InvitationForm, type SignKind, type Signoff, type UndanganDetail, type UndanganSummary } from '@shared/invitation';
 import * as repo from '../repo';
 import { audit } from '../numbering/audit';
 import { getRegister } from '../numbering/registers';
@@ -30,7 +30,7 @@ export function listInvitations(db: DB, me: { id: string; isPpk: boolean } | nul
     if (me && r.status === 'review') {
       const done = validSignoffs(db, r.id);
       if (parafRows(f).some((p) => p.user_id === me.id) && !done.some((x) => x.kind === 'paraf' && x.user_id === me.id)) menunggu = 'paraf';
-      else if (me.isPpk) menunggu = 'ttd';
+      else if (f.penanda_user_id ? f.penanda_user_id === me.id : me.isPpk) menunggu = 'ttd';
     }
     return [{ ...r, judul: f.judul, tanggal: [...f.jadwal.map((j) => j.tanggal)].sort()[0] ?? '', menunggu }];
   });
@@ -114,16 +114,19 @@ export function parafInvitation(db: DB, actor: Actor, id: string, forUserId: str
   return getInvitation(db, id);
 }
 
-/** Persetujuan Pejabat PPK: semua paraf elektronik lengkap → tanda tangan (tersimpan/basah), nomor terbit, surat Final. isPpk dicek pemanggil (peran PPK). */
+/** Persetujuan penanda tangan (Pejabat PPK, atau akun lain yang dipilih di surat): semua paraf elektronik lengkap → tanda tangan (tersimpan/basah), nomor terbit, surat Final. isPpk dicek pemanggil (peran PPK). */
 export function approveInvitation(db: DB, actor: Actor, id: string, mode: 'tersimpan' | 'basah', isPpk: boolean): UndanganDetail {
-  if (!isPpk) throw new Error('Hanya Pejabat PPK yang dapat menyetujui dan menandatangani surat.');
   db.transaction(() => {
     const d = getInvitation(db, id);
     if (d.document.status !== 'review') throw new Error('Surat harus diajukan ke PPK (Dalam Pemeriksaan) sebelum disetujui.');
     if (!d.number) throw new Error('Surat belum bernomor. Pilih nomor dari Bank Nomor.');
     const missing = parafRows(d.form).filter((p) => p.user_id && !d.signoffs.some((x) => x.kind === 'paraf' && x.user_id === p.user_id)).map((p) => p.nama.trim());
     if (missing.length) throw new Error(`Paraf belum lengkap: ${missing.join(', ')}.`);
-    if (!nameMatches(d.form.penanda_nama, actor.name)) throw new Error(`Nama penanda tangan di surat (${d.form.penanda_nama}) bukan nama akun Anda (${actor.name}). Kembalikan surat agar staf memperbaikinya.`);
+    if (!canSignInvitation(d.form, actor, isPpk)) {
+      if (d.form.penanda_user_id) throw new Error(`Surat ini ditandatangani ${d.form.penanda_nama.trim()}. Hanya akun tersebut yang dapat menyetujuinya.`);
+      if (!isPpk) throw new Error('Hanya Pejabat PPK yang dapat menyetujui dan menandatangani surat.');
+      throw new Error(`Nama penanda tangan di surat (${d.form.penanda_nama}) bukan nama akun Anda (${actor.name}). Kembalikan surat agar staf memperbaikinya.`);
+    }
     const sp = mode === 'tersimpan' ? activeSpecimen(db, actor.id, 'ttd') : null;
     if (mode === 'tersimpan' && !sp) throw new Error('Anda belum menyimpan gambar tanda tangan. Unggah di Pengaturan → Paraf & Tanda Tangan, atau pilih tanda tangan basah.');
     const h = hashOf(db, id);

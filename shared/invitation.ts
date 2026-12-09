@@ -19,6 +19,8 @@ export interface InvitationForm {
   agenda: string[];
   penerima: PenerimaGroup[]; penerima_di: 'lampiran' | 'badan'; judul_daftar: string;
   penanda_jabatan: string; penanda_nama: string;
+  /** Akun penanda tangan bila bukan Pejabat PPK (mis. pejabat/staf lain); kosong = Pejabat PPK. Opsional: data lama tidak memilikinya. */
+  penanda_user_id?: string | null;
   paraf: ParafRow[];
   salinan_konsep: boolean; salinan_bersih: boolean; lampiran_jadwal: boolean;
 }
@@ -198,6 +200,10 @@ export const parafRows = (f: InvitationForm) => f.paraf.filter((p) => p.nama.tri
 
 /** '9.00' → '09:00' (format jam Agenda). */
 export const agendaTime = (t: string) => { const m = /^(\d{1,2})[.:](\d{2})$/.exec(t.trim()); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : ''; };
+
+/** Siapa boleh menyetujui + menandatangani: akun yang dipilih sebagai penanda tangan, atau (bila tidak dipilih) Pejabat PPK yang namanya tercetak di surat. */
+export const canSignInvitation = (f: InvitationForm, me: { id: string; name: string } | null, isPpk: boolean) =>
+  !!me && (f.penanda_user_id ? f.penanda_user_id === me.id : isPpk && nameMatches(f.penanda_nama, me.name));
 
 /** Nama di surat boleh bergelar: cocok bila memuat nama akun (huruf/angka saja, tanpa beda besar-kecil). */
 export const nameMatches = (printed: string, account: string) => {

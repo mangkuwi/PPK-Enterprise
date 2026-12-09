@@ -23,6 +23,7 @@ Menu **Administrasi Dokumen → Surat Undangan** (`/undangan`). Surat dibuat dar
 - Spesimen: Pengaturan → Paraf & Tanda Tangan. Tiap pengguna mengunggah paraf/tanda tangannya sendiri (PNG/JPG ≤ 1 MB). Ganti = spesimen lama dicabut; tidak pernah dihapus.
 - Baris paraf yang namanya cocok dengan akun ditautkan ke akun itu. Setelah "Ajukan ke PPK", setiap akun tertaut membubuhkan parafnya ("Bubuhkan paraf saya"). Baris tanpa akun = paraf basah.
 - Pejabat PPK (peran PPK, nama akun cocok dengan nama penanda tangan) menyetujui dengan tanda tangan tersimpan atau tanda tangan basah, atau mengembalikan ke draf dengan catatan.
+- Penanda tangan fleksibel (2026-12-09, tanpa migrasi): di tab penanda tangan bisa dipilih akun lain selain PPK (`penanda_user_id` di isian). Bila dipilih, hanya akun itu yang menyetujui/menandatangani dan tautan WhatsApp dikirim ke nomornya; bila kosong, tetap Pejabat PPK seperti sebelumnya.
 - Gambar paraf hanya di salinan konsep; tanda tangan PPK di konsep dan bersih. Tanpa cap/stempel.
 - Paraf/persetujuan terikat pada isi surat (hash). Mengubah isi atau mengembalikan ke draf membatalkannya; semua tercatat (append-only + audit).
 - "Kirim tautan ke PPK" membuka WhatsApp ke nomor PPK dengan tautan LAN surat (Akses dari HP / Browser harus menyala).
