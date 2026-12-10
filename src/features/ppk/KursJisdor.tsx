@@ -18,15 +18,15 @@ export function KursJisdor({ canRefresh, canSet }: { canRefresh: boolean; canSet
   const has = !!(d?.rate && d.date);
   return (
     <details className="group relative ml-auto shrink-0">
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl bg-white/10 px-2.5 py-1.5 leading-tight ring-1 ring-white/20 backdrop-blur-sm transition hover:bg-white/15 md:gap-2.5 md:px-3 [&::-webkit-details-marker]:hidden"
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-2.5 py-1.5 leading-tight shadow-[0_8px_20px_-8px_rgba(16,185,129,0.9)] ring-1 ring-emerald-200/70 transition hover:brightness-110 md:gap-2.5 md:px-3 [&::-webkit-details-marker]:hidden"
         title="Kurs JISDOR Bank Indonesia (klik untuk rincian)">
-        <span className="hidden h-8 w-8 place-items-center rounded-lg bg-emerald-400/20 text-emerald-300 ring-1 ring-emerald-300/30 sm:grid"><DollarSign size={17} aria-hidden /></span>
+        <span className="hidden h-8 w-8 place-items-center rounded-lg bg-white text-emerald-600 sm:grid"><DollarSign size={17} aria-hidden /></span>
         <span className="text-right sm:text-left">
-          <span className="block text-[10px] font-semibold uppercase tracking-wider text-blue-200">Kurs JISDOR<span className="max-sm:hidden"> · USD</span></span>
-          <b className="block text-sm tabular-nums text-white">{has ? formatKurs(d!.rate!) : k.loading ? 'Memuat…' : 'Belum ada'}</b>
+          <span className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-50">Kurs JISDOR<span className="max-sm:hidden"> · USD</span></span>
+          <b className="block text-base tabular-nums text-white drop-shadow-sm">{has ? formatKurs(d!.rate!) : k.loading ? 'Memuat…' : 'Belum ada'}</b>
         </span>
-        {has && <span className="hidden border-l border-white/20 pl-2.5 text-[11px] text-blue-100 lg:block">per 1 USD<br />{formatDateID(d!.date!)}</span>}
-        <ChevronDown size={14} className="hidden text-blue-200 transition group-open:rotate-180 sm:block" aria-hidden />
+        {has && <span className="hidden border-l border-white/40 pl-2.5 text-[11px] text-emerald-50 lg:block">per 1 USD<br />{formatDateID(d!.date!)}</span>}
+        <ChevronDown size={14} className="hidden text-white transition group-open:rotate-180 sm:block" aria-hidden />
       </summary>
       <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-16 max-sm:w-auto bg-white p-3 text-sm text-slate-700 shadow-xl ring-1 ring-slate-200">
         <div className="font-semibold text-navy-900">Kurs JISDOR (Bank Indonesia)</div>
