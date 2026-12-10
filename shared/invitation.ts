@@ -181,7 +181,9 @@ export function parseInvitation(json: unknown): InvitationForm | null {
 }
 
 /** menunggu: tindakan yang menunggu pengguna yang sedang masuk (paraf / tanda tangan PPK). */
-export interface UndanganSummary { id: string; title: string; letter_number: string; doc_date: string; status: DocStatus; updated_at: string; judul: string; tanggal: string; menunggu: 'paraf' | 'ttd' | null }
+export interface UndanganSummary { id: string; title: string; letter_number: string; doc_date: string; status: DocStatus; updated_at: string; judul: string; tanggal: string; menunggu: 'paraf' | 'ttd' | null; /** nama baris paraf yang belum diparaf (hanya surat Dalam Pemeriksaan) */ paraf_kurang: string[] }
+/** tersimpan = spesimen TTD aktif; gambar = digambar saat itu (mouse/jari); basah = cetak lalu tanda tangan tangan. */
+export type ApproveMode = 'tersimpan' | 'gambar' | 'basah';
 export type SignKind = 'paraf' | 'ttd' | 'ttd_basah';
 /** by: akun yang membubuhkan atas nama pemilik paraf (administrator); kosong bila dibubuhkan sendiri. */
 export interface Signoff { user_id: string; user_name: string; kind: SignKind; created_at: string; by?: string }

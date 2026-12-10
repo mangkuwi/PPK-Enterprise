@@ -30,6 +30,18 @@ export function uploadSpecimen(db: DB, actor: Actor, kind: 'paraf' | 'ttd', data
   return { id, user_id: actor.id, user_name: actor.name, kind, created_at: ts };
 }
 
+/** TTD gambar manual (mouse/jari) saat menyetujui surat. simpan: jadi TTD tersimpan baru (yang lama nonaktif).
+ *  Tanpa simpan: disimpan sebagai spesimen yang langsung nonaktif, hanya untuk surat ini (tanpa migrasi; tabel sudah ada). */
+export function drawnSpecimen(db: DB, actor: Actor, dataUrl: string, simpan: boolean): string {
+  if (simpan) return uploadSpecimen(db, actor, 'ttd', dataUrl).id;
+  const { mime, img, sha } = checkImage(dataUrl);
+  const id = randomUUID(); const ts = new Date().toISOString();
+  db.prepare("INSERT INTO signature_specimens (id, user_id, user_name, kind, mime, image, sha256, created_at, revoked_at, revoked_by, revoked_reason) VALUES (?,?,?,'ttd',?,?,?,?,?,?,'TTD gambar manual sekali pakai')")
+    .run(id, actor.id, actor.name, mime, img.data, sha, ts, ts, actor.name);
+  audit(db, actor, 'signature.draw', 'signature', id, { kind: 'ttd', sha256: sha });
+  return id;
+}
+
 /** Spesimen aktif milik pengguna sendiri, dengan gambar untuk pratinjau. */
 export function mySpecimens(db: DB, actor: Actor): Specimen[] {
   return (db.prepare('SELECT id, user_id, user_name, kind, mime, image, created_at FROM signature_specimens WHERE user_id=? AND revoked_at IS NULL').all(actor.id) as Array<Specimen & { mime: string; image: Uint8Array }>)

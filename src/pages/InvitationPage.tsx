@@ -15,6 +15,7 @@ import { ZoomButton } from '@/features/zoom/ZoomButton';
 import { cn } from '@/lib/utils';
 import { DraftBanner, useUnsavedDraft } from '@/hooks/useUnsavedDraft';
 import { api, isWeb } from '@/services/api';
+import { SignChoice } from '@/features/signature/SignChoice';
 import { renderPages } from '@/features/importer/ReportDialog';
 import { jakartaToday, formatDateID } from '@shared/date';
 import {
@@ -392,8 +393,8 @@ function Workspace({ id }: { id: string | null }) {
               <Field label="Nama penanda tangan (boleh bergelar)" required><Input value={f.penanda_nama} onChange={(e) => set({ penanda_nama: e.target.value })} /></Field>
             </div>
             <p className="text-xs text-slate-500">{f.penanda_user_id
-              ? `Surat ini ditandatangani ${f.penanda_nama.trim() || 'akun yang dipilih'}, bukan Pejabat PPK. Gambar tanda tangan masuk otomatis setelah semua paraf lengkap dan ${f.penanda_nama.trim() || 'penanda tangan'}, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan" (ia perlu mengunggah gambar tanda tangan di Paraf & Tanda Tangan).`
-              : `Tanda tangan ${f.penanda_nama.trim() || 'Pejabat PPK'} tidak dipasang saat menyusun surat. Gambar tanda tangan masuk otomatis setelah semua paraf lengkap dan Pejabat PPK, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan". Nama di sini harus sama dengan nama akun Pejabat PPK. Pilih akun lain di atas bila surat ditandatangani pejabat/staf selain PPK.`}</p>
+              ? `Surat ini ditandatangani ${f.penanda_nama.trim() || 'akun yang dipilih'}, bukan Pejabat PPK. Gambar tanda tangan masuk otomatis setelah semua paraf lengkap dan ${f.penanda_nama.trim() || 'penanda tangan'}, dari akunnya sendiri, menekan "Setujui & Tanda Tangani" (dengan tanda tangan tersimpan, atau digambar dengan mouse/jari).`
+              : `Tanda tangan ${f.penanda_nama.trim() || 'Pejabat PPK'} tidak dipasang saat menyusun surat. Gambar tanda tangan masuk otomatis setelah semua paraf lengkap dan Pejabat PPK, dari akunnya sendiri, menekan "Setujui & Tanda Tangani" (tanda tangan tersimpan atau digambar dengan mouse/jari). Nama di sini harus sama dengan nama akun Pejabat PPK. Pilih akun lain di atas bila surat ditandatangani pejabat/staf selain PPK.`}</p>
             <div>
               <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold uppercase text-slate-600">Tabel paraf</span>
                 <Button size="sm" variant="ghost" onClick={() => set({ paraf: [...f.paraf, { nama: '', jabatan: '' }] })}><Plus size={14} />Tambah baris</Button></div>
@@ -530,12 +531,11 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
         {!inTable && <>Anda masuk sebagai <b>{actor?.name ?? 'tamu'}</b>, yang tidak ada di tabel paraf. </>}
         Menunggu paraf: <b>{others.map((p) => p.nama.trim()).join(', ')}</b>. Paraf elektronik dibubuhkan pemilik akunnya: minta mereka membuka surat ini lalu menekan "Bubuhkan paraf saya".
         {canProxy && ' Sebagai administrator, Anda juga dapat membubuhkan paraf tersimpan mereka dengan tombol di baris namanya (tercatat atas nama Anda di log audit). Tombol tidak muncul bila staf itu belum mengunggah gambar paraf.'}</p>}
-      <p className="text-xs text-slate-500">{d.signoffs.some((x) => x.kind !== 'paraf') ? `Surat sudah disetujui ${who}.` : `Tanda tangan ${d.form.penanda_nama.trim() || 'Pejabat PPK'} masuk otomatis setelah semua paraf lengkap dan ${who}, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan".`}</p>
+      <p className="text-xs text-slate-500">{d.signoffs.some((x) => x.kind !== 'paraf') ? `Surat sudah disetujui ${who}.` : `Tanda tangan ${d.form.penanda_nama.trim() || 'Pejabat PPK'} masuk otomatis setelah semua paraf lengkap dan ${who}, dari akunnya sendiri, menekan "Setujui & Tanda Tangani" (tanda tangan tersimpan atau digambar dengan mouse/jari).`}</p>
+      {review && isSigner && <div className="max-w-md border-t border-slate-100 pt-3">
+        <SignChoice busy={busy} onApprove={(mode, drawn) => run(() => api.undangan.approve(id, mode, drawn), mode === 'basah' ? 'Disetujui. Cetak lalu tanda tangani basah. Agenda dibuat.' : 'Disetujui dan ditandatangani. Nomor terbit; agenda dibuat.')} />
+      </div>}
       {review && <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
-        {isSigner && <>
-          <Button size="sm" disabled={busy} onClick={() => run(() => api.undangan.approve(id, 'tersimpan'), 'Disetujui dan ditandatangani. Nomor terbit; agenda dibuat.')}>Setujui dengan tanda tangan tersimpan</Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.undangan.approve(id, 'basah'), 'Disetujui. Cetak lalu tanda tangani basah. Agenda dibuat.')}>Setujui, tanda tangan basah</Button>
-        </>}
         <Input className="h-8 max-w-xs text-xs" placeholder="Catatan bila dikembalikan" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Catatan pengembalian" />
         <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.undangan.setStatus(id, 'draft', reason), 'Surat dikembalikan ke draf; paraf gugur.').then(() => setReason(''))}>{isSigner ? 'Kembalikan' : 'Tarik ke draf'}</Button>
       </div>}
