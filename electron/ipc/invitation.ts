@@ -73,9 +73,10 @@ export function registerInvitationHandlers() {
     await ppkAudit(s, a, 'ppk.phone.set', 'user', user_id, { phone: e164 });
     return true;
   });
-  handle('undangan:approve', z.object({ id: S.id, mode: z.enum(['tersimpan', 'basah']) }), async ({ id, mode }) => {
+  // gambar: TTD digambar dengan mouse/jari (PNG dari kanvas, batas ukuran sama dengan unggah spesimen).
+  handle('undangan:approve', z.object({ id: S.id, mode: z.enum(['tersimpan', 'gambar', 'basah']), data_url: z.string().max(1_500_000).optional(), simpan: z.boolean().default(false) }), async ({ id, mode, data_url, simpan }) => {
     const a = actor(); const acc = await signer(a);
-    const d = inv.approveInvitation(db(), a, id, mode, acc.role === 'ppk');
+    const d = inv.approveInvitation(db(), a, id, mode, acc.role === 'ppk', data_url ? { data_url, simpan } : null);
     const warning = await agendaStep(() => agendasFromInvitation(ppkStore(db()), a, d), 'dibuat');
     return { ...d, warning };
   });

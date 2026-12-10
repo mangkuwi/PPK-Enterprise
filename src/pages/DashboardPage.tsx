@@ -19,6 +19,7 @@ import { taskStats } from '@shared/ppk/tasks';
 import { timeAgo, type ActivityKind } from '@shared/ppk/activity';
 import { formatRupiah } from '@shared/ppk/money';
 import { MONTH_LABEL } from '@shared/ppk/forecast';
+import { ExecutiveDashboard } from './ExecutiveDashboard';
 import networkAccent from '@/assets/branding/aksen-jaringan-indonesia.svg';
 
 /** Jam WIB 'HH:MM', diperbarui tiap 30 detik. */
@@ -326,12 +327,24 @@ export default function DashboardPage() {
   const week = calendarDays('minggu', today).reduce((n, d) => n + (agendaDays.get(d) ?? 0), 0);
   const year = dashboardYear(o.budget.data ?? [], Number(today.slice(0, 4)));
   const total = o.budget.data ? programProgress(o.budget.data, year).total : null;
-  const unpaid = o.bills.data?.filter((b) => b.paid < b.total).length ?? null;
+  const unpaidBills = o.bills.data?.filter((b) => b.paid < b.total);
+  const unpaid = unpaidBills?.length ?? null;
+  // Pejabat PPK melihat dashboard eksekutif; pilihan "Dashboard staf" diingat di perangkat ini.
+  const [staffView, setStaffView] = useState(() => localStorage.getItem('ppk-dashboard') === 'staf');
+  const showView = (staf: boolean) => { localStorage.setItem('ppk-dashboard', staf ? 'staf' : 'eksekutif'); setStaffView(staf); };
+
+  if (access?.role === 'ppk' && !staffView) return <ExecutiveDashboard onStaffView={() => showView(true)} d={{
+    name: actor?.name, today, now, year, total: total ? { billed: total.billed, pagu: total.pagu, pct: total.pct } : null,
+    unpaid: unpaidBills ? { count: unpaidBills.length, sum: unpaidBills.reduce((n, b) => n + b.total - b.paid, 0) } : null,
+    contracts: o.contracts.data?.length ?? null,
+    agendas: [...todayList, ...(h?.upcoming ?? [])].filter((a) => a.status !== 'dibatalkan' && a.status !== 'selesai')
+  }} />;
 
   return (
     // Latar biru lembut berbercak buram: kartu kaca di atasnya jadi terlihat tembus pandang.
     <Page className="bg-[#eef3fb] bg-[radial-gradient(40rem_30rem_at_0%_0%,rgba(56,189,248,0.35),transparent_70%),radial-gradient(45rem_35rem_at_100%_20%,rgba(37,99,235,0.28),transparent_70%),radial-gradient(40rem_30rem_at_40%_100%,rgba(99,102,241,0.22),transparent_70%)] bg-fixed">
       <PpkGate>{null}</PpkGate>
+      {access?.role === 'ppk' && <button type="button" onClick={() => showView(false)} className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[#0a1530] px-3 py-1.5 text-xs font-semibold text-[#e9cf8a]"><FileSignature size={14} />Kembali ke Dashboard Eksekutif PPK</button>}
       {o.error && <div className="mb-3 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800" role="alert">{o.error}</div>}
 
       {/* Bento grid: satu grid 12 kolom (6 di tablet, 2 di HP: angka ringkas 2x2, panel selebar layar); ubin besar = isi utama, ubin kecil = angka ringkas.

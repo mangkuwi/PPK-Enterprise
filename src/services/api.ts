@@ -24,7 +24,7 @@ import type { ActivityItem } from '@shared/ppk/activity';
 import type { AgendaMessage } from '@shared/ppk/agendaMessage';
 import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryRow, AgendaHome, AgendaInput, InboxCategory, InvitationDetail, InvitationFile, InvitationRow, InvitationStatus } from '@shared/ppk/agenda';
 import type { DeliveryLog, Recipient } from '@shared/whatsapp';
-import type { BankSignature, InvitationForm, PenerimaGroup, Specimen, UndanganDetail, UndanganSummary } from '@shared/invitation';
+import type { ApproveMode, BankSignature, InvitationForm, PenerimaGroup, Specimen, UndanganDetail, UndanganSummary } from '@shared/invitation';
 import type { ZoomMeeting, ZoomMeetingInput } from '@shared/zoom';
 import type { BaDetail, BaForm, BaSummary, SlaTabel } from '@shared/beritaAcara';
 
@@ -194,7 +194,7 @@ export const api = {
     cancel: (id: string, reason: string) => call<UndanganDetail & { warning: string | null }>('undangan:cancel', { id, reason }),
     paraf: (id: string, user_id?: string) => call<UndanganDetail>('undangan:paraf', { id, user_id }),
     savePpkPhone: (user_id: string, phone: string, doc_id?: string) => call<boolean>('undangan:savePpkPhone', { user_id, phone, doc_id }),
-    approve: (id: string, mode: 'tersimpan' | 'basah') => call<UndanganDetail & { warning: string | null }>('undangan:approve', { id, mode }),
+    approve: (id: string, mode: ApproveMode, drawn?: { data_url: string; simpan: boolean }) => call<UndanganDetail & { warning: string | null }>('undangan:approve', { id, mode, ...drawn }),
     ppkContacts: (doc_id?: string) => call<Array<{ id: string; name: string; phone: string | null }>>('undangan:ppkContacts', { doc_id }),
     duplicate: (id: string) => call<UndanganDetail>('undangan:duplicate', { id }),
     clearAll: () => call<{ documents: number; backup: string }>('undangan:clearAll', { confirm: 'HAPUS' }),

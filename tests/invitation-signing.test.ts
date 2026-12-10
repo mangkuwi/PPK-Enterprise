@@ -171,6 +171,28 @@ describe('paraf & tanda tangan elektronik', () => {
     expect(media(id)).toEqual(['word/media/sig-p0.png']);
   });
 
+  it('TTD gambar manual: sekali pakai (TTD tersimpan tidak berubah) atau disimpan jadi TTD tersimpan baru; daftar menyebut paraf yang kurang', () => {
+    const reg = getRegister(db, 'SURAT_KELUAR').id;
+    const [n1, n2] = generateBatch(db, admin, { register_id: reg, number_date: '2026-12-01', quantity: 2 }).records;
+    const id1 = saveInvitation(db, budi, { form: form(), number_record_id: n1.id }).document.id;
+    const id2 = saveInvitation(db, budi, { form: form({ judul: 'Rapat Dua' }), number_record_id: n2.id }).document.id;
+    uploadSpecimen(db, budi, 'paraf', png());
+    setInvitationStatus(db, budi, id1, 'review'); setInvitationStatus(db, budi, id2, 'review');
+    const waiting = listInvitations(db, { id: ppk.id, isPpk: true }).find((x) => x.id === id1)!;
+    expect(waiting).toMatchObject({ menunggu: 'ttd', paraf_kurang: ['Budi'] });
+    parafInvitation(db, budi, id1); parafInvitation(db, budi, id2);
+    expect(listInvitations(db, { id: ppk.id, isPpk: true }).find((x) => x.id === id1)!.paraf_kurang).toEqual([]);
+    expect(err(() => approveInvitation(db, ppk, id1, 'gambar', true))).toMatch(/Gambar tanda tangan dulu/);
+    expect(err(() => approveInvitation(db, ppk, id1, 'gambar', true, { data_url: 'data:text/plain;base64,AA==', simpan: false }))).toMatch(/PNG atau JPG/);
+    const d1 = approveInvitation(db, ppk, id1, 'gambar', true, { data_url: png(60, 20), simpan: false });
+    expect(d1.document.status).toBe('final');
+    expect(d1.signoffs.map((x) => x.kind)).toEqual(['paraf', 'ttd']);
+    expect(media(id1)).toContain('word/media/sig-ttd.png');
+    expect(mySpecimens(db, ppk).filter((x) => x.kind === 'ttd')).toEqual([]);
+    approveInvitation(db, ppk, id2, 'gambar', true, { data_url: png(80, 20), simpan: true });
+    expect(mySpecimens(db, ppk).filter((x) => x.kind === 'ttd')).toHaveLength(1);
+  });
+
   it('kalender .ics: satu acara per tanggal, zona waktu surat', () => {
     const ics = icsFor(form(), '0901/SRT');
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);

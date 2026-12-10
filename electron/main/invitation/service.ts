@@ -4,13 +4,14 @@ import type { DB } from '../db';
 import type { Actor } from '@shared/numbering';
 import type { DocStatus } from '@shared/types';
 import { DEFAULT_SETTINGS, layoutFromSettings } from '@shared/settings';
-import { INVITATION_KEY, canSignInvitation, cleanGroups, outputs, parafRows, parseInvitation, sameForm, validateInvitation, type InvitationForm, type SignKind, type Signoff, type UndanganDetail, type UndanganSummary } from '@shared/invitation';
+import { INVITATION_KEY, canSignInvitation, cleanGroups, outputs, parafRows, parseInvitation, sameForm, validateInvitation, type ApproveMode, type InvitationForm, type SignKind, type Signoff, type UndanganDetail, type UndanganSummary } from '@shared/invitation';
 import * as repo from '../repo';
 import { audit } from '../numbering/audit';
 import { getRegister } from '../numbering/registers';
 import { assignNumber, getRecord, linkDocument, recordForDocument, releaseNumber } from '../numbering/records';
 import { onDocumentDeleting, onDocumentStatus } from '../numbering/integration';
 import { renditionFrom } from '../importer-service';
+import { drawnSpecimen } from './specimens';
 import { Zip } from '../ooxml/zip';
 import { buildInvitationDocx, type SignImage, type Signs } from './docx';
 import { trimSign } from './trim';
@@ -27,12 +28,14 @@ export function listInvitations(db: DB, me: { id: string; isPpk: boolean } | nul
     const f = parseInvitation(JSON.parse(form_values_json));
     if (!f) return [];
     let menunggu: UndanganSummary['menunggu'] = null;
+    let paraf_kurang: string[] = [];
     if (me && r.status === 'review') {
       const done = validSignoffs(db, r.id);
+      paraf_kurang = parafRows(f).filter((p) => p.user_id && !done.some((x) => x.kind === 'paraf' && x.user_id === p.user_id)).map((p) => p.nama.trim());
       if (parafRows(f).some((p) => p.user_id === me.id) && !done.some((x) => x.kind === 'paraf' && x.user_id === me.id)) menunggu = 'paraf';
       else if (f.penanda_user_id ? f.penanda_user_id === me.id : me.isPpk) menunggu = 'ttd';
     }
-    return [{ ...r, judul: f.judul, tanggal: [...f.jadwal.map((j) => j.tanggal)].sort()[0] ?? '', menunggu }];
+    return [{ ...r, judul: f.judul, tanggal: [...f.jadwal.map((j) => j.tanggal)].sort()[0] ?? '', menunggu, paraf_kurang }];
   });
 }
 
@@ -115,7 +118,8 @@ export function parafInvitation(db: DB, actor: Actor, id: string, forUserId: str
 }
 
 /** Persetujuan penanda tangan (Pejabat PPK, atau akun lain yang dipilih di surat): semua paraf elektronik lengkap → tanda tangan (tersimpan/basah), nomor terbit, surat Final. isPpk dicek pemanggil (peran PPK). */
-export function approveInvitation(db: DB, actor: Actor, id: string, mode: 'tersimpan' | 'basah', isPpk: boolean): UndanganDetail {
+export function approveInvitation(db: DB, actor: Actor, id: string, mode: ApproveMode, isPpk: boolean, drawn: { data_url: string; simpan: boolean } | null = null): UndanganDetail {
+  if (mode === 'gambar' && !drawn) throw new Error('Gambar tanda tangan dulu di kotak tanda tangan.');
   db.transaction(() => {
     const d = getInvitation(db, id);
     if (d.document.status !== 'review') throw new Error('Surat harus diajukan ke PPK (Dalam Pemeriksaan) sebelum disetujui.');
@@ -127,11 +131,11 @@ export function approveInvitation(db: DB, actor: Actor, id: string, mode: 'tersi
       if (!isPpk) throw new Error('Hanya Pejabat PPK yang dapat menyetujui dan menandatangani surat.');
       throw new Error(`Nama penanda tangan di surat (${d.form.penanda_nama}) bukan nama akun Anda (${actor.name}). Kembalikan surat agar staf memperbaikinya.`);
     }
-    const sp = mode === 'tersimpan' ? activeSpecimen(db, actor.id, 'ttd') : null;
+    const sp = mode === 'gambar' ? { id: drawnSpecimen(db, actor, drawn!.data_url, drawn!.simpan) } : mode === 'tersimpan' ? activeSpecimen(db, actor.id, 'ttd') : null;
     if (mode === 'tersimpan' && !sp) throw new Error('Anda belum menyimpan gambar tanda tangan. Unggah di Pengaturan → Paraf & Tanda Tangan, atau pilih tanda tangan basah.');
     const h = hashOf(db, id);
     db.prepare('INSERT INTO document_signoffs (id, document_id, user_id, user_name, kind, specimen_id, content_sha256, created_at) VALUES (?,?,?,?,?,?,?,?)')
-      .run(randomUUID(), id, actor.id, actor.name, mode === 'tersimpan' ? 'ttd' : 'ttd_basah', sp?.id ?? null, h, new Date().toISOString());
+      .run(randomUUID(), id, actor.id, actor.name, mode === 'basah' ? 'ttd_basah' : 'ttd', sp?.id ?? null, h, new Date().toISOString());
     rebuildDocx(db, id);
     repo.setDocumentStatus(db, id, 'final');
     onDocumentStatus(db, actor, id, 'final');
