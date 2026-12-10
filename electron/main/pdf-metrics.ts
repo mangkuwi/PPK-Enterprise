@@ -4,7 +4,7 @@ export interface PageMetrics { page: number; width: number; height: number; imag
 export interface LayoutFinding { level: 'info' | 'warn'; code: string; page: number | null; message: string }
 export interface LayoutReport { pages_original: number; pages_generated: number; findings: LayoutFinding[]; material: boolean }
 
-export async function extractMetrics(pdf: Uint8Array): Promise<PageMetrics[]> {
+export async function extractMetrics(pdf: Uint8Array, onPage?: (done: number, total: number) => void): Promise<PageMetrics[]> {
   // shortcut: pdfjs 6 butuh Promise.withResolvers (ada di Electron 33, tidak di Node 20 biasa/CI), hapus bila CI pindah ke Node 22.
   (Promise as any).withResolvers ??= () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
   const lib: any = await import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -24,6 +24,7 @@ export async function extractMetrics(pdf: Uint8Array): Promise<PageMetrics[]> {
       text.push({ str: String(it.str).trim(), x: t[4], y: vp.height - t[5], w: it.width, h: it.height });
     }
     out.push({ page: i, width: vp.width, height: vp.height, images: ops.fnArray.filter((f: number) => imgOps.has(f)).length, text });
+    onPage?.(i, doc.numPages);
   }
   await task.destroy();
   return out;

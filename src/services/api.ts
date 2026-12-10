@@ -76,6 +76,20 @@ function pickFile(accept: string): Promise<File | null> {
   });
 }
 
+/** Persen unggahan berkas mode web, dikirim sebagai event agar halaman bisa menampilkannya (fetch tidak punya kemajuan unggah). */
+export const UPLOAD_EVENT = 'ppk-upload-progress';
+function postWithProgress(headers: Record<string, string>, body: BodyInit): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/invoke-file');
+    for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
+    x.upload.onprogress = (e) => { if (e.lengthComputable) window.dispatchEvent(new CustomEvent(UPLOAD_EVENT, { detail: Math.round((e.loaded / e.total) * 100) })); };
+    x.onload = () => { try { resolve(JSON.parse(x.responseText)); } catch { reject(new Error('Jawaban server tidak valid.')); } };
+    x.onerror = () => reject(new Error('Jaringan terputus.'));
+    x.send(body as XMLHttpRequestBodyInit);
+  });
+}
+
 type WebReply = { ok: true; data: unknown } | { ok: false; error: string };
 async function webInvoke(channel: string, payload: unknown): Promise<WebReply> {
   const pick = PICK[channel];
@@ -88,8 +102,7 @@ async function webInvoke(channel: string, payload: unknown): Promise<WebReply> {
       Object.assign(headers, { 'X-Channel': channel, 'X-Payload': encodeURIComponent(JSON.stringify(payload ?? {})), 'X-File-Name': encodeURIComponent(file.name) });
       body = file;
     } else { headers['Content-Type'] = 'application/json'; body = JSON.stringify({ channel, payload }); }
-    const r = await fetch(file ? '/api/invoke-file' : '/api/invoke', { method: 'POST', credentials: 'same-origin', headers, body });
-    const res = (await r.json()) as WebReply & { download?: { url: string; name: string }; open?: string };
+    const res = (file ? await postWithProgress(headers, body) : await (await fetch('/api/invoke', { method: 'POST', credentials: 'same-origin', headers, body })).json()) as WebReply & { download?: { url: string; name: string }; open?: string };
     if (res.download) { const a = document.createElement('a'); a.href = res.download.url; a.download = res.download.name; document.body.append(a); a.click(); a.remove(); }
     if (res.open && !window.open(res.open, '_blank', 'noopener')) location.href = res.open;
     return res;
@@ -324,6 +337,7 @@ export const api = {
       payments: (fiscal_year_id: string) => call<PaymentRow[]>('ppk:bills:payments', { fiscal_year_id }),
       /** Pilih ZIP/PDF paket tagihan lalu baca isinya (tanpa AI/OCR); null bila batal. */
       readPackage: (fiscal_year_id: string) => call<BillPackageResult | null>('ppk:bills:readPackage', { fiscal_year_id }),
+      readProgress: () => call<{ file: number; files: number; page: number; pages: number } | null>('ppk:bills:readProgress', {}),
       packagePdf: (token: string, file: string) => call<{ data: string }>('ppk:bills:packagePdf', { token, file }),
       aiPage: (token: string, file: string, page: number, image: string) => call<BillPackageResult>('ppk:bills:aiPage', { token, file, page, image }),
       exportXlsx: (f: BillFilter & { fiscal_year_id: string; project?: string }) => call<SaveResult>('ppk:bills:export', f)

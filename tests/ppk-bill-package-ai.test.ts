@@ -3,7 +3,7 @@ import { openDatabase, type DB } from '../electron/main/db';
 import { runMigrations } from '../electron/main/migrations';
 import { seedDefaults } from '../electron/main/seed';
 import { sqliteStore, type PpkStore } from '../electron/main/ppk/store';
-import { packagePdf, readBillPackage, transcribePackagePages } from '../electron/main/ppk/billPackage';
+import { packagePdf, readBillPackage, readProgress, transcribePackagePages } from '../electron/main/ppk/billPackage';
 import { setPin } from '../electron/main/numbering/users';
 import type { Actor } from '@shared/numbering';
 
@@ -24,6 +24,18 @@ beforeEach(() => {
   admin = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
   setPin(db, admin, admin.id, '12345678');
   fy = (db.prepare('SELECT id FROM ppk_fiscal_years WHERE year = 2026').get() as { id: string }).id;
+});
+
+describe('kemajuan membaca paket', () => {
+  it('per berkas dan halaman selama dibaca, kosong lagi setelah selesai', async () => {
+    const seen: unknown[] = [];
+    const read = readBillPackage(s, admin, fy, { filename: 'a.pdf', content: blankPdf() });
+    let done = false; void read.finally(() => { done = true; });
+    while (!done) { const p = await readProgress(s, admin); if (p) seen.push(p); await new Promise((r) => setImmediate(r)); }
+    await read;
+    expect(seen[0]).toMatchObject({ file: 1, files: 1 });
+    expect(await readProgress(s, admin)).toBeNull();
+  });
 });
 
 describe('baca halaman pindai dengan AI (atas pilihan staf)', () => {

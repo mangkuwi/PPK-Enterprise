@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { PpkGate } from '@/features/ppk/PpkGate';
 import { ReasonDialog, RupiahInput, rp, useFiscalYears, useWarnings } from '@/features/ppk/inputs';
-import { api } from '@/services/api';
+import { api, UPLOAD_EVENT } from '@/services/api';
 import { RelatedDocs } from '@/features/ppk/RelatedDocs';
 import { Num } from '@/features/ppk/Num';
 import { ExportButton, ProjectFilter, SlashWrap, TBL } from '@/features/ppk/table';
@@ -214,14 +214,25 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
     if (r.values.contract_id && r.values.contract_id !== v.contract_id) setFunding([]);
     setView((cur) => cur ?? (r.docs.find((d) => d.pages.length) ? { file: r.docs.find((d) => d.pages.length)!.file, page: r.docs.find((d) => d.pages.length)!.pages[0] } : null));
   };
+  const [progress, setProgress] = useState<{ pct: number; text: string } | null>(null);
   const readPackage = async () => {
     setBusy(true);
+    // Unggahan (mode web) lalu pembacaan per halaman di server; persen ditanyakan berkala selama menunggu.
+    const onUpload = (e: Event) => { const pct = (e as CustomEvent<number>).detail; setProgress({ pct, text: pct < 100 ? `Mengunggah paket… ${pct}%` : 'Menyiapkan paket…' }); };
+    window.addEventListener(UPLOAD_EVENT, onUpload);
+    const poll = setInterval(() => {
+      api.ppk.bills.readProgress().then((p) => {
+        if (!p) return;
+        const pct = Math.min(99, Math.round(((p.file - 1 + (p.pages ? p.page / p.pages : 0)) / p.files) * 100));
+        setProgress({ pct, text: `Membaca berkas ${p.file} dari ${p.files}${p.pages ? `, halaman ${p.page} dari ${p.pages}` : ''}… ${pct}%` });
+      }).catch(() => undefined);
+    }, 700);
     try {
       const r = await api.ppk.bills.readPackage(fiscalYearId);
       if (!r) return;
       applyPackage(r); setChecked(new Set());
       toast(r.docs.length ? 'Paket terbaca. Periksa dokumen dan isian sebelum menyimpan.' : 'Tidak ada dokumen tagihan yang dikenali; isi manual.', r.docs.length ? 'success' : 'error');
-    } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+    } catch (e) { toast(errMsg(e), 'error'); } finally { clearInterval(poll); window.removeEventListener(UPLOAD_EVENT, onUpload); setProgress(null); setBusy(false); }
   };
   const set = <K extends keyof BillInput>(k: K, val: BillInput[K]) => setV((x) => ({ ...x, [k]: val }));
   const d = (k: 'bill_date' | 'received_date' | 'period_start' | 'period_end' | 'ba_date') => ({ value: v[k] ?? '', onChange: (e: { target: { value: string } }) => set(k, (e.target.value || null) as never) });
@@ -302,10 +313,18 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm text-slate-600">{pkg ? 'Ganti paket bila salah pilih.' : 'Punya paket tagihan dari penyedia (ZIP atau PDF)? Isian tagihan bisa dibaca dari teks dokumennya.'}</p>
                 <div className="flex gap-2">
-                  <Button size="sm" variant={pkg ? 'outline' : 'default'} disabled={busy} onClick={readPackage}><FileArchive size={14} />{busy ? 'Membaca…' : pkg ? 'Ganti paket' : 'Baca paket tagihan'}</Button>
+                  <Button size="sm" variant={pkg ? 'outline' : 'default'} disabled={busy} onClick={readPackage}><FileArchive size={14} />{busy ? `Membaca…${progress ? ` ${progress.pct}%` : ''}` : pkg ? 'Ganti paket' : 'Baca paket tagihan'}</Button>
                   {!pkg && <Button size="sm" variant="outline" onClick={() => setStep(1)}>Isi manual tanpa paket</Button>}
                 </div>
               </div>
+              {progress && (
+                <div className="mb-4" role="status" aria-live="polite">
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.pct} aria-label="Kemajuan membaca paket">
+                    <div className="h-full rounded-full bg-navy-700 transition-[width] duration-300" style={{ width: `${progress.pct}%` }} />
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">{progress.text}</p>
+                </div>
+              )}
               {pkg && <PackageReview r={pkg} onResult={applyPackage} show={show} checked={checked}
                 onCheck={(l) => setChecked((s) => { const n = new Set(s); if (n.has(l)) n.delete(l); else n.add(l); return n; })} />}
             </Card>

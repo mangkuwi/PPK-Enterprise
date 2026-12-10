@@ -48,18 +48,30 @@ const digits = (s: string) => s.replace(/\D/g, '').replace(/^0+/, ''); // NPWP 1
 /** Nama perusahaan tanpa "PT", "Tbk", "(Persero)", tanda baca dan spasi. */
 const company = (s: string) => s.toUpperCase().replace(/\bPT\b\.?|\bTBK\b\.?|\(PERSERO\)|[^A-Z0-9]/g, '');
 
+/** Kemajuan pembacaan paket per pengguna, ditanya halaman tiap detik agar staf melihat persentasenya. */
+export interface ReadProgress { file: number; files: number; page: number; pages: number }
+const PROGRESS = new Map<string, ReadProgress>();
+export async function readProgress(s: PpkStore, actor: Actor): Promise<ReadProgress | null> {
+  await requirePpk(s, actor, 'write');
+  return PROGRESS.get(actor.id) ?? null;
+}
+
 /** Baca paket tagihan (ZIP berisi PDF, atau satu PDF) → isian Tagihan + cek silang. Tidak menyimpan apa pun ke database. */
 export async function readBillPackage(s: PpkStore, actor: Actor, fiscalYearId: string, file: { filename: string; content: Buffer }): Promise<BillPackageResult> {
   await requirePpk(s, actor, 'write');
   if (file.content.length > MAX_PACKAGE) throw new PpkError('INVALID', 'Ukuran file maksimal 50 MB.');
   const pages: PackagePage[] = []; const unread: string[] = [];
   const pdfs = pdfsOf(file.filename, file.content);
-  for (const f of pdfs) {
-    try {
-      // Halaman tanpa teks (hasil pindai) tetap dikirim: parser melaporkannya dan mengenali berkasnya dari nama file.
-      for (const p of await extractMetrics(new Uint8Array(f.data))) pages.push({ file: f.name, page: p.page, lines: pageLines(p.text) });
-    } catch { unread.push(`${f.name} (rusak atau terkunci)`); }
-  }
+  try {
+    for (const [i, f] of pdfs.entries()) {
+      PROGRESS.set(actor.id, { file: i + 1, files: pdfs.length, page: 0, pages: 0 });
+      try {
+        // Halaman tanpa teks (hasil pindai) tetap dikirim: parser melaporkannya dan mengenali berkasnya dari nama file.
+        const metrics = await extractMetrics(new Uint8Array(f.data), (page, total) => PROGRESS.set(actor.id, { file: i + 1, files: pdfs.length, page, pages: total }));
+        for (const p of metrics) pages.push({ file: f.name, page: p.page, lines: pageLines(p.text) });
+      } catch { unread.push(`${f.name} (rusak atau terkunci)`); }
+    }
+  } finally { PROGRESS.delete(actor.id); }
   const token = randomBytes(16).toString('hex');
   CACHE.set(token, { actor_id: actor.id, fiscal_year_id: fiscalYearId, at: Date.now(), pdfs, pages, unread, ai: [] });
   while (CACHE.size > MAX_CACHED) CACHE.delete(CACHE.keys().next().value!);
