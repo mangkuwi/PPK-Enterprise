@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor } from '@shared/numbering';
 import { formatRupiah } from '@shared/ppk/money';
+import { parseKursInput } from '@shared/jisdor';
+import { parseUsdInput } from '@shared/ppk/apSatria';
 import { budgetLabel, type Warned } from '@shared/ppk/budget';
 import {
   CONTRACT_NEXT, CONTRACT_STATUS_LABEL, CONTRACT_TYPE_LABEL, type Addendum, type AddendumInput, type AllocationRow, type AllocationView,
@@ -64,7 +66,7 @@ export async function getContract(s: PpkStore, actor: Actor, id: string): Promis
     FROM ppk_contract_funding_allocations fa JOIN ppk_budget_lines bl ON bl.id = fa.budget_line_id
     JOIN ppk_budget_accounts ba ON ba.id = bl.budget_account_id JOIN ppk_funding_sources fs ON fs.id = bl.funding_source_id
     WHERE fa.contract_id = ? ORDER BY ba.code, fs.code`, [id]);
-  const year_values = await s.all<YearValueRow>('SELECT year, amount FROM ppk_contract_year_values WHERE contract_id = ? ORDER BY year', [id]);
+  const year_values = await s.all<YearValueRow>('SELECT year, amount, max_ap_usd, max_ap_idr, bhp, fx_estimate FROM ppk_contract_year_values WHERE contract_id = ? ORDER BY year', [id]);
   return { contract, addendums, schedule, allocations, year_values };
 }
 
@@ -235,17 +237,23 @@ export async function setYearValues(s: PpkStore, actor: Actor, contractId: strin
     if (!Number.isInteger(r.year) || r.year < 2000 || r.year > 2100) throw new PpkError('INVALID', `Tahun "${r.year}" tidak valid.`);
     if (seen.has(r.year)) throw new PpkError('INVALID', `Tahun ${r.year} tercantum dua kali.`);
     seen.add(r.year);
-    return { year: r.year, amount: rupiah(r.amount, `Nilai tahun ${r.year}`) };
+    const usd = r.max_ap_usd?.trim() ? parseUsdInput(r.max_ap_usd) : '';
+    if (usd === null) throw new PpkError('INVALID', `MaxAP(USD) tahun ${r.year} tidak wajar. Contoh: 60.000.000`);
+    const fx = r.fx_estimate?.trim() ? parseKursInput(r.fx_estimate) : '';
+    if (fx === null) throw new PpkError('INVALID', `Kurs perkiraan tahun ${r.year} tidak wajar. Contoh: 18.404`);
+    return { year: r.year, amount: rupiah(r.amount, `Nilai tahun ${r.year}`), max_ap_usd: usd, max_ap_idr: rupiah(r.max_ap_idr ?? 0, `MaxAP(IDR) tahun ${r.year}`),
+      bhp: rupiah(r.bhp ?? 0, `BHP Frekuensi tahun ${r.year}`), fx_estimate: fx };
   });
   await s.tx(async (t) => {
     await requirePpk(t, actor, 'write');
     await writable(t, contractId);
     const c = await t.get<{ is_multi_year: number }>('SELECT is_multi_year FROM ppk_contracts WHERE id = ?', [contractId]);
     if (clean.length && !c?.is_multi_year) throw new PpkError('INVALID', 'Nilai per tahun hanya untuk kontrak tahun jamak. Tandai kontrak sebagai tahun jamak dulu.');
-    const before = await t.all<YearValueRow>('SELECT year, amount FROM ppk_contract_year_values WHERE contract_id = ? ORDER BY year', [contractId]);
+    const before = await t.all<YearValueRow>('SELECT year, amount, max_ap_usd, max_ap_idr, bhp, fx_estimate FROM ppk_contract_year_values WHERE contract_id = ? ORDER BY year', [contractId]);
     await t.run('DELETE FROM ppk_contract_year_values WHERE contract_id = ?', [contractId]);
     const ts = now();
-    for (const r of clean) await t.run('INSERT INTO ppk_contract_year_values (contract_id, year, amount, updated_by, updated_at) VALUES (?,?,?,?,?)', [contractId, r.year, r.amount, actor.name, ts]);
+    for (const r of clean) await t.run('INSERT INTO ppk_contract_year_values (contract_id, year, amount, max_ap_usd, max_ap_idr, bhp, fx_estimate, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      [contractId, r.year, r.amount, r.max_ap_usd, r.max_ap_idr, r.bhp, r.fx_estimate, actor.name, ts]);
     await ppkAudit(t, actor, 'contract.year_values', 'ppk_contracts', contractId, { before, after: clean });
   });
   return checked(s, actor, contractId);

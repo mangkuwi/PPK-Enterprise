@@ -236,7 +236,7 @@ export function registerPpkHandlers() {
 
   handle('ppk:budget:plan', z.object({ id: S.id }), ({ id }) => getBudgetPlan(st(), actor(), id));
   handle('ppk:budget:setPlan', z.object({ id: S.id, rows: z.array(z.object({ month: z.string().max(7), amount: money })).max(12) }), ({ id, rows }) => setBudgetPlan(st(), actor(), id, rows));
-  handle('ppk:contracts:setYearValues', z.object({ id: S.id, rows: z.array(z.object({ year: z.number().int(), amount: money })).max(60) }), ({ id, rows }) => setYearValues(st(), actor(), id, rows));
+  handle('ppk:contracts:setYearValues', z.object({ id: S.id, rows: z.array(z.object({ year: z.number().int(), amount: money, max_ap_usd: text(40).optional(), max_ap_idr: money.optional(), bhp: money.optional(), fx_estimate: text(40).optional() })).max(60) }), ({ id, rows }) => setYearValues(st(), actor(), id, rows));
   handle('ppk:sp2d:report', z.object({ fiscal_year_id: S.id }), ({ fiscal_year_id }) => sp2dReport(st(), actor(), fiscal_year_id));
   handle('ppk:sp2d:add', z.object({ fiscal_year_id: S.id, record: z.object({ sp2d_number: text(100), sp2d_date: day, amount: money, notes: text(1000) }) }),
     ({ fiscal_year_id, record }) => addSp2d(st(), actor(), fiscal_year_id, record));

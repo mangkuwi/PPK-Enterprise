@@ -35,6 +35,20 @@ export interface ForecastContract {
   billed?: number; year_value?: number | null;
   /** Jenis project (lihat contractProject), untuk daftar kontrak. */
   project?: string;
+  /** KPBU SATRIA: AP sebulan dengan kurs perkiraan PPK (apMonthly) dan sisa BHP Frekuensi tahun ini (BHP setahun − pass-through yang sudah ditagih). */
+  ap?: { monthly: number; bhp_left: number } | null;
+}
+
+/**
+ * Estimasi AP SATRIA: bulan sesudah tagihan terakhir (belum ada tagihan: sesudah bulan laporan) s.d. Desember,
+ * masing-masing AP sebulan + sisa BHP dibagi rata. Bulan yang sudah ditagih tetap memakai tagihan nyata.
+ */
+export function apEstimate(ap: { monthly: number; bhp_left: number }, billedByMonth: Record<string, number> | undefined, startM: string, endM: string, cutoff: string, yearEnd: string) {
+  const last = Object.keys(billedByMonth ?? {}).filter((m) => billedByMonth![m] > 0).sort().pop();
+  const from = last ? nextMonth(last) : [nextMonth(cutoff), startM, `${yearEnd.slice(0, 4)}-01`].sort().pop()!;
+  const ms = monthRange(from, yearEnd);
+  const bhp = spreadEven(ap.bhp_left, ms.length);
+  return ms.map((month, k) => ({ month, amount: ap.monthly + bhp[k], lanjutan: month > endM }));
 }
 
 /**
@@ -168,7 +182,9 @@ export function buildReport(i: ReportInput): PpkReport {
     const sched = Object.fromEntries(i.schedules.filter((s) => s.contract_id === raw.id).map((s) => [s.month, s.planned_amount]));
     const billed = contractMonths.get(raw.id);
     let est: Array<{ month: string; amount: number; lanjutan: boolean }>;
-    if (billed && Object.values(billed).some((v) => v > 0)) {
+    if (raw.ap) {
+      est = apEstimate(raw.ap, billed, raw.start_date.slice(0, 7), raw.effective_end.slice(0, 7), i.cutoff, yearEnd);
+    } else if (billed && Object.values(billed).some((v) => v > 0)) {
       est = continueEstimate(billed, sched, raw.effective_end.slice(0, 7), yearEnd);
       const extra = est.filter((e) => e.lanjutan);
       if (extra.length) lanjutan.push({ id: raw.id, contract_number: raw.contract_number, project: raw.project ?? '', program, vendor_name: raw.vendor_name, effective_end: raw.effective_end,
