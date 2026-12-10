@@ -9,11 +9,10 @@ import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { useActor } from '@/features/numbering/NumberingContext';
 import { AgendaCalendar, shortDate, timeText } from '@/features/ppk/AgendaViews';
 import { TodoList } from '@/features/ppk/TodoList';
-import { KursJisdor } from '@/features/ppk/KursJisdor';
 import { useAsync } from '@/hooks/useAsync';
 import { api } from '@/services/api';
 import { cn, formatDateTime } from '@/lib/utils';
-import { addDays, formatDateID, jakartaToday } from '@shared/date';
+import { addDays, formatDateID, isoWeek, jakartaToday } from '@shared/date';
 import { dashboardYear, monitoredPrograms, programProgress } from '@shared/dashboard';
 import { calendarDays, dayName, focusAgenda, joinButton, liveState, meetingMode, shiftCursor, startsInText, type Agenda } from '@shared/ppk/agenda';
 import { taskStats } from '@shared/ppk/tasks';
@@ -154,8 +153,12 @@ function AgendaItems({ list, today, now, me }: { list: Agenda[]; today: string; 
 function TodayAgendaPanel({ list, focus, today, now, me, agendaDays, className }: { list: Agenda[]; focus: Agenda | null; today: string; now: string; me?: string; agendaDays: Map<string, number>; className?: string }) {
   return (
     <m.div {...REVEAL} className={cn(GLASS_BASE, 'h-full min-w-0 p-4 sm:p-5', className)}>
-      <h2 className="flex items-center gap-3"><span className="text-5xl font-extrabold leading-none tracking-tighter text-blue-700">{today.slice(8)}</span>
-        <span><b className="block text-lg text-navy-900">{dayName(today)}</b><span className="text-xs text-slate-500">{formatDateID(today).replace(/^\d+\s/, '')} · {list.length} agenda</span></span></h2>
+      {/* Satu-satunya tempat tanggal hari ini di Dashboard (kepala halaman menampilkan kurs JISDOR). */}
+      <h2>
+        <span className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-blue-700">Hari ini · Minggu ke-{isoWeek(today)}
+          <span className="rounded-full bg-blue-600 px-2.5 py-0.5 tabular-nums tracking-normal text-white">{now} WIB</span></span>
+        <b className="mt-1 block text-xl font-bold leading-tight text-navy-900">{dayName(today)}, {formatDateID(today)}</b>
+        <span className="text-xs font-normal text-slate-500">{list.length} agenda hari ini</span></h2>
       <div className="my-3 grid grid-cols-7 gap-1 rounded-2xl bg-white/60 p-1.5" aria-label="Agenda minggu ini">
         {calendarDays('minggu', today).map((d) => {
           const on = d === today; const n = agendaDays.get(d) ?? 0;
@@ -363,7 +366,6 @@ export default function DashboardPage() {
             {([['/bank-nomor', Hash, 'Tambahkan Nomor'], ['/ppk/tagihan', Receipt, 'Catat Tagihan'], ['/ppk/laporan', TrendingUp, 'Prognosis']] as const).map(([to, Icon, label]) => (
               <Link key={label} to={to} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700 hover:bg-slate-200"><Icon size={14} />{label}</Link>))}
           </div>
-          {ppk && <KursJisdor canRefresh={!!access?.perms.includes('write')} canSet={!!access?.perms.includes('master')} />}
         </Panel>
         <ActivityPanel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-5' : 'col-span-2 sm:col-span-6'} ppk={ppk} docs={s?.recentDocuments ?? []} />
         <Panel className={ppk ? 'col-span-2 sm:col-span-6 xl:col-span-12' : 'col-span-2 sm:col-span-6'} icon={FilePlus2} title="Dokumen Terbaru" to="/archive">
