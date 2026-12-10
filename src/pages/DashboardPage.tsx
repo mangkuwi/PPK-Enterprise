@@ -108,10 +108,54 @@ function Hero({ name, now, late, near, todayCount, pending, pct, mini, canAdd, c
   );
 }
 
+const quickActs = (inbox: number | null) => [['/undangan', Mail, 'Buat Surat Undangan', 'Susun & kirim undangan rapat', null, 'from-violet-500 to-fuchsia-500'], ['/ppk/kotak-masuk', MessageCircle, 'Cek Kotak Masuk', 'Pesan WhatsApp & surat masuk', inbox, 'from-emerald-500 to-teal-500'],
+  ['/berita-acara', FileText, 'Buat Berita Acara', 'BA rutin / retro & tanda tangan', null, 'from-blue-500 to-indigo-500'], ['/bank-nomor', Hash, 'Catat Nomor Surat', 'Ambil nomor dari Bank Nomor', null, 'from-amber-500 to-orange-500']] as const;
+
+/** Opsi E: satu spanduk biru pendek selebar layar: sapaan + tanggal | 4 aksi | agenda berikutnya. */
+function BannerE({ name, now, today, list, me, inbox, late }: { name?: string; now: string; today: string; list: Agenda[]; me?: string; inbox: number | null; late: number }) {
+  return (
+    <section className="col-span-2 grid gap-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0b2a6b] via-[#1e40af] to-[#2563eb] p-5 text-white shadow-[0_22px_44px_-20px_rgba(29,78,216,0.6)] sm:col-span-6 xl:col-span-12 xl:grid-cols-[15rem_1fr_24rem] xl:items-center">
+      <div><span className="text-xs text-blue-100">{greet(now)}{name && `, ${name}`}</span>
+        <b className="mt-1 block text-2xl leading-tight">{dayName(today)}, {formatDateID(today)}</b>
+        <span className="text-xs text-blue-100">Minggu ke-{isoWeek(today)} · {now} WIB</span>
+        <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold">{late > 0 && <span className="rounded-full bg-red-500/90 px-2 py-0.5">{late} tugas terlambat</span>}<span className="rounded-full bg-white/15 px-2 py-0.5">{list.length} agenda hari ini</span></div></div>
+      <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">{quickActs(inbox).map(([to, Icon, label, , n]) => (
+        <Link key={to} to={to} className="relative flex flex-col items-center gap-2 rounded-2xl bg-white/10 px-2 py-3 text-center text-sm font-semibold ring-1 ring-white/20 transition hover:-translate-y-0.5 hover:bg-white/20">
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-white text-[#1e40af]"><Icon size={20} /></span>{label}
+          {!!n && <span className="absolute right-2 top-2 rounded-full bg-red-500 px-1.5 text-[11px] font-bold">{n}</span>}</Link>))}</div>
+      <div className="rounded-2xl bg-white p-3 text-slate-700"><div className="mb-1.5 flex items-center justify-between text-xs font-semibold text-blue-700"><span>AGENDA HARI INI</span><Link to="/ppk/agenda" className="hover:underline">Semua →</Link></div>
+        {list.length ? <AgendaCompact list={list} today={today} now={now} me={me} max={2} /> : <p className="text-sm text-slate-500">Tidak ada agenda hari ini.</p>}</div>
+    </section>
+  );
+}
+
+/** Opsi G: empat ubin aksi berwarna sebaris (tanpa kartu biru). */
+function ActionTilesG({ inbox }: { inbox: number | null }) {
+  return <>{quickActs(inbox).map(([to, Icon, label, hint, n, g]) => (
+    <Link key={to} to={to} className={cn('relative flex items-center gap-3 rounded-3xl bg-gradient-to-br p-4 text-white shadow-[0_14px_30px_-16px_rgba(30,64,175,0.7)] transition hover:-translate-y-1 sm:col-span-3', g)}>
+      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/25"><Icon size={24} /></span>
+      <span className="min-w-0"><b className="block leading-tight">{label}</b><span className="block truncate text-xs text-white/85">{hint}</span></span>
+      {!!n && <span className="absolute right-3 top-3 rounded-full bg-white px-2 text-xs font-bold text-emerald-700">{n}</span>}
+    </Link>))}</>;
+}
+
+/** Opsi F: kartu putih Akses Cepat berwarna pastel 2x2 (tanpa kartu biru). */
+function QuickWhiteF({ name, now, inbox, className }: { name?: string; now: string; inbox: number | null; className?: string }) {
+  const tone = ['bg-violet-50 text-violet-700', 'bg-emerald-50 text-emerald-700', 'bg-blue-50 text-blue-700', 'bg-amber-50 text-amber-700'];
+  return (
+    <m.div {...REVEAL} className={cn(GLASS_BASE, 'flex h-full min-w-0 flex-col p-4 sm:p-5', className)}>
+      <h1 className="text-xl font-bold text-navy-900">{greet(now)}{name && `, ${name}`} 👋</h1><p className="text-sm text-slate-500">Mau mengerjakan apa hari ini?</p>
+      <div className="mt-3 grid flex-1 grid-cols-2 gap-3">{quickActs(inbox).map(([to, Icon, label, hint, n], i) => (
+        <Link key={to} to={to} className={cn('relative flex flex-col justify-between gap-2 rounded-2xl p-4 transition hover:-translate-y-1 hover:shadow-md', tone[i])}>
+          <Icon size={26} /><span><b className="block leading-tight">{label}</b><span className="text-xs opacity-80">{hint}</span></span>
+          {!!n && <span className="absolute right-3 top-3 rounded-full bg-red-500 px-2 text-xs font-bold text-white">{n}</span>}</Link>))}</div>
+    </m.div>
+  );
+}
+
 /** Kartu biru Akses Cepat: empat aksi harian PPK, menggantikan kartu sapaan. */
 function QuickHero({ name, now, inbox, className }: { name?: string; now: string; inbox: number | null; className?: string }) {
-  const acts = [['/undangan', Mail, 'Buat Surat Undangan', 'Susun & kirim undangan rapat', null], ['/ppk/kotak-masuk', MessageCircle, 'Cek Kotak Masuk', 'Pesan WhatsApp & surat masuk', inbox],
-    ['/berita-acara', FileText, 'Buat Berita Acara', 'BA rutin / retro & tanda tangan', null], ['/bank-nomor', Hash, 'Catat Nomor Surat', 'Ambil nomor dari Bank Nomor', null]] as const;
+  const acts = quickActs(inbox);
   return (
     <section className={cn('relative flex flex-col overflow-hidden rounded-3xl bg-gradient-to-br from-[#0b2a6b] via-[#1e40af] to-[#2563eb] p-5 text-white shadow-[0_22px_44px_-20px_rgba(29,78,216,0.6)] sm:p-6', className)}>
       <img src={networkAccent} alt="" aria-hidden className="pointer-events-none absolute -bottom-8 right-0 w-[26rem] max-w-[70%] select-none opacity-25" />
@@ -199,7 +243,7 @@ function AgendaCompact({ list, today, now, me, max }: { list: Agenda[]; today: s
 /** Kartu tanggal: tanggal besar, strip 7 hari minggu ini (titik = ada agenda), lalu agenda hari ini. */
 function TodayAgendaPanel({ list, focus, today, now, me, agendaDays, className, tata }: { list: Agenda[]; focus: Agenda | null; today: string; now: string; me?: string; agendaDays: Map<string, number>; className?: string; tata: string }) {
   return (
-    <m.div {...REVEAL} className={cn(GLASS_BASE, 'h-full min-w-0 p-4 sm:p-5', tata === 'b' && 'flex flex-col xl:h-0 xl:min-h-full', className)}>
+    <m.div {...REVEAL} className={cn(GLASS_BASE, 'h-full min-w-0 p-4 sm:p-5', tata === 'b' && 'flex flex-col xl:h-0 xl:min-h-full', tata === 'g' && 'xl:grid xl:grid-cols-[20rem_1fr] xl:gap-x-6 [&>h2]:xl:col-start-1 [&>.agenda-g]:xl:col-start-2 [&>.agenda-g]:xl:row-span-2 [&>.agenda-g]:xl:row-start-1', className)}>
       {/* Satu-satunya tempat tanggal hari ini di Dashboard (kepala halaman menampilkan kurs JISDOR). */}
       <h2>
         <span className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-blue-700">Hari ini · Minggu ke-{isoWeek(today)}
@@ -220,6 +264,8 @@ function TodayAgendaPanel({ list, focus, today, now, me, agendaDays, className, 
       </div>
       {!list.length && <div className="rounded-xl bg-white/70 p-3 text-sm text-slate-600">Tidak ada agenda hari ini.
         {focus && <> Berikutnya: <Link className="font-semibold text-blue-700 hover:underline" to={`/ppk/agenda/${focus.id}`}>{focus.title}</Link> · {shortDate(focus.agenda_date)} {timeText(focus)}.</>}</div>}
+      {tata === 'g' && <div className="agenda-g min-w-0 [&>ul]:grid [&>ul]:gap-2 [&>ul]:space-y-0 sm:[&>ul]:grid-cols-2"><AgendaCompact list={list} today={today} now={now} me={me} max={4} /></div>}
+      {tata === 'f' && <AgendaCompact list={list} today={today} now={now} me={me} max={3} />}
       {(tata === 'a' || tata === 'd') && <AgendaCompact list={list} today={today} now={now} me={me} max={2} />}
       {tata === 'b' && <div className="min-h-0 flex-1 overflow-y-auto pr-1 max-xl:max-h-96"><AgendaItems list={list} today={today} now={now} me={me} /></div>}
       {tata === 'c' && list.length > 0 && <AgendaCompact list={list} today={today} now={now} me={me} max={1} />}
@@ -400,11 +446,14 @@ export default function DashboardPage() {
       {/* Bento grid: satu grid 12 kolom (6 di tablet, 2 di HP: angka ringkas 2x2, panel selebar layar); ubin besar = isi utama, ubin kecil = angka ringkas.
           Urutan DOM = urutan di HP, jadi Agenda Hari Ini tetap paling atas. `dense` menutup celah bila ubin PPK disembunyikan. */}
       <div className="grid grid-flow-row-dense grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-6 xl:grid-cols-12 xl:gap-5">
+        {ppk && tata === 'e' && <BannerE name={actor?.name} now={now} today={today} list={todayList} me={access?.user_id} inbox={h ? h.inbox.belum_pdf + h.inbox.belum_teks + h.inbox.gagal : null} late={t?.late ?? 0} />}
+        {ppk && tata === 'g' && <ActionTilesG inbox={h ? h.inbox.belum_pdf + h.inbox.belum_teks + h.inbox.gagal : null} />}
+        {ppk && tata === 'f' && <QuickWhiteF className="col-span-2 sm:col-span-6 xl:col-span-5" name={actor?.name} now={now} inbox={h ? h.inbox.belum_pdf + h.inbox.belum_teks + h.inbox.gagal : null} />}
         {ppk && tata === 'd' && <QuickHero className="col-span-2 sm:col-span-6 xl:col-span-8" name={actor?.name} now={now} inbox={h ? h.inbox.belum_pdf + h.inbox.belum_teks + h.inbox.gagal : null} />}
-        {ppk && tata !== 'd' && <Hero className="col-span-2 sm:col-span-6 xl:col-span-8" name={actor?.name} now={now} late={t?.late ?? 0} near={t?.near ?? 0} todayCount={todayList.length}
+        {ppk && !'defg'.includes(tata || 'x') && <Hero className="col-span-2 sm:col-span-6 xl:col-span-8" name={actor?.name} now={now} late={t?.late ?? 0} near={t?.near ?? 0} todayCount={todayList.length}
           pending={h ? h.inbox.belum_pdf + h.inbox.belum_teks + h.inbox.gagal : 0} canAdd={!!access?.perms.includes('write')}
           pct={total?.pagu ? total.pct : null} mini={[[o.contracts.data ? o.contracts.data.length : null, 'Kontrak aktif'], [unpaid, 'Tagihan belum dibayar'], [h ? week : null, 'Agenda minggu ini']]} />}
-        {ppk && <TodayAgendaPanel tata={tata} className="col-span-2 sm:col-span-6 xl:col-span-4" list={todayList} focus={focus} today={today} now={now} me={access?.user_id} agendaDays={agendaDays} />}
+        {ppk && tata !== 'e' && <TodayAgendaPanel tata={tata} className={tata === 'g' ? 'col-span-2 sm:col-span-6 xl:col-span-12' : tata === 'f' ? 'col-span-2 sm:col-span-6 xl:col-span-7' : 'col-span-2 sm:col-span-6 xl:col-span-4'} list={todayList} focus={focus} today={today} now={now} me={access?.user_id} agendaDays={agendaDays} />}
         {ppk && tata === 'c' && todayList.length > 1 && <Panel className="col-span-2 sm:col-span-6 xl:col-span-12" icon={CalendarDays} title={`Agenda Hari Ini (${todayList.length})`} to="/ppk/agenda">
           <div className="[&>ul]:grid [&>ul]:gap-2 [&>ul]:space-y-0 sm:[&>ul]:grid-cols-2 xl:[&>ul]:grid-cols-3"><AgendaItems list={todayList} today={today} now={now} me={access?.user_id} /></div></Panel>}
         {ppk && <>
