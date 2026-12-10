@@ -39,7 +39,7 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
               {home ? 'Pengelolaan Tugas, Agenda, Dokumen & Kontrak' : [group, s?.label].filter(Boolean).join(' › ') || 'Beranda'}</div>
           </div>
           {/* Dashboard PPK: tanggal sudah tampil di kartu Hari Ini, jadi kepala menampilkan kurs JISDOR. */}
-          {jisdor ? <KursJisdor canRefresh={!!access?.perms.includes('write')} canSet={!!access?.perms.includes('master')} />
+          {jisdor ? <KursJisdor canRefresh={!!access?.perms.includes('write')} />
           : <div className="ml-auto hidden items-center gap-2.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs leading-tight text-blue-100 ring-1 ring-white/20 backdrop-blur-sm md:flex">
             <CalendarDays size={22} className="text-white" /><div><b className="block text-sm text-white">{dayName(today)}, {formatDateID(today)}</b>Minggu ke-{isoWeek(today)} | TA {today.slice(0, 4)}</div></div>}
           <button onClick={openLogin} className={cn('flex shrink-0 items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-white/10', !jisdor && 'ml-auto md:ml-0')} title="Profil pengguna / ganti pengguna" aria-label="Profil pengguna">
