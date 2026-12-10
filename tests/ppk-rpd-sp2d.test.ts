@@ -78,11 +78,21 @@ describe('kontrak tahun jamak', () => {
     const c = (await getContract(s, admin, contractId)).contract;
     await updateContract(s, admin, contractId, c.version, { ...(c as unknown as ContractInput), is_multi_year: true, term_start: '2026-01-01', term_end: '2030-12-31', end_date: '2030-12-31' });
     await setYearValues(s, admin, contractId, [{ year: 2026, amount: 1_200_000_000 }, { year: 2027, amount: 1_300_000_000 }]);
-    expect((await getContract(s, admin, contractId)).year_values).toEqual([{ year: 2026, amount: 1_200_000_000 }, { year: 2027, amount: 1_300_000_000 }]);
+    expect((await getContract(s, admin, contractId)).year_values).toEqual([
+      { year: 2026, amount: 1_200_000_000, max_ap_usd: '', max_ap_idr: 0, bhp: 0, fx_estimate: '' },
+      { year: 2027, amount: 1_300_000_000, max_ap_usd: '', max_ap_idr: 0, bhp: 0, fx_estimate: '' }]);
     await setContractStatus(s, admin, contractId, 'aktif', '');
     const rep = await ppkReport(s, admin, fy(), '2026-06');
     // Kontrak tanpa tagihan dan pembebanan: estimasi = nilai 2026 dibagi Jul–Des (bukan nilai kontrak 3 M sampai 2030).
     expect(rep.programs.find((p) => p.program === '')!.estimate).toBe(1_200_000_000);
+
+    // AP SATRIA: MaxAP per tahun, kurs perkiraan PPK, dan BHP setahun.
+    await expect(setYearValues(s, admin, contractId, [{ year: 2026, amount: 0, max_ap_usd: '60.000.006', fx_estimate: '500' }])).rejects.toThrow(/Kurs perkiraan/);
+    await setYearValues(s, admin, contractId, [{ year: 2026, amount: 0, max_ap_usd: '60.000.006', max_ap_idr: 300_000_000_000, bhp: 6_000_000_000, fx_estimate: '18.404' }]);
+    expect((await getContract(s, admin, contractId)).year_values[0]).toMatchObject({ max_ap_usd: '60000006.00', fx_estimate: '18404.00' });
+    const rap = await ppkReport(s, admin, fy(), '2026-06');
+    // Jul–Des: 6 × AP sebulan (kurs 18.404) + BHP setahun (belum ada pass-through ditagih).
+    expect(rap.programs.find((p) => p.program === '')!.estimate).toBe(6 * 128_771_110_102 + 6_000_000_000);
   });
 });
 

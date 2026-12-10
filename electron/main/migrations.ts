@@ -975,6 +975,16 @@ CREATE TRIGGER trg_sigbank_noupd BEFORE UPDATE ON signature_bank
   WHEN OLD.archived_at IS NOT NULL OR NEW.archived_at IS NULL OR NEW.id <> OLD.id OR NEW.nama <> OLD.nama OR NEW.jabatan <> OLD.jabatan
     OR NEW.image <> OLD.image OR NEW.sha256 <> OLD.sha256 OR NEW.mime <> OLD.mime OR NEW.created_at <> OLD.created_at OR NEW.created_by <> OLD.created_by
   BEGIN SELECT RAISE(ABORT, 'Tanda tangan di tampungan hanya dapat diarsipkan sekali.'); END;`
+  },
+  {
+    version: 20,
+    name: 'ppk_ap_satria',
+    sql: `
+-- Parameter prognosis AP KPBU SATRIA per tahun (disetujui pemilik 2026-12-10). Hanya menambah kolom; USD dan kurs = teks desimal.
+ALTER TABLE ppk_contract_year_values ADD COLUMN max_ap_usd TEXT NOT NULL DEFAULT '';
+ALTER TABLE ppk_contract_year_values ADD COLUMN max_ap_idr INTEGER NOT NULL DEFAULT 0 CHECK (max_ap_idr >= 0);
+ALTER TABLE ppk_contract_year_values ADD COLUMN bhp INTEGER NOT NULL DEFAULT 0 CHECK (bhp >= 0);
+ALTER TABLE ppk_contract_year_values ADD COLUMN fx_estimate TEXT NOT NULL DEFAULT '';`
   }
 ];
 

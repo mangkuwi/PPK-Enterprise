@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Ban, FileText, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
@@ -17,9 +17,11 @@ import { Num } from '@/features/ppk/Num';
 import { ExportButton, ProjectFilter, SlashWrap, TBL, ImportButton } from '@/features/ppk/table';
 import { soleActiveUnit, type MasterRow } from '@shared/ppk/master';
 import { budgetLabel } from '@shared/ppk/budget';
+import { apMonthly, formatUsd, parseUsdInput } from '@shared/ppk/apSatria';
+import { formatKurs, parseKursInput } from '@shared/jisdor';
 import {
   CONTRACT_NEXT, CONTRACT_STATUS_LABEL, CONTRACT_TYPE_LABEL, contractProject, projectMatches, daysUntil, monthsBetween, splitEven,
-  type AddendumInput, type AllocationRow, type Contract, type ContractDetail, type ContractInput, type ContractStatus, type ContractType, type ScheduleRow
+  type AddendumInput, type AllocationRow, type Contract, type ContractDetail, type ContractInput, type ContractStatus, type ContractType, type ScheduleRow, type YearValueRow
 } from '@shared/ppk/contracts';
 
 /** Kolom Project sempit agar nomor kontrak dan angka tetap muat di layar. */
@@ -427,32 +429,66 @@ function Allocations({ detail, canWrite, onChanged }: { detail: ContractDetail; 
   </>;
 }
 
-/** Kontrak tahun jamak: nilai estimasi per tahun anggaran (dipakai prognosis tahun itu). */
+/** Kontrak tahun jamak: nilai estimasi per tahun anggaran (dipakai prognosis tahun itu). KPBU: parameter AP SATRIA + kurs perkiraan PPK. */
 function YearValues({ detail, canWrite, onChanged }: { detail: ContractDetail; canWrite: boolean; onChanged: () => void }) {
   const { toast } = useFeedback(); const warn = useWarnings();
-  const c = detail.contract;
-  const [rows, setRows] = useState(detail.year_values.length ? detail.year_values : [{ year: c.year, amount: NaN }]);
+  const c = detail.contract; const kpbu = c.contract_type === 'kpbu';
+  const [rows, setRows] = useState<YearValueRow[]>(detail.year_values.length
+    ? detail.year_values.map((r) => ({ ...r, max_ap_usd: r.max_ap_usd && formatUsd(r.max_ap_usd).slice(4), fx_estimate: r.fx_estimate && formatKurs(r.fx_estimate).slice(2) }))
+    : [{ year: c.year, amount: NaN }]);
   const [busy, setBusy] = useState(false);
-  const ok = rows.every((r) => Number.isSafeInteger(r.amount) && r.amount >= 0) && new Set(rows.map((r) => r.year)).size === rows.length;
+  const usd = (r: YearValueRow) => (r.max_ap_usd?.trim() ? parseUsdInput(r.max_ap_usd) : '');
+  const fx = (r: YearValueRow) => (r.fx_estimate?.trim() ? parseKursInput(r.fx_estimate) : '');
+  const ok = rows.every((r) => Number.isSafeInteger(r.amount) && r.amount >= 0 && usd(r) !== null && fx(r) !== null) && new Set(rows.map((r) => r.year)).size === rows.length;
+  const set = (i: number, p: Partial<YearValueRow>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const apOf = (r: YearValueRow) => { const u = usd(r); const k = fx(r); return u && k ? apMonthly({ max_ap_usd: u, max_ap_idr: r.max_ap_idr ?? 0, fx_estimate: k }) : null; };
   const save = async () => {
     setBusy(true);
     try { const r = await api.ppk.contracts.setYearValues(c.id, rows); warn('Nilai per tahun disimpan.', r.warnings); onChanged(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
+  const th = 'px-3 py-2 text-left'; const td = 'px-3 py-1.5';
   return <>
     <p className="mb-3 text-sm text-slate-600">Masa kontrak {c.term_start ?? c.start_date} s.d. {c.term_end ?? c.effective_end}. Nilai tahun anggaran berjalan dipakai laporan prognosis sebagai pengganti nilai kontrak keseluruhan.</p>
-    <table className="w-full max-w-xl text-sm">
-      <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Tahun</th><th className="px-3 py-2 text-right">Nilai estimasi</th><th /></tr></thead>
-      <tbody>{rows.map((r, i) => (
-        <tr key={i} className="border-t border-slate-100">
-          <td className="px-3 py-1.5">{canWrite
-            ? <Input type="number" className="w-28" aria-label="Tahun" value={r.year} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, year: Number(e.target.value) } : x)))} />
+    {kpbu && <p className="mb-3 max-w-3xl text-sm text-slate-600">
+      <b>Prognosis AP SATRIA.</b> Bila MaxAP(USD) dan kurs perkiraan diisi, bulan yang belum ditagih dihitung dengan rumus AP (tanpa pengurangan SLA, batas kurs Rp18.000, kelebihan dibagi 50%, PPN 11%) ditambah sisa BHP Frekuensi tahun itu.
+      Bulan yang sudah ditagih tetap memakai tagihan nyata. Kurs perkiraan boleh diubah kapan saja.</p>}
+    <div className="overflow-x-auto">
+    <table className="w-full max-w-5xl text-sm">
+      <thead className="bg-slate-50 text-xs text-slate-600"><tr>
+        <th className={th}>Tahun</th><th className={`${th} text-right`}>Nilai estimasi</th>
+        {kpbu && <><th className={th}>MaxAP(USD)n</th><th className={th}>MaxAP(IDR)n</th><th className={th}>BHP Frekuensi setahun</th><th className={th}>Kurs perkiraan PPK</th></>}
+        <th /></tr></thead>
+      <tbody>{rows.map((r, i) => { const ap = kpbu ? apOf(r) : null; return <Fragment key={i}>
+        <tr className="border-t border-slate-100">
+          <td className={td}>{canWrite
+            ? <Input type="number" className="w-24" aria-label="Tahun" value={r.year} onChange={(e) => set(i, { year: Number(e.target.value) })} />
             : r.year}</td>
-          <td className="px-3 py-1.5">{canWrite
-            ? <RupiahInput aria-label={`Nilai ${r.year}`} value={Number.isNaN(r.amount) ? null : r.amount} onChange={(n) => setRows(rows.map((x, j) => (j === i ? { ...x, amount: n ?? NaN } : x)))} />
+          <td className={td}>{canWrite
+            ? <RupiahInput className="min-w-44" aria-label={`Nilai ${r.year}`} value={Number.isNaN(r.amount) ? null : r.amount} onChange={(n) => set(i, { amount: n ?? NaN })} />
             : <div className="text-right tabular-nums">{rp(r.amount)}</div>}</td>
+          {kpbu && <>
+            <td className={td}>{canWrite
+              ? <Input className="min-w-36" aria-label={`MaxAP USD ${r.year}`} aria-invalid={usd(r) === null} placeholder="60.000.000" inputMode="decimal" value={r.max_ap_usd ?? ''} onChange={(e) => set(i, { max_ap_usd: e.target.value })} />
+              : <span className="tabular-nums">{r.max_ap_usd ? `USD ${r.max_ap_usd}` : '—'}</span>}</td>
+            <td className={td}>{canWrite
+              ? <RupiahInput className="min-w-44" aria-label={`MaxAP IDR ${r.year}`} value={r.max_ap_idr || null} onChange={(n) => set(i, { max_ap_idr: n ?? 0 })} />
+              : <span className="tabular-nums">{rp(r.max_ap_idr ?? 0)}</span>}</td>
+            <td className={td}>{canWrite
+              ? <RupiahInput className="min-w-44" aria-label={`BHP Frekuensi ${r.year}`} value={r.bhp || null} onChange={(n) => set(i, { bhp: n ?? 0 })} />
+              : <span className="tabular-nums">{rp(r.bhp ?? 0)}</span>}</td>
+            <td className={td}>{canWrite
+              ? <Input className="min-w-28" aria-label={`Kurs perkiraan ${r.year}`} aria-invalid={fx(r) === null} placeholder="18.404" inputMode="decimal" value={r.fx_estimate ?? ''} onChange={(e) => set(i, { fx_estimate: e.target.value })} />
+              : <span className="tabular-nums">{r.fx_estimate ? `Rp${r.fx_estimate}` : '—'}</span>}</td>
+          </>}
           <td className="px-1">{canWrite && <Button size="icon" variant="ghost" aria-label={`Hapus tahun ${r.year}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 size={15} /></Button>}</td>
-        </tr>))}</tbody>
+        </tr>
+        {kpbu && (usd(r) === null || fx(r) === null || ap !== null) && <tr><td />
+          <td colSpan={6} className="px-3 pb-2 text-xs">{usd(r) === null ? <span className="text-red-600">MaxAP(USD) tidak wajar. Contoh: 60.000.000</span>
+            : fx(r) === null ? <span className="text-red-600">Kurs perkiraan tidak wajar. Contoh: 18.404</span>
+            : <span className="text-slate-600">Perkiraan AP per bulan (termasuk PPN): <b className="tabular-nums">{rp(ap!)}</b> · setahun <span className="tabular-nums">{rp(ap! * 12)}</span>, belum termasuk BHP Frekuensi.</span>}</td></tr>}
+      </Fragment>; })}</tbody>
     </table>
+    </div>
     {canWrite && <div className="mt-3 flex gap-2">
       <Button variant="outline" onClick={() => setRows([...rows, { year: Math.max(c.year - 1, ...rows.map((r) => r.year)) + 1, amount: NaN }])}><Plus size={15} />Tambah tahun</Button>
       <Button disabled={busy || !ok} onClick={save}>Simpan Nilai per Tahun</Button>

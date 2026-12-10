@@ -1,6 +1,7 @@
 import type { Actor } from '@shared/numbering';
 import { budgetLabel } from '@shared/ppk/budget';
 import { contractProject } from '@shared/ppk/contracts';
+import { apMonthly, type ApYear } from '@shared/ppk/apSatria';
 import { MONTH_LABEL, buildReport, type PpkReport, type ReportTotal } from '@shared/ppk/forecast';
 import type { WriteSheet } from '../numbering/xlsx';
 import type { PpkStore } from './store';
@@ -33,15 +34,22 @@ export async function ppkReport(s: PpkStore, actor: Actor, fiscal_year_id: strin
     [fiscal_year_id, fiscal_year_id]);
   const plans = await s.all<{ budget_line_id: string; month: string; amount: number }>(
     'SELECT bp.budget_line_id, bp.month, bp.amount FROM ppk_budget_plans bp JOIN ppk_budget_lines bl ON bl.id = bp.budget_line_id WHERE bl.fiscal_year_id = ?', [fiscal_year_id]);
-  const yearValues = new Map((await s.all<{ contract_id: string; amount: number }>(
-    'SELECT yv.contract_id, yv.amount FROM ppk_contract_year_values yv JOIN ppk_contracts c ON c.id = yv.contract_id WHERE c.fiscal_year_id = ? AND yv.year = ? AND c.is_multi_year = 1',
-    [fiscal_year_id, fy.year])).map((r) => [r.contract_id, r.amount]));
+  const yv = await s.all<ApYear & { contract_id: string; amount: number; bhp: number }>(
+    `SELECT yv.contract_id, yv.amount, yv.max_ap_usd, yv.max_ap_idr, yv.bhp, yv.fx_estimate FROM ppk_contract_year_values yv JOIN ppk_contracts c ON c.id = yv.contract_id
+     WHERE c.fiscal_year_id = ? AND yv.year = ? AND c.is_multi_year = 1`, [fiscal_year_id, fy.year]);
+  const yearValues = new Map(yv.map((r) => [r.contract_id, r.amount]));
+  // KPBU SATRIA: rumus AP dengan kurs perkiraan PPK bila MaxAP(USD) dan kurs terisi.
+  const passBilled = new Map((await s.all<{ contract_id: string; n: number }>(
+    `SELECT b.contract_id, SUM(b.pass_through) AS n FROM ppk_bills b JOIN ppk_contracts c ON c.id = b.contract_id
+     WHERE c.fiscal_year_id = ? AND b.status <> 'dibatalkan' GROUP BY b.contract_id`, [fiscal_year_id])).map((r) => [r.contract_id, Number(r.n)]));
+  const ap = new Map(yv.filter((r) => r.max_ap_usd && r.fx_estimate)
+    .map((r) => [r.contract_id, { monthly: apMonthly(r), bhp_left: Math.max(0, r.bhp - (passBilled.get(r.contract_id) ?? 0)) }]));
   return buildReport({
     year: fy.year, cutoff, until, schedules,
     parts: parts.map(({ month_from, month_to, ...p }) => ({ ...p, from: month_from, to: (month_to ?? month_from).slice(0, 7) })), contractLines, plans,
     // Baris nonaktif (dihapus) tidak ditampilkan, kecuali masih punya tagihan; total pagu sama dengan Database Anggaran.
     lines: lines.filter((l) => l.is_active || l.billed).map((l) => ({ id: l.id, label: budgetLabel(l), mak: l.mak, detail: l.output_detail, source_code: l.source_code, kind: l.kind, program: l.program_code, pagu_terakhir: l.pagu_terakhir, billed: l.billed, paid: l.paid })),
-    contracts: contracts.map((c) => ({ ...c, project: contractProject(c), year_value: yearValues.get(c.id) ?? null })), bills
+    contracts: contracts.map((c) => ({ ...c, project: contractProject(c), year_value: yearValues.get(c.id) ?? null, ap: ap.get(c.id) ?? null })), bills
   });
 }
 
