@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Ban, CheckCircle2, ExternalLink, FileSpreadsheet, FileText, Plus, Search, Upload } from 'lucide-react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowDown, ArrowUp, Ban, CheckCircle2, ExternalLink, FileSpreadsheet, FileText, History, PenLine, Pencil, Plus, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Upload } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
@@ -10,35 +10,44 @@ import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useActor } from '@/features/numbering/NumberingContext';
 import { useAsync, useDebounced } from '@/hooks/useAsync';
 import { api } from '@/services/api';
-import { todayISO } from '@shared/date';
-import { REGISTER_CODES, REGISTER_PATH, STATUS_LABEL as NUM_STATUS, STATUS_TONE, type NumberRecord, type RecordQuery, type RegisterCode, type RegisterSummary } from '@shared/numbering';
+import { formatDateID, todayISO } from '@shared/date';
+import { GeneratePanel, MigrationReviewDialog } from '@/features/numbering/GeneratePanel';
+import { REGISTER_CODES, REGISTER_PATH, STATUS_LABEL as NUM_STATUS, STATUS_TONE, type NumberRecord, type NumberStatus, type RecordQuery, type RegisterCode, type RegisterSummary } from '@shared/numbering';
 import { cn } from '@/lib/utils';
 
 type SortKey = NonNullable<RecordQuery['sort']>;
 const COLS: Array<{ key: SortKey; label: string }> = [
-  { key: 'number_date', label: 'Tanggal' }, { key: 'number_text', label: 'Nomor' }, { key: 'counterparty', label: 'Pihak' },
-  { key: 'subject', label: 'Perihal' }, { key: 'creator', label: 'Pembuat' }, { key: 'status', label: 'Status' }
+  { key: 'number_date', label: 'Tanggal' }, { key: 'number_text', label: 'Nomor' }, { key: 'subject', label: 'Perihal · tujuan' },
+  { key: 'creator', label: 'Pembuat' }, { key: 'status', label: 'Status' }
 ];
 
 export function registerCodeFromPath(p: string | undefined): RegisterCode | null {
   return REGISTER_CODES.find((c) => REGISTER_PATH[c] === p) ?? null;
 }
 
-/** Ringkasan satu register (tahun berjalan untuk nomor terakhir): dipakai di Bank Nomor dan di atas tiap Register. */
-export function NumberSummary({ sum }: { sum: RegisterSummary | undefined }) {
-  const cards: Array<[string, React.ReactNode, 'navy' | 'amber' | 'green' | 'red' | 'slate']> = [
-    ['Tersedia', sum?.available, 'navy'], ['Dipakai draf', sum?.assigned, 'amber'], ['Terbit', sum?.issued, 'green'], ['Void', sum?.void, 'red'],
-    [`Nomor terakhir ${sum?.year ?? ''}`, sum?.year_last_number && <span className="font-mono text-sm">{sum.year_last_number}</span>, 'slate']
-  ];
+type Tone = 'navy' | 'amber' | 'green' | 'red' | 'slate';
+const STATUS_CARDS: Array<[NumberStatus, string, Tone]> = [['available', 'Tersedia', 'navy'], ['assigned', 'Dipakai draf', 'amber'], ['issued', 'Terbit', 'green'], ['void', 'Void', 'red']];
+
+/** Ringkasan satu register (tahun berjalan untuk nomor terakhir). Dengan `onPick`, kartu status menjadi tombol filter. */
+export function NumberSummary({ sum, status, onPick }: { sum: RegisterSummary | undefined; status?: string; onPick?: (s: NumberStatus | '') => void }) {
   return (
-    <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
-      {cards.map(([l, n, t]) => (
-        <Card key={l} className="p-3 text-center"><div className="break-all text-2xl font-bold text-navy-900">{n ?? '—'}</div><Badge tone={t}>{l}</Badge></Card>
-      ))}
+    <div className="mb-4 grid grid-cols-4 gap-2 sm:gap-3 md:grid-cols-5">
+      {STATUS_CARDS.map(([k, l, t]) => {
+        const on = status === k;
+        const body = <><div className="text-xl font-bold text-navy-900 sm:text-2xl">{sum?.[k] ?? '—'}</div><Badge tone={t} className="whitespace-nowrap max-sm:px-1 max-sm:text-[10px]">{l}</Badge></>;
+        return onPick
+          ? <button key={k} type="button" aria-pressed={on} title={on ? 'Tampilkan semua status' : `Tampilkan hanya ${l}`} onClick={() => onPick(on ? '' : k)}
+              className={cn('rounded-lg border bg-white px-1 py-2 text-center sm:p-3 shadow-sm transition hover:border-navy-400', on ? 'border-navy-700 ring-2 ring-navy-700/30' : 'border-slate-200')}>{body}</button>
+          : <Card key={k} className="px-1 py-2 text-center sm:p-3">{body}</Card>;
+      })}
+      <Card className="col-span-4 p-2 text-center sm:p-3 md:col-span-1"><div className="break-all font-mono text-sm font-bold text-navy-900">{sum?.year_last_number ?? '—'}</div><Badge tone="slate">Nomor terakhir {sum?.year ?? ''}</Badge></Card>
     </div>
   );
 }
 
+const EMPTY_F = { search: '', year: '', status: '', date_from: '', date_to: '', subject: '', counterparty: '', creator: '' };
+
+/** NOMOR SURAT: satu halaman per kategori untuk menyiapkan nomor (Tersedia), mencatat nomor yang dipakai di luar aplikasi (Terbit), dan melihat registernya. */
 export default function RegisterPage() {
   const { slug } = useParams();
   const code = registerCodeFromPath(slug);
@@ -47,7 +56,9 @@ export default function RegisterPage() {
   const sums = useAsync(() => api.numbering.summary(new Date().getFullYear()), []);
   const { toast } = useFeedback();
   const { actor, isAdmin } = useActor();
-  const [f, setF] = useState({ search: '', year: '', status: '', date_from: '', date_to: '', subject: '', counterparty: '', creator: '' });
+  const [params, setParams] = useSearchParams();
+  const [f, setF] = useState(() => ({ ...EMPTY_F, status: params.get('status') ?? '' }));
+  const [more, setMore] = useState(false);
   const [sort, setSort] = useState<SortKey>('number_date');
   const [dir, setDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
@@ -61,12 +72,17 @@ export default function RegisterPage() {
   const list = useAsync(() => (query ? api.numbering.records(query) : Promise.resolve(null)), [JSON.stringify(query)]);
   useEffect(() => { setPage(1); }, [dSearch, dSub, dCp, dCr, f.year, f.status, f.date_from, f.date_to, code]);
   const [detail, setDetail] = useState<string | null>(null);
-  const [create, setCreate] = useState(false);
+  const [gen, setGen] = useState(params.get('aksi') === 'siapkan');
+  const [create, setCreate] = useState(params.get('aksi') === 'catat');
+  // ?aksi= dari halaman utama hanya membuka dialog sekali; dibuang agar muat ulang tidak membukanya lagi.
+  useEffect(() => { if (params.has('aksi') || params.has('status')) setParams({}, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [review, setReview] = useState(false);
   const [cancel, setCancel] = useState<NumberRecord | null>(null);
   const [edit, setEdit] = useState<NumberRecord | null>(null);
   const [release, setRelease] = useState<NumberRecord | null>(null);
 
-  const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast(ok, 'success'); list.reload(); sums.reload(); } catch (e) { toast(errMsg(e), 'error'); } };
+  const refresh = () => { list.reload(); sums.reload(); };
+  const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast(ok, 'success'); refresh(); } catch (e) { toast(errMsg(e), 'error'); } };
   const sortBy = (k: SortKey) => { if (k === sort) setDir(dir === 'asc' ? 'desc' : 'asc'); else { setSort(k); setDir('asc'); } };
   const exportQ = (): RecordQuery => ({ ...(query as RecordQuery), page: undefined, page_size: undefined });
   const doExport = async (kind: 'xlsx' | 'pdf') => {
@@ -76,65 +92,98 @@ export default function RegisterPage() {
   const canTouch = (r: NumberRecord) => !!actor && (isAdmin || r.assigned_by === actor.name || r.creator_id === actor.id);
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / size)) : 1;
   const years = Array.from({ length: 8 }, (_, i) => new Date().getFullYear() + 1 - i);
+  const reviewCount = sums.data?.reduce((a, x) => a + x.review, 0) ?? 0;
+  const extraOn = [f.date_from, f.date_to, f.subject, f.counterparty, f.creator].filter(Boolean).length;
+
+  const docCell = (r: NumberRecord) => r.document_id
+    ? <Link className="text-navy-700 hover:underline" to={`/documents/${r.document_id}`}>{r.document_title ?? 'Buka dokumen'} <ExternalLink className="inline" size={12} /></Link>
+    : r.status === 'assigned' ? <span className="text-xs text-amber-700">draf belum disimpan ({r.assigned_by})</span> : <span className="text-slate-400">—</span>;
+  const statusCell = (r: NumberRecord) => <>
+    <Badge tone={STATUS_TONE[r.status]}>{NUM_STATUS[r.status]}</Badge>
+    {r.source === 'manual' && <Badge className="ml-1" tone="slate">dicatat manual</Badge>}
+    {r.source === 'import' && <Badge className="ml-1" tone="slate">impor</Badge>}
+    {r.legacy_review && <Badge className="ml-1" tone="amber">tinjau migrasi</Badge>}
+  </>;
+  const actions = (r: NumberRecord) => <>
+    <Button size="icon" variant="ghost" title="Detail & riwayat" aria-label={`Detail ${r.number_text}`} onClick={() => setDetail(r.id)}><History size={14} /></Button>
+    {r.status === 'assigned' && canTouch(r) && <Button size="icon" variant="ghost" title="Terbitkan" onClick={() => act(() => api.numbering.issue(r.id), 'Nomor diterbitkan.')}><CheckCircle2 size={14} /></Button>}
+    {r.status === 'assigned' && canTouch(r) && <Button size="icon" variant="ghost" title="Lepas nomor dari draf" aria-label={`Lepas ${r.number_text}`} onClick={() => setRelease(r)}><RotateCcw size={14} /></Button>}
+    {r.status !== 'void' && canTouch(r) && <Button size="icon" variant="ghost" title="Ubah perihal / pihak / keterangan" aria-label={`Ubah ${r.number_text}`} onClick={() => setEdit(r)}><Pencil size={14} /></Button>}
+    {r.status === 'available' && isAdmin && <Button size="icon" variant="ghost" title="Void (admin)" onClick={() => setCancel(r)}><Ban size={14} /></Button>}
+  </>;
 
   if (!code) return <Page><Empty>Register tidak dikenal.</Empty></Page>;
   return (
     <Page>
-      <PageHeader title={`Register ${reg?.name ?? ''}`} subtitle="Daftar nomor surat yang sudah dibuat. Nomor baru ditambahkan di Bank Nomor; nomor terbit/void tidak dapat dihapus atau dipakai ulang."
+      <PageHeader title={`Nomor Surat · ${reg?.name ?? ''}`} subtitle="Semua nomor kategori ini dalam satu daftar. Siapkan nomor untuk surat di aplikasi, atau catat nomor yang sudah dipakai di luar aplikasi."
         actions={<>
+          {isAdmin && reviewCount > 0 && <Button variant="outline" size="sm" onClick={() => setReview(true)}><ShieldCheck size={14} /> Tinjauan migrasi ({reviewCount})</Button>}
           <Button variant="outline" size="sm" onClick={() => doExport('xlsx')}><FileSpreadsheet size={14} /> Excel</Button>
           <Button variant="outline" size="sm" onClick={() => doExport('pdf')}><FileText size={14} /> PDF</Button>
           {isAdmin && <Link to={`/penomoran/impor?register=${code}`}><Button variant="outline" size="sm"><Upload size={14} /> Impor Excel</Button></Link>}
-          <Button size="sm" onClick={() => setCreate(true)}><Plus size={14} /> Catat Nomor</Button>
+          <Button size="sm" variant="outline" className="border-emerald-600 text-emerald-700" onClick={() => setCreate(true)}><PenLine size={14} /> Catat nomor terpakai</Button>
+          <Button size="sm" onClick={() => setGen(true)}><Plus size={14} /> Siapkan nomor</Button>
         </>} />
-      <NumberSummary sum={sums.data?.find((x) => x.register.code === code)} />
-      <Card className="mb-4 p-3">
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
-          <div className="relative col-span-2"><Search size={14} className="absolute left-2 top-2.5 text-slate-400" /><Input className="pl-7" placeholder="Cari nomor, perihal, pihak…" value={f.search} onChange={(e) => setF({ ...f, search: e.target.value })} /></div>
-          <Select value={f.year} onChange={(e) => setF({ ...f, year: e.target.value })} aria-label="Tahun"><option value="">Semua tahun</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}</Select>
-          <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status"><option value="">Semua status</option>{(['available', 'assigned', 'issued', 'void'] as const).map((s) => <option key={s} value={s}>{NUM_STATUS[s]}</option>)}</Select>
-          <Input type="date" value={f.date_from} onChange={(e) => setF({ ...f, date_from: e.target.value })} aria-label="Dari tanggal" />
-          <Input type="date" value={f.date_to} onChange={(e) => setF({ ...f, date_to: e.target.value })} aria-label="Sampai tanggal" />
-          <Input placeholder="Perihal" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />
-          <Input placeholder="Pihak" value={f.counterparty} onChange={(e) => setF({ ...f, counterparty: e.target.value })} />
-          <Input placeholder="Pembuat" value={f.creator} onChange={(e) => setF({ ...f, creator: e.target.value })} />
-          <Button variant="ghost" size="sm" onClick={() => setF({ search: '', year: '', status: '', date_from: '', date_to: '', subject: '', counterparty: '', creator: '' })}>Reset filter</Button>
+
+      <NumberSummary sum={sums.data?.find((x) => x.register.code === code)} status={f.status} onPick={(s) => setF({ ...f, status: s })} />
+
+      <Card className="mb-3 p-3">
+        <div className="flex flex-wrap gap-2">
+          <div className="relative min-w-0 flex-[1_1_16rem]"><Search size={14} className="absolute left-2 top-2.5 text-slate-400" /><Input className="pl-7" placeholder="Cari nomor, perihal, pihak…" value={f.search} onChange={(e) => setF({ ...f, search: e.target.value })} /></div>
+          <Select className="w-auto flex-1 sm:flex-none" value={f.year} onChange={(e) => setF({ ...f, year: e.target.value })} aria-label="Tahun"><option value="">Semua tahun</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}</Select>
+          <Select className="w-auto flex-1 sm:flex-none" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status"><option value="">Semua status</option>{STATUS_CARDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+          <Button variant="outline" size="sm" className="h-9" aria-expanded={more} onClick={() => setMore(!more)}><SlidersHorizontal size={14} /> Filter lain{extraOn ? ` (${extraOn})` : ''}</Button>
+          {JSON.stringify(f) !== JSON.stringify(EMPTY_F) && <Button variant="ghost" size="sm" className="h-9" onClick={() => setF(EMPTY_F)}>Reset</Button>}
         </div>
+        {more && <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-5">
+          <Field label="Dari tanggal"><Input type="date" value={f.date_from} onChange={(e) => setF({ ...f, date_from: e.target.value })} /></Field>
+          <Field label="Sampai tanggal"><Input type="date" value={f.date_to} onChange={(e) => setF({ ...f, date_to: e.target.value })} /></Field>
+          <Field label="Perihal"><Input value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></Field>
+          <Field label="Tujuan / pihak"><Input value={f.counterparty} onChange={(e) => setF({ ...f, counterparty: e.target.value })} /></Field>
+          <Field label="Pembuat"><Input value={f.creator} onChange={(e) => setF({ ...f, creator: e.target.value })} /></Field>
+        </div>}
       </Card>
       {list.error && <div className="mb-3 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800">{list.error}</div>}
-      <Card className="overflow-auto">
+
+      {/* HP: kartu per nomor; laptop: tabel. */}
+      <div className="space-y-2 md:hidden">
+        {(list.data?.rows ?? []).map((r) => (
+          <Card key={r.id} className={cn('p-3', r.status === 'void' && 'opacity-60')}>
+            <button className="break-all text-left font-mono text-sm font-semibold text-navy-800" onClick={() => setDetail(r.id)}>{r.number_text}</button>
+            <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-slate-500">{formatDateID(r.number_date)} {statusCell(r)}</div>
+            {r.subject && <div className="mt-1.5 text-sm">{r.subject}</div>}
+            <div className="mt-1 text-xs text-slate-600">{[r.counterparty, r.creator].filter(Boolean).join(' · ')}</div>
+            {(r.document_id || r.status === 'assigned') && <div className="mt-1 text-sm">{docCell(r)}</div>}
+            <div className="-mb-1 mt-2 flex flex-wrap justify-end gap-1 border-t border-slate-100 pt-2">{actions(r)}</div>
+          </Card>
+        ))}
+      </div>
+      <Card className="hidden overflow-auto md:block">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-xs text-slate-600">
             <tr>{COLS.map((c) => (
-              <th key={c.key} className="cursor-pointer select-none px-3 py-2 text-left" onClick={() => sortBy(c.key)}>
+              <th key={c.key} className={cn('cursor-pointer select-none px-3 py-2 text-left', c.key === 'creator' && 'hidden xl:table-cell')} onClick={() => sortBy(c.key)}>
                 <span className="inline-flex items-center gap-1">{c.label}{sort === c.key && (dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</span>
-              </th>))}<th className="px-3 py-2 text-right">Aksi</th></tr>
+              </th>))}<th className="px-3 py-2 text-left">Surat terkait</th><th className="px-3 py-2 text-right">Aksi</th></tr>
           </thead>
           <tbody>
-            {(list.data?.rows ?? []).map((r) => {
-              const st = r.status;
-              return (
-                <tr key={r.id} className={cn('border-t border-slate-100 hover:bg-slate-50', r.status === 'void' && 'text-slate-400')}>
-                  <td className="px-3 py-2 whitespace-nowrap">{r.number_date}</td>
-                  <td className="px-3 py-2"><button className="text-left font-mono text-xs text-navy-800 hover:underline" onClick={() => setDetail(r.id)}>{r.number_text}</button></td>
-                  <td className="px-3 py-2">{r.counterparty}</td><td className="px-3 py-2">{r.subject}</td><td className="px-3 py-2">{r.creator}</td>
-                  <td className="px-3 py-2"><Badge tone={STATUS_TONE[st]}>{NUM_STATUS[st]}</Badge>{r.legacy_review && <Badge className="ml-1" tone="amber">tinjau migrasi</Badge>}{r.source === 'import' && <Badge className="ml-1" tone="slate">impor</Badge>}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">
-                    {r.document_id && <Link to={`/documents/${r.document_id}`}><Button size="icon" variant="ghost" title="Buka dokumen"><ExternalLink size={14} /></Button></Link>}
-                    {r.status === 'assigned' && canTouch(r) && <Button size="icon" variant="ghost" title="Terbitkan" onClick={() => act(() => api.numbering.issue(r.id), 'Nomor diterbitkan.')}><CheckCircle2 size={14} /></Button>}
-                    {r.status === 'assigned' && canTouch(r) && <Button size="sm" variant="outline" onClick={() => setRelease(r)}>Lepas</Button>}
-                    {r.status === 'available' && isAdmin && <Button size="icon" variant="ghost" title="Void (admin)" onClick={() => setCancel(r)}><Ban size={14} /></Button>}
-                    {r.status !== 'void' && canTouch(r) && <Button size="sm" variant="ghost" onClick={() => setEdit(r)}>Ubah</Button>}
-                  </td>
-                </tr>
-              );
-            })}
+            {(list.data?.rows ?? []).map((r) => (
+              <tr key={r.id} className={cn('border-t border-slate-100 hover:bg-slate-50', r.status === 'void' && 'text-slate-400')}>
+                <td className="whitespace-nowrap px-3 py-2">{formatDateID(r.number_date)}</td>
+                <td className="whitespace-nowrap px-3 py-2"><button className="text-left font-mono text-xs text-navy-800 hover:underline" onClick={() => setDetail(r.id)}>{r.number_text}</button></td>
+                <td className="min-w-[200px] px-3 py-2" title={r.notes || undefined}>{r.subject || '—'}{r.counterparty && <div className="text-xs text-slate-500">{r.counterparty}</div>}</td>
+                <td className="hidden px-3 py-2 xl:table-cell">{r.creator}</td>
+                <td className="px-3 py-2"><div className="flex flex-wrap gap-1 [&>*]:ml-0 [&>*]:whitespace-nowrap">{statusCell(r)}</div></td>
+                <td className="px-3 py-2">{docCell(r)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right">{actions(r)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
-        {!list.loading && !list.data?.rows.length && <div className="p-6"><Empty>Belum ada catatan nomor pada filter ini.</Empty></div>}
       </Card>
-      <div className="mt-3 flex items-center justify-between text-sm text-slate-600">
-        <span>{list.data ? `${list.data.total} catatan` : ''}</span>
+      {!list.loading && !list.data?.rows.length && <Card className="p-6"><Empty>Belum ada nomor pada filter ini. Tekan “Siapkan nomor” atau “Catat nomor terpakai” di atas.</Empty></Card>}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+        <span>{list.data ? `${list.data.total} nomor` : ''}</span>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Sebelumnya</Button>
           <span>Halaman {page} / {pages}</span>
@@ -142,13 +191,19 @@ export default function RegisterPage() {
         </div>
       </div>
 
-      {reg && <CreateDialog open={create} onClose={() => setCreate(false)} registerId={reg.id} isAdmin={isAdmin} actorName={actor?.name ?? ""} onDone={() => { setCreate(false); list.reload(); }} />}
+      {reg && <Dialog open={gen} onOpenChange={setGen}>
+        <DialogContent wide title={`Siapkan nomor baru · ${reg.name}`} description="Nomor disimpan dengan status Tersedia dan dipilih saat membuat surat di aplikasi. Belum terpakai? Nomor tetap Tersedia; hanya admin yang dapat mem-void.">
+          <GeneratePanel bare registerId={reg.id} registerName={reg.name} onDone={() => { setGen(false); refresh(); }} />
+        </DialogContent>
+      </Dialog>}
+      {reg && <CreateDialog open={create} onClose={() => setCreate(false)} registerId={reg.id} isAdmin={isAdmin} actorName={actor?.name ?? ""} onDone={() => { setCreate(false); refresh(); }} />}
       <CancelDialog rec={cancel} onClose={() => setCancel(null)} title="Void nomor" onSubmit={(why) => act(async () => { await api.numbering.void(cancel!.id, why, true); setCancel(null); }, 'Nomor di-void.')}
         hint="Void bersifat permanen: nomor tetap tercatat, tidak dapat dipakai, dan tidak akan dipakai ulang. Pelaku dan alasan dicatat." />
       <CancelDialog rec={release} onClose={() => setRelease(null)} title="Lepas nomor dari draf" confirmLabel="Lepas" destructive={false} onSubmit={(why) => act(async () => { await api.numbering.release(release!.id, why); setRelease(null); }, 'Nomor kembali tersedia.')}
-        hint="Nomor kembali AVAILABLE dan dapat dipilih dokumen lain; riwayat penugasan tetap tersimpan." />
+        hint="Nomor kembali Tersedia dan dapat dipilih dokumen lain; riwayat penugasan tetap tersimpan." />
       <EditDialog rec={edit} isAdmin={isAdmin} onClose={() => setEdit(null)} onDone={() => { setEdit(null); list.reload(); }} />
       <DetailDialog id={detail} onClose={() => setDetail(null)} />
+      {isAdmin && <MigrationReviewDialog open={review} onClose={() => setReview(false)} onDone={refresh} />}
     </Page>
   );
 }
@@ -180,13 +235,13 @@ function CreateDialog({ open, onClose, registerId, isAdmin, actorName, onDone }:
   };
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent title="Catat nomor" description="Untuk nomor yang digunakan di luar aplikasi. Nomor berikutnya otomatis; nomor langsung berstatus Terbit. Nomor Surat Keluar yang dicatat di sini tetap bisa dipilih di Surat Undangan selama belum dipakai surat lain."
+      <DialogContent title="Catat nomor yang sudah dipakai" description="Untuk surat yang dibuat di luar aplikasi. Nomor berikutnya diambil otomatis dan langsung Terbit. Nomor Surat Keluar yang dicatat di sini masih bisa dipilih di Surat Undangan selama belum dipakai surat lain."
         footer={<><Button variant="outline" onClick={onClose}>Batal</Button><Button onClick={submit} disabled={busy}>Catat</Button></>}>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Tanggal penomoran" required><Input type="date" value={v.number_date} onChange={(e) => setV({ ...v, number_date: e.target.value })} /></Field>
           <Field label="Nomor berikutnya"><Input readOnly value={next.data?.preview ?? ''} className="bg-slate-100 font-mono text-xs" /></Field>
-          <Field label="Pihak"><Input value={v.counterparty} onChange={(e) => setV({ ...v, counterparty: e.target.value })} /></Field>
           <Field label="Perihal"><Input value={v.subject} onChange={(e) => setV({ ...v, subject: e.target.value })} /></Field>
+          <Field label="Tujuan / pihak"><Input value={v.counterparty} onChange={(e) => setV({ ...v, counterparty: e.target.value })} /></Field>
           <Field label="Pembuat nomor" hint="Nama pembuat/pemohon nomor; bawaan pengguna aktif."><Input value={v.creator} onChange={(e) => setV({ ...v, creator: e.target.value })} /></Field>
           <Field label="Keterangan"><Input value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} /></Field>
           {isAdmin && <>

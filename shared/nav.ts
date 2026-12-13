@@ -17,10 +17,9 @@ export const SECTIONS: NavSection[] = [
   sec('tempel', 'Custom PDF', '/tempel-ttd', ['/tempel-ttd']),
   sec('dokumen', 'Dokumen & Arsip', '/archive', ['/archive', '/documents'], [
     { to: '/archive', label: 'Semua' }, { to: '/archive?status=draft', label: 'Draf & Riwayat' }, { to: '/archive?status=final', label: 'Final (Arsip)' }]),
-  sec('bank', 'Bank Nomor', '/bank-nomor', ['/bank-nomor']),
-  sec('register', 'Register Nomor Surat', '/register/surat-keluar', ['/register', '/penomoran/impor', '/penomoran$'], [
-    { to: '/register/surat-keluar', label: 'Surat Keluar' }, { to: '/register/nota-dinas', label: 'Nota Dinas' }, { to: '/register/berita-acara', label: 'Berita Acara' },
-    { to: '/register/kontrak', label: 'Kontrak' }, { to: '/penomoran', label: 'Ringkasan' }, { to: '/penomoran/impor', label: 'Impor Excel' }]),
+  sec('nomor', 'Nomor Surat', '/penomoran', ['/register', '/bank-nomor', '/penomoran/impor', '/penomoran$'], [
+    { to: '/penomoran', label: 'Ringkasan' }, { to: '/register/surat-keluar', label: 'Surat Keluar' }, { to: '/register/nota-dinas', label: 'Nota Dinas' },
+    { to: '/register/berita-acara', label: 'Berita Acara' }, { to: '/register/kontrak', label: 'Kontrak' }, { to: '/penomoran/impor', label: 'Impor Excel' }]),
   sec('kontrak', 'Kontrak', '/ppk/kontrak', ['/ppk/kontrak']),
   sec('tagihan', 'Tagihan & Pembayaran', '/ppk/tagihan', ['/ppk/tagihan', '/ppk/rekonsiliasi'], [
     { to: '/ppk/tagihan', label: 'Tagihan & Pembayaran' }, { to: '/ppk/rekonsiliasi', label: 'Rekonsiliasi SP2D' }]),
@@ -35,7 +34,7 @@ export const SECTIONS: NavSection[] = [
 export const GROUPS: NavGroup[] = [
   { label: null, sections: ['dashboard', 'agenda'] },
   { label: 'Administrasi Dokumen', sections: ['undangan', 'beritaacara', 'tempel', 'dokumen'] },
-  { label: 'Nomor Surat', sections: ['bank', 'register'] },
+  { label: null, sections: ['nomor'] },
   { label: 'Kontraktual', sections: ['kontrak', 'tagihan'] },
   { label: 'Database', sections: ['anggaran', 'penyedia'] },
   { label: null, sections: ['prognosis', 'pengaturan'] }

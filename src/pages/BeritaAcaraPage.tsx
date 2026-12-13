@@ -246,12 +246,12 @@ function Workspace({ id }: { id: string | null }) {
               <Select value={f.kategori} onChange={(e) => changeKategori(e.target.value as BaKategori)}>
                 {(Object.keys(KATEGORI_LABEL) as BaKategori[]).map((k) => <option key={k} value={k}>{KATEGORI_LABEL[k]}</option>)}
               </Select></Field>
-            <Field label="Nomor (Bank Nomor · Berita Acara)" className="sm:col-span-2"
-              hint="Nomor Tersedia di register Berita Acara (atau dari Catat Nomor). Format nomor diatur di Bank Nomor. Boleh dikosongkan untuk draf.">
+            <Field label="Nomor (Nomor Surat · Berita Acara)" className="sm:col-span-2"
+              hint="Nomor Tersedia di register Berita Acara (atau nomor yang dicatat manual). Nomor disiapkan di menu Nomor Surat. Boleh dikosongkan untuk draf.">
               <div className="flex gap-2">
                 <Select value={numberId ?? ''} onChange={(e) => setNumberId(e.target.value || null)} disabled={current?.status === 'issued' && current.source !== 'manual'}>
                   <option value="">— belum dipilih —</option>
-                  {numberChoices.map((n) => <option key={n.id} value={n.id}>{n.number_text} · {formatDateID(n.number_date)}{n.status === 'issued' && n.id !== current?.id ? ' (dari Catat Nomor)' : ''}{n.id === current?.id ? ' (dipakai BA ini)' : ''}</option>)}
+                  {numberChoices.map((n) => <option key={n.id} value={n.id}>{n.number_text} · {formatDateID(n.number_date)}{n.status === 'issued' && n.id !== current?.id ? ' (dicatat manual)' : ''}{n.id === current?.id ? ' (dipakai BA ini)' : ''}</option>)}
                 </Select>
                 <Button type="button" variant="outline" size="icon" title="Muat ulang daftar nomor" aria-label="Muat ulang daftar nomor" onClick={available.reload}><RefreshCw size={14} /></Button>
               </div>
