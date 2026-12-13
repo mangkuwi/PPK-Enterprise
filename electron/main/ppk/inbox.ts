@@ -6,7 +6,7 @@ import { PpkError, ppkAudit, requirePpk } from './access';
 import { text } from './validate';
 import { createDraftAgenda } from './agenda';
 import { extractMetrics } from '../pdf-metrics';
-import { parseInvitationText, textLines, type AgendaMessage } from '@shared/ppk/agendaMessage';
+import { parseAgendaMessage, parseInvitationText, textLines, type AgendaMessage } from '@shared/ppk/agendaMessage';
 
 export const MAX_FILE = 20 * 1024 * 1024;
 const now = () => new Date().toISOString();
@@ -145,4 +145,15 @@ export async function autoAgendaFromPdf(s: PpkStore, actor: Actor, invitationId:
       start_time: m.start_time, end_time: m.end_time, location: m.location, meeting_url: m.meeting_url, organizer: m.organizer, agenda_text: m.agenda_text ?? '', notes: '',
       pic_user_id: null, support_user_ids: [], letter_date: m.letter_date ?? null });
   } catch (e) { console.warn('Agenda otomatis dari PDF gagal:', e); return null; } // nilai tidak lolos validasi agenda (mis. tautan bukan https): staf mengisi manual
+}
+
+/** Pesan WhatsApp berformat AGENDA PPK dengan kegiatan dan tanggal yang sah → agenda "Perlu verifikasi" (sama seperti PDF). */
+export async function autoAgendaFromText(s: PpkStore, actor: Actor, invitationId: string, message: string): Promise<string | null> {
+  const m = parseAgendaMessage(message);
+  if (!m?.title || !m.agenda_date) return null;
+  try {
+    return await createDraftAgenda(s, actor, invitationId, { title: m.title.slice(0, 300), letter_number: '', source_document_id: null, agenda_date: m.agenda_date,
+      start_time: m.start_time, end_time: m.end_time, location: m.location, meeting_url: m.meeting_url, organizer: m.organizer, agenda_text: message.slice(0, 4000), notes: '',
+      pic_user_id: null, support_user_ids: [], letter_date: null });
+  } catch (e) { console.warn('Agenda otomatis dari pesan gagal:', e); return null; }
 }

@@ -34,6 +34,7 @@ import { sqliteStore } from '../main/ppk/store';
 import { peekPpkActor, ppkActor, ppkStore } from '../main/ppk/server';
 import { registerPpkServerHandlers } from './ppkServer';
 import { registerPpkGatewayHandlers } from './ppkGateway';
+import { registerWahaHandlers } from './waha';
 import { listPpkUsers, ppkAccess, requirePpk, setPpkRole } from '../main/ppk/access';
 import { listMaster, listTaxRates, saveMaster } from '../main/ppk/master';
 import { VENDOR_EXPORT_HEADER, createVendor, getVendor, listVendors, setVendorStatus, similarVendors, updateVendor, vendorExportRow } from '../main/ppk/vendors';
@@ -86,6 +87,7 @@ export function registerPpkHandlers() {
   const actor = () => ppkActor(getDb());
   registerPpkServerHandlers();
   registerPpkGatewayHandlers();
+  registerWahaHandlers();
 
   handle('ppk:access', S.empty, async () => { const a = peekPpkActor(getDb()); return a ? ppkAccess(st(), a) : null; });
   handle('ppk:users', S.empty, () => listPpkUsers(st(), actor()));
