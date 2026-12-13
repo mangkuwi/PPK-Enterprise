@@ -5,7 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { PpkStore } from './store';
 import { ppkAudit } from './access';
-import { autoAgendaFromPdf, fileKind, MAX_FILE } from './inbox';
+import { autoAgendaFromPdf, autoAgendaFromText, fileKind, MAX_FILE } from './inbox';
 import { SYSTEM_ACTOR } from '../numbering/audit';
 
 type GwFile = { id: string; filename: string; mime_type: string; size_bytes: number; sha256: string };
@@ -48,22 +48,33 @@ async function saveOne(s: PpkStore, c: PullConf, m: GwMessage): Promise<boolean>
   if (await s.get('SELECT id FROM ppk_invitations WHERE wa_message_id = ?', [m.wa_message_id])) return false;
   const file = m.file ? await fetchFile(c, m.file) : null;
   const error = m.media_status === 'gagal' ? `Lampiran gagal diunduh dari WhatsApp: ${m.media_error}` : file && 'error' in file ? file.error : '';
+  return saveIncoming(s, { ...m, file_name: m.file?.filename ?? null }, file && 'content' in file ? file : null, error);
+}
+
+export type IncomingWa = { wa_message_id: string; from_phone: string; sender_name: string; text: string; received_at: string; file_name: string | null };
+
+/**
+ * Simpan satu pesan WhatsApp masuk ke Kotak Masuk (dipakai Gateway Meta dan WAHA). Pesan yang sama tidak masuk dua kali.
+ * PDF yang terbaca atau pesan berformat AGENDA PPK langsung menjadi agenda "Perlu verifikasi".
+ */
+export async function saveIncoming(s: PpkStore, m: IncomingWa, ok: { content: Buffer; mime: string; sha: string } | null, error: string): Promise<boolean> {
   const id = randomUUID(); const ts = new Date().toISOString(); const who = SYSTEM_ACTOR.name;
   let added = false;
   await s.tx(async (t) => {
-    if (await t.get('SELECT id FROM ppk_invitations WHERE wa_message_id = ?', [m.wa_message_id])) return; // ditarik komputer lain sementara itu
-    const ok = file && 'content' in file ? file : null;
+    if (await t.get('SELECT id FROM ppk_invitations WHERE wa_message_id = ?', [m.wa_message_id])) return; // ditarik komputer lain / webhook dikirim ulang
     const dup = ok ? (await t.get<{ owner_id: string }>("SELECT owner_id FROM ppk_files WHERE owner_type = 'undangan' AND sha256 = ? ORDER BY created_at LIMIT 1", [ok.sha]))?.owner_id ?? null : null;
     await t.run(`INSERT INTO ppk_invitations (id, source, wa_message_id, sender_phone, sender_name, received_at, message_text, status, error_message, duplicate_of, created_by, created_at, updated_by, updated_at)
       VALUES (?, 'whatsapp', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [id, m.wa_message_id, m.from_phone, m.sender_name, m.received_at, m.text, error ? 'gagal' : 'baru', error, dup, who, ts, who, ts]);
     if (ok) await t.run(`INSERT INTO ppk_files (id, owner_type, owner_id, filename, mime_type, size_bytes, sha256, content, created_by, created_at)
-      VALUES (?, 'undangan', ?, ?, ?, ?, ?, ?, ?, ?)`, [randomUUID(), id, m.file!.filename, ok.mime, ok.content.length, ok.sha, ok.content, who, ts]);
-    await ppkAudit(t, SYSTEM_ACTOR, 'invitation.whatsapp', 'ppk_invitations', id, { wa_message_id: m.wa_message_id, from: m.from_phone, file: m.file?.filename ?? null, error, duplicate_of: dup });
+      VALUES (?, 'undangan', ?, ?, ?, ?, ?, ?, ?, ?)`, [randomUUID(), id, m.file_name ?? 'lampiran', ok.mime, ok.content.length, ok.sha, ok.content, who, ts]);
+    await ppkAudit(t, SYSTEM_ACTOR, 'invitation.whatsapp', 'ppk_invitations', id, { wa_message_id: m.wa_message_id, from: m.from_phone, file: m.file_name, error, duplicate_of: dup });
     added = true;
   });
-  if (added && file && 'content' in file && file.mime === 'application/pdf') await autoAgendaFromPdf(s, SYSTEM_ACTOR, id); // agenda "Perlu verifikasi"
-  return added;
+  if (!added) return false;
+  if (ok?.mime === 'application/pdf' && await autoAgendaFromPdf(s, SYSTEM_ACTOR, id)) return true;
+  await autoAgendaFromText(s, SYSTEM_ACTOR, id, m.text);
+  return true;
 }
 
 /** Tarik semua pesan setelah kursor (maks. 10 halaman per putaran). Kembalikan kursor baru dan jumlah undangan baru. */

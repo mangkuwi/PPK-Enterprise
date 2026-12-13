@@ -42,6 +42,8 @@ import type {
 export type WebStatus = { enabled: boolean; running: boolean; port: number; urls: string[]; https: boolean; tls_dir: string; error: string | null; sessions: number; needs_password: boolean };
 export type GatewaySync = { at: string; ok: boolean; added: number; error: string };
 export type GatewayState = { url: string; has_key: boolean; last: GatewaySync | null };
+export type WaKantor = { available: boolean; status: string; me: { id: string; name: string } | null; error: string };
+export type WaTargets = { people: Array<{ id: string; name: string; role: string; phone: string | null }>; groups: Array<{ id: string; name: string }>; pdf: string | null };
 
 declare global {
   interface Window {
@@ -385,6 +387,15 @@ export const api = {
       status: () => call<GatewayState>('ppk:gateway:status', {}),
       configure: (url: string, api_key: string) => call<{ messages: number; last_webhook: string | null }>('ppk:gateway:configure', { url, api_key }),
       sync: () => call<GatewaySync>('ppk:gateway:sync', {})
+    },
+    /** Nomor WhatsApp kantor lewat WAHA di VPS (gratis). */
+    wa: {
+      status: () => call<WaKantor>('ppk:wa:status', {}),
+      connect: () => call<WaKantor>('ppk:wa:connect', {}),
+      qr: () => call<string>('ppk:wa:qr', {}),
+      logout: () => call<boolean>('ppk:wa:logout', {}),
+      targets: (agenda_id: string) => call<WaTargets>('ppk:wa:targets', { agenda_id }),
+      sendAgenda: (i: { agenda_id: string; text: string; user_ids: string[]; group_ids: string[]; attach_pdf: boolean }) => call<{ sent: number; failed: Array<{ label: string; error: string }> }>('ppk:wa:sendAgenda', i)
     },
     tasks: {
       list: (include_old = false) => call<Task[]>('ppk:tasks:list', { include_old }),

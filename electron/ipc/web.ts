@@ -16,6 +16,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { webStore, webCtx, type WebCtx } from '../main/webContext';
 import { clientInfo, loginBlocked, loginFailed, loginSucceeded, LOGIN_BLOCKED_MSG, readSessions, safeFileName, sameOrigin, sessionKey, webAllowed, writeSessions } from '../main/webGuard';
 import { log } from '../main/logger';
+import { wahaWebhook } from './waha';
 
 /*
  * Mode web: komputer ini membuka alamat http://<IP>:<port> agar HP/laptop lain di jaringan kantor
@@ -221,6 +222,7 @@ async function onRequest(req: http.IncomingMessage, res: http.ServerResponse) {
   if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   const url = (req.url ?? '').split('?')[0];
   if (url.startsWith('/api/download/') && req.method === 'GET') { sendDownload(req, res, url.slice('/api/download/'.length)); return; }
+  if (url === '/api/wa/masuk' && req.method === 'POST') { await wahaWebhook(req, res); return; }
   if (url.startsWith('/api/')) {
     // Header khusus + cek Origin: halaman dari situs lain tidak bisa memanggil API ini (CSRF).
     const withFile = url === '/api/invoke-file';

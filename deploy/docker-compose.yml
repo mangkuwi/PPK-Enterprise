@@ -25,9 +25,32 @@ services:
       PPK_ADMIN_PASSWORD: ${PPK_ADMIN_PASSWORD:-}
       PPK_BACKUP_PASSWORD: ${PPK_BACKUP_PASSWORD:-}
       PPK_SECRET_KEY: ${PPK_SECRET_KEY:-}
+      WAHA_URL: http://127.0.0.1:3000
+      WAHA_API_KEY: ${WAHA_API_KEY:-${PPK_SECRET_KEY:-}}
     volumes:
       - ppk-data:/data
     stop_grace_period: 30s
+
+  # WhatsApp kantor gratis (WAHA, mesin GOWS tanpa browser). Berbagi jaringan dengan Caddy dan aplikasi: port 3000 tidak
+  # dibuka ke internet dan tidak diteruskan Caddy. Nomor dihubungkan dari Kotak Masuk WhatsApp (scan QR); sesi tersimpan di volume.
+  waha:
+    image: devlikeapro/waha:latest
+    restart: unless-stopped
+    network_mode: service:caddy
+    depends_on: [caddy]
+    environment:
+      WAHA_API_KEY: ${WAHA_API_KEY:-${PPK_SECRET_KEY:-}}
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WHATSAPP_HOOK_URL: http://127.0.0.1:8080/api/wa/masuk
+      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_API_KEY:-${PPK_SECRET_KEY:-}}
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      WAHA_DASHBOARD_ENABLED: "false"
+      WHATSAPP_SWAGGER_ENABLED: "false"
+      WAHA_PRINT_QR: "false"
+      TZ: Asia/Jakarta
+    volumes:
+      - waha-sessions:/app/.sessions
 
   gateway-db:
     profiles: [whatsapp]
@@ -57,6 +80,7 @@ services:
 
 volumes:
   ppk-data:
+  waha-sessions:
   caddy-data:
   caddy-config:
   gateway-pg:

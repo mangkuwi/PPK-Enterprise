@@ -155,6 +155,12 @@ Setelah ini, setiap perubahan di cabang `claude/project-thread-4uz3y2` membuat V
 Memakai Gateway WhatsApp? Tambahkan baris `COMPOSE_PROFILES=whatsapp` di `deploy/.env` agar gateway ikut diperbarui.
 Untuk mematikan pembaruan otomatis, hapus secret `VPS_SSH_KEY`.
 
+## WhatsApp kantor gratis (WAHA)
+Kontainer `waha` ikut menyala bersama aplikasi. Port-nya tidak terbuka ke internet. Kuncinya `WAHA_API_KEY`, atau
+`PPK_SECRET_KEY` bila `WAHA_API_KEY` kosong. Bila keduanya kosong, WhatsApp kantor tidak aktif. Cara menghubungkan
+nomor dan memakainya: [WHATSAPP.md](WHATSAPP.md). Sesi login WhatsApp tersimpan di volume `waha-sessions`. Untuk
+mengganti nomor, tekan **Putuskan** di Kotak Masuk WhatsApp, lalu hubungkan nomor baru.
+
 ## Gateway WhatsApp (opsional)
 
 1. Isi bagian Gateway di `.env` (`GATEWAY_DB_PASSWORD` dan `GATEWAY_API_KEY` buat dengan `openssl rand -hex 32`;
