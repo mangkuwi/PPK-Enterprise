@@ -1,10 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { KeyRound, LogIn, LogOut, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Field, Input, Select } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
-import { api, insecureWeb } from '@/services/api';
+import { api, insecureWeb, isWeb } from '@/services/api';
 import { useAsync } from '@/hooks/useAsync';
 import { ServerLogin } from '@/features/ppk/ServerLogin';
 import { notifyPpkSession, PPK_SESSION_EVENT } from '@/features/ppk/usePpkAccess';
@@ -48,7 +48,8 @@ export function NumberingProvider({ children }: { children: ReactNode }) {
   return (
     <NumberingCtx.Provider value={value}>
       {gate ? <div className="flex h-full items-center justify-center bg-slate-100 p-4"><div className="w-full max-w-sm"><h1 className="mb-4 text-center text-lg font-semibold text-navy-900">Masuk</h1>{gate}</div></div> : <>
-        {children}
+        {/* Ganti akun = semua halaman dibuat ulang, tidak ada isian/data akun sebelumnya yang tertinggal di layar. */}
+        <Fragment key={`${actor?.id ?? ''}|${serverUser ?? ''}`}>{children}</Fragment>
         <LoginDialog open={login} server={!!srv} onClose={() => setLogin(false)} />
       </>}
     </NumberingCtx.Provider>
@@ -118,7 +119,11 @@ function LoginDialog({ open, server, onClose }: { open: boolean; server: boolean
     try { await f(); await refresh(); notifyPpkSession(); toast(ok, 'success'); onClose(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   const switchUser = () => run(() => api.numbering.login(uid, pin || undefined), `Masuk sebagai ${chosen?.name ?? ''}.`);
-  const logout = () => run(() => (server ? api.ppk.server.logout() : api.numbering.logout()), 'Anda sudah keluar.');
+  const logout = () => run(async () => {
+    await (server ? api.ppk.server.logout() : api.numbering.logout());
+    // Browser bisa dipakai bergantian (komputer bersama): draf isian akun ini ikut dihapus saat keluar.
+    if (isWeb() && actor) for (const k of Object.keys(localStorage)) if (k.startsWith('draf:') && k.endsWith(`:${actor.id}`)) localStorage.removeItem(k);
+  }, 'Anda sudah keluar.');
   const savePw = () => {
     if (!validPassword(pw)) return toast(PASSWORD_RULE, 'error');
     if (pw !== pw2) return toast('Ulangi kata sandi belum sama.', 'error');

@@ -34,6 +34,8 @@ const MAX_BODY = 2 * 1024 * 1024;
 const MAX_UPLOAD = 50 * 1024 * 1024; // sama dengan batas terbesar handler (impor DOCX/template)
 const DOWNLOAD_MS = 10 * 60_000;
 const LOGIN_CHANNELS = new Set(['numbering:login', 'ppk:server:login']);
+/** Keluar dari browser = keluar sepenuhnya (akun lokal dan akun server PPK), sesi dihapus. */
+const LOGOUT_CHANNELS = new Set(['numbering:logout', 'ppk:server:logout']);
 
 /** Channel yang tidak boleh dipanggil dari browser: pengaturan komputer server, backup/restore, dan dialog berkas. */
 export const WEB_DENIED = new Set([
@@ -56,8 +58,8 @@ function tmpDir(): string {
   return d;
 }
 const rmDirOf = (file: string) => fs.rmSync(path.dirname(file), { recursive: true, force: true });
-function pruneDownloads(now = Date.now()) {
-  for (const [k, v] of downloads) if (v.exp < now) { downloads.delete(k); rmDirOf(v.file); }
+function pruneDownloads(now = Date.now(), session?: string) {
+  for (const [k, v] of downloads) if (v.exp < now || v.session === session) { downloads.delete(k); rmDirOf(v.file); }
 }
 
 /** Mode server (tanpa jendela): port/host dari baris perintah, menyala tanpa melihat pengaturan web_enabled. */
@@ -154,10 +156,15 @@ export async function invokeFromWeb(token: string | null, channel: unknown, payl
     if (result.ok) loginSucceeded(ip); else loginFailed(ip);
     log('info', `Login web ${channel} ${result.ok ? 'berhasil' : 'gagal'} dari ${ip || '?'}`);
   }
+  if (LOGOUT_CHANNELS.has(channel) && result.ok) { ctx.actor = null; ctx.server = null; }
   // Sesi baru hanya disimpan setelah berhasil masuk, agar permintaan tanpa login tidak menumpuk sesi.
-  if (!s && (ctx.actor || ctx.server)) { token = crypto.randomBytes(32).toString('hex'); sessions.set(sessionKey(token), { ctx, seen: now, born: now }); saveSessions(true); }
-  else if (s && !ctx.actor && !ctx.server) { sessions.delete(sessionKey(token!)); token = null; saveSessions(true); }
+  // Setiap kali berhasil masuk (juga ganti pengguna tanpa keluar) token diganti baru; token lama dan unduhannya tidak berlaku lagi.
+  if ((ctx.actor || ctx.server) && (!s || (login && result.ok))) {
+    if (s) { sessions.delete(sessionKey(token!)); pruneDownloads(now, token!); }
+    token = crypto.randomBytes(32).toString('hex'); sessions.set(sessionKey(token), { ctx, seen: now, born: now }); saveSessions(true);
+  } else if (s && !ctx.actor && !ctx.server) { sessions.delete(sessionKey(token!)); pruneDownloads(now, token!); token = null; saveSessions(true); }
   else if (s) saveSessions();
+  else token = null; // cookie lama yang sesinya sudah tidak ada
   const out: Invoked = { result, token };
   const file = call.downloads.find((f) => fs.existsSync(f));
   for (const f of call.downloads) if (f !== file) rmDirOf(f);
@@ -231,8 +238,10 @@ async function onRequest(req: http.IncomingMessage, res: http.ServerResponse) {
         upload = await saveUpload(req, decodeURIComponent(String(req.headers['x-file-name'] ?? 'berkas')));
       } else body = await readJson(req);
       const { result, token, download, open } = await invokeFromWeb(cookieToken(req), body.channel, body.payload, ip, upload);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
-        ...(token ? { 'Set-Cookie': `ppk_web=${token}; HttpOnly; SameSite=Strict; Path=/${secure ? '; Secure' : ''}` } : {}) });
+      const flags = `HttpOnly; SameSite=Strict; Path=/${secure ? '; Secure' : ''}`;
+      // Sesi sudah dihapus (keluar/kedaluwarsa): cookie di browser ikut dihapus.
+      const cookie = token ? `ppk_web=${token}; ${flags}` : cookieToken(req) ? `ppk_web=; Max-Age=0; ${flags}` : null;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...(cookie ? { 'Set-Cookie': cookie } : {}) });
       res.end(JSON.stringify({ ...result, download, open }));
     } catch (e) {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
