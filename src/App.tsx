@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
 import DashboardPage from './pages/DashboardPage';
@@ -10,7 +10,6 @@ const BeritaAcaraPage = lazy(() => import('./pages/BeritaAcaraPage'));
 const SignaturePage = lazy(() => import('./pages/SignaturePage'));
 const StampPdfPage = lazy(() => import('./pages/StampPdfPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
-const BankNomorPage = lazy(() => import('./pages/BankNomorPage'));
 const NumberingDashboardPage = lazy(() => import('./pages/NumberingDashboardPage'));
 const NumberingSettingsPage = lazy(() => import('./pages/NumberingSettingsPage'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage'));
@@ -49,7 +48,7 @@ export default function App() {
           <Route path="/berita-acara/:id" element={<BeritaAcaraPage />} />
           <Route path="/tanda-tangan" element={<SignaturePage />} />
           <Route path="/tempel-ttd" element={<StampPdfPage />} />
-          <Route path="/bank-nomor" element={<BankNomorPage />} />
+          <Route path="/bank-nomor" element={<Navigate to="/register/surat-keluar" replace />} />
           <Route path="/penomoran" element={<NumberingDashboardPage />} />
           <Route path="/penomoran/pengaturan" element={<NumberingSettingsPage />} />
           <Route path="/penomoran/impor" element={<RegisterImportPage />} />

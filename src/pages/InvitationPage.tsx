@@ -34,7 +34,7 @@ function InvitationList() {
   const { isAdmin } = useActor();
   const { toast, confirm } = useFeedback();
   const clear = async () => {
-    if (!(await confirm({ title: 'Hapus semua data surat undangan?', message: 'Semua surat undangan keluar (kategori Undangan) beserta versi dan daftar penerima WhatsApp-nya dihapus. Backup penuh dibuat otomatis lebih dulu. Nomor draf kembali Tersedia; nomor yang sudah terbit tetap tercatat di Bank Nomor. Log pengiriman WhatsApp tetap tersimpan.' }))) return;
+    if (!(await confirm({ title: 'Hapus semua data surat undangan?', message: 'Semua surat undangan keluar (kategori Undangan) beserta versi dan daftar penerima WhatsApp-nya dihapus. Backup penuh dibuat otomatis lebih dulu. Nomor draf kembali Tersedia; nomor yang sudah terbit tetap tercatat di menu Nomor Surat. Log pengiriman WhatsApp tetap tersimpan.' }))) return;
     try { const r = await api.undangan.clearAll(); toast(`${r.documents} surat undangan dihapus. Backup: ${r.backup}`, 'success'); list.reload(); } catch (e) { toast(errMsg(e), 'error'); }
   };
   return (
@@ -271,12 +271,12 @@ function Workspace({ id }: { id: string | null }) {
           </div>
 
           {tab === 'A' && <Card className="grid gap-3 p-4 sm:grid-cols-2">
-            <Field label="Nomor (Bank Nomor · Surat Keluar)" className="sm:col-span-2"
-              hint="Muncul: nomor Tersedia di register Surat Keluar dan nomor dari Catat Nomor yang belum dipakai surat lain. Tanggal surat mengikuti tanggal nomor; boleh dikosongkan untuk draf. Belum ada? Buat di menu Bank Nomor, tab Surat Keluar, lalu tekan tombol muat ulang di samping.">
+            <Field label="Nomor (Nomor Surat · Surat Keluar)" className="sm:col-span-2"
+              hint="Muncul: nomor Tersedia di register Surat Keluar dan nomor yang dicatat manual yang belum dipakai surat lain. Tanggal surat mengikuti tanggal nomor; boleh dikosongkan untuk draf. Belum ada? Buka menu Nomor Surat, tab Surat Keluar, tekan “Siapkan nomor baru”, lalu tekan tombol muat ulang di samping.">
               <div className="flex gap-2">
                 <Select value={numberId ?? ''} onChange={(e) => { const id = e.target.value || null; setNumberId(id); const n = available.data?.find((x) => x.id === id); if (n?.subject && !f.perihal.trim()) set({ perihal: n.subject }); }} disabled={current?.status === 'issued' && current.source !== 'manual'}>
                   <option value="">— belum dipilih —</option>
-                  {numberChoices.map((n) => <option key={n.id} value={n.id}>{n.number_text} · {formatDateID(n.number_date)}{'subject' in n && n.subject ? ` · ${n.subject}` : ''}{n.status === 'issued' && n.id !== current?.id ? ' (dari Catat Nomor)' : ''}{n.id === current?.id ? ' (dipakai surat ini)' : ''}</option>)}
+                  {numberChoices.map((n) => <option key={n.id} value={n.id}>{n.number_text} · {formatDateID(n.number_date)}{'subject' in n && n.subject ? ` · ${n.subject}` : ''}{n.status === 'issued' && n.id !== current?.id ? ' (dicatat manual)' : ''}{n.id === current?.id ? ' (dipakai surat ini)' : ''}</option>)}
                 </Select>
                 <Button type="button" variant="outline" size="icon" title="Muat ulang daftar nomor" aria-label="Muat ulang daftar nomor" onClick={available.reload} disabled={current?.status === 'issued' && current.source !== 'manual'}><RefreshCw size={14} /></Button>
               </div>

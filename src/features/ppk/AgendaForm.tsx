@@ -68,10 +68,10 @@ export function AgendaForm({ initial, existing, parsed, onSaved }: { initial: Ag
           <Field label="Jam selesai (WIB)"><Input type="time" value={v.end_time} onChange={set('end_time')} /></Field>
           <p className="text-sm font-medium text-navy-900 md:col-span-3" aria-live="polite">{v.agenda_date ? `${dayName(v.agenda_date)}, ${formatDateID(v.agenda_date)} · ${v.start_time ? `${v.start_time}${v.end_time ? `–${v.end_time}` : ''} WIB${duration(v.start_time, v.end_time)}` : 'sepanjang hari'}` : 'Isi tanggal kegiatan; hari terisi otomatis.'}</p>
         </fieldset>
-        <Field label="Nomor surat" hint={v.source_document_id ? 'Tertaut ke surat di aplikasi (lihat di detail agenda).' : 'Ketik nomor surat masuk, atau pilih nomor surat kita dari Bank Nomor.'}>
+        <Field label="Nomor surat" hint={v.source_document_id ? 'Tertaut ke surat di aplikasi (lihat di detail agenda).' : 'Ketik nomor surat masuk, atau pilih nomor surat kita dari menu Nomor Surat.'}>
           <div className="flex gap-2">
             <Input value={v.letter_number} onChange={set('letter_number')} />
-            <Button type="button" variant="outline" onClick={() => setPick(true)}><Link2 size={14} /> Bank Nomor</Button>
+            <Button type="button" variant="outline" onClick={() => setPick(true)}><Link2 size={14} /> Pilih nomor</Button>
             {v.source_document_id && <Button type="button" variant="ghost" size="icon" title="Lepas tautan surat" aria-label="Lepas tautan surat" onClick={() => setV({ ...v, source_document_id: null })}><X size={14} /></Button>}
           </div></Field>
         <Field label="Tanggal surat" hint="Tanggal pada surat, bukan tanggal kegiatan"><Input type="date" value={v.letter_date ?? ''} onChange={(e) => setV({ ...v, letter_date: e.target.value || null })} /></Field>
