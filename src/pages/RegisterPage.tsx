@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Ban, CheckCircle2, ExternalLink, FileSpreadsheet, FileText, History, PenLine, Pencil, Plus, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Upload } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Button } from '@/components/ui/button';
@@ -34,7 +34,7 @@ export function NumberSummary({ sum, status, onPick }: { sum: RegisterSummary | 
     <div className="mb-4 grid grid-cols-4 gap-2 sm:gap-3 md:grid-cols-5">
       {STATUS_CARDS.map(([k, l, t]) => {
         const on = status === k;
-        const body = <><div className="text-xl font-bold text-navy-900 sm:text-2xl">{sum?.[k] ?? '—'}</div><Badge tone={t} className="max-sm:px-1 max-sm:text-[10px]">{l}</Badge></>;
+        const body = <><div className="text-xl font-bold text-navy-900 sm:text-2xl">{sum?.[k] ?? '—'}</div><Badge tone={t} className="whitespace-nowrap max-sm:px-1 max-sm:text-[10px]">{l}</Badge></>;
         return onPick
           ? <button key={k} type="button" aria-pressed={on} title={on ? 'Tampilkan semua status' : `Tampilkan hanya ${l}`} onClick={() => onPick(on ? '' : k)}
               className={cn('rounded-lg border bg-white px-1 py-2 text-center sm:p-3 shadow-sm transition hover:border-navy-400', on ? 'border-navy-700 ring-2 ring-navy-700/30' : 'border-slate-200')}>{body}</button>
@@ -56,7 +56,8 @@ export default function RegisterPage() {
   const sums = useAsync(() => api.numbering.summary(new Date().getFullYear()), []);
   const { toast } = useFeedback();
   const { actor, isAdmin } = useActor();
-  const [f, setF] = useState(EMPTY_F);
+  const [params, setParams] = useSearchParams();
+  const [f, setF] = useState(() => ({ ...EMPTY_F, status: params.get('status') ?? '' }));
   const [more, setMore] = useState(false);
   const [sort, setSort] = useState<SortKey>('number_date');
   const [dir, setDir] = useState<'asc' | 'desc'>('desc');
@@ -71,8 +72,10 @@ export default function RegisterPage() {
   const list = useAsync(() => (query ? api.numbering.records(query) : Promise.resolve(null)), [JSON.stringify(query)]);
   useEffect(() => { setPage(1); }, [dSearch, dSub, dCp, dCr, f.year, f.status, f.date_from, f.date_to, code]);
   const [detail, setDetail] = useState<string | null>(null);
-  const [gen, setGen] = useState(false);
-  const [create, setCreate] = useState(false);
+  const [gen, setGen] = useState(params.get('aksi') === 'siapkan');
+  const [create, setCreate] = useState(params.get('aksi') === 'catat');
+  // ?aksi= dari halaman utama hanya membuka dialog sekali; dibuang agar muat ulang tidak membukanya lagi.
+  useEffect(() => { if (params.has('aksi') || params.has('status')) setParams({}, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [review, setReview] = useState(false);
   const [cancel, setCancel] = useState<NumberRecord | null>(null);
   const [edit, setEdit] = useState<NumberRecord | null>(null);
@@ -112,20 +115,15 @@ export default function RegisterPage() {
   if (!code) return <Page><Empty>Register tidak dikenal.</Empty></Page>;
   return (
     <Page>
-      <PageHeader title={`Nomor Surat · ${reg?.name ?? ''}`} subtitle="Siapkan nomor untuk surat yang dibuat di aplikasi, atau catat nomor yang sudah dipakai di luar aplikasi. Semua nomor tampil di satu daftar di bawah."
+      <PageHeader title={`Nomor Surat · ${reg?.name ?? ''}`} subtitle="Semua nomor kategori ini dalam satu daftar. Siapkan nomor untuk surat di aplikasi, atau catat nomor yang sudah dipakai di luar aplikasi."
         actions={<>
           {isAdmin && reviewCount > 0 && <Button variant="outline" size="sm" onClick={() => setReview(true)}><ShieldCheck size={14} /> Tinjauan migrasi ({reviewCount})</Button>}
           <Button variant="outline" size="sm" onClick={() => doExport('xlsx')}><FileSpreadsheet size={14} /> Excel</Button>
           <Button variant="outline" size="sm" onClick={() => doExport('pdf')}><FileText size={14} /> PDF</Button>
           {isAdmin && <Link to={`/penomoran/impor?register=${code}`}><Button variant="outline" size="sm"><Upload size={14} /> Impor Excel</Button></Link>}
+          <Button size="sm" variant="outline" className="border-emerald-600 text-emerald-700" onClick={() => setCreate(true)}><PenLine size={14} /> Catat nomor terpakai</Button>
+          <Button size="sm" onClick={() => setGen(true)}><Plus size={14} /> Siapkan nomor</Button>
         </>} />
-
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:gap-3">
-        <ActionCard icon={<Plus size={20} />} tone="navy" title="Siapkan nomor baru" onClick={() => setGen(true)}
-          text={`Untuk surat yang akan dibuat di aplikasi. Nomor berstatus Tersedia, lalu dipilih saat membuat ${code === 'BERITA_ACARA' ? 'Berita Acara' : code === 'SURAT_KELUAR' ? 'Surat Undangan' : 'surat'}.`} />
-        <ActionCard icon={<PenLine size={20} />} tone="green" title="Catat nomor yang sudah dipakai" onClick={() => setCreate(true)}
-          text="Untuk surat yang dibuat di luar aplikasi. Nomor berikutnya diambil otomatis dan langsung berstatus Terbit." />
-      </div>
 
       <NumberSummary sum={sums.data?.find((x) => x.register.code === code)} status={f.status} onPick={(s) => setF({ ...f, status: s })} />
 
@@ -183,7 +181,7 @@ export default function RegisterPage() {
           </tbody>
         </table>
       </Card>
-      {!list.loading && !list.data?.rows.length && <Card className="p-6"><Empty>Belum ada nomor pada filter ini. Tekan “Siapkan nomor baru” atau “Catat nomor yang sudah dipakai” di atas.</Empty></Card>}
+      {!list.loading && !list.data?.rows.length && <Card className="p-6"><Empty>Belum ada nomor pada filter ini. Tekan “Siapkan nomor” atau “Catat nomor terpakai” di atas.</Empty></Card>}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
         <span>{list.data ? `${list.data.total} nomor` : ''}</span>
         <div className="flex items-center gap-2">
@@ -207,16 +205,6 @@ export default function RegisterPage() {
       <DetailDialog id={detail} onClose={() => setDetail(null)} />
       {isAdmin && <MigrationReviewDialog open={review} onClose={() => setReview(false)} onDone={refresh} />}
     </Page>
-  );
-}
-
-function ActionCard({ icon, title, text, tone, onClick }: { icon: React.ReactNode; title: string; text: string; tone: 'navy' | 'green'; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick}
-      className="flex flex-col items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 text-left sm:flex-row sm:gap-3 sm:p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-navy-400 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy-600">
-      <span className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-lg text-white', tone === 'navy' ? 'bg-navy-700' : 'bg-emerald-600')}>{icon}</span>
-      <span><span className="block font-semibold text-navy-900">{title}</span><span className="mt-0.5 hidden text-sm text-slate-600 sm:block">{text}</span></span>
-    </button>
   );
 }
 

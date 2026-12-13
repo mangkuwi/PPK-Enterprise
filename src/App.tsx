@@ -48,7 +48,7 @@ export default function App() {
           <Route path="/berita-acara/:id" element={<BeritaAcaraPage />} />
           <Route path="/tanda-tangan" element={<SignaturePage />} />
           <Route path="/tempel-ttd" element={<StampPdfPage />} />
-          <Route path="/bank-nomor" element={<Navigate to="/register/surat-keluar" replace />} />
+          <Route path="/bank-nomor" element={<Navigate to="/penomoran" replace />} />
           <Route path="/penomoran" element={<NumberingDashboardPage />} />
           <Route path="/penomoran/pengaturan" element={<NumberingSettingsPage />} />
           <Route path="/penomoran/impor" element={<RegisterImportPage />} />
