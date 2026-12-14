@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, Calculator, Check, Clock, FileSpreadsheet, FileUp, MapPin, Plane, Plus, Search, Users, Wallet, X } from 'lucide-react';
+import { BadgeCheck, Calculator, Check, Clock, FileSpreadsheet, FileUp, MapPin, Plane, Plus, Search, Trash2, Users, Wallet, X } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -26,7 +26,7 @@ type Filter = 'semua' | 'belum' | 'cair';
 
 export default function SptPage() {
   const { can } = usePpkAccess();
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
   const thisYear = Number(jakartaToday().slice(0, 4));
   const [year, setYear] = useState(thisYear);
   const q = useAsync(() => api.ppk.spt.list(year), [year]);
@@ -50,6 +50,14 @@ export default function SptPage() {
   };
   const setCair = async (s: Spt, tgl: string | null) => {
     try { await api.ppk.spt.setCair([s.id], tgl); q.reload(); } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  // Hapus = diarsipkan (trigger DB melarang DELETE); hilang dari rekap, riwayat audit tetap ada.
+  const hapus = async (items: Spt[]) => {
+    const s = items[0]!;
+    const msg = items.length > 1 ? `Hapus SPT ${s.nomor_st} beserta ${items.length} pegawainya?` : `Hapus ${s.pegawai} dari SPT ${s.nomor_st}?`;
+    if (!await confirm({ title: 'Hapus SPT', message: `${msg} Data hilang dari rekap; riwayatnya tetap tersimpan.`, confirmLabel: 'Hapus' })) return;
+    try { for (const x of items) await api.ppk.spt.archive(x.id); toast('SPT dihapus.', 'success'); } catch (e) { toast(errMsg(e), 'error'); }
+    q.reload();
   };
   // Satu kelompok = satu surat tugas (urutan tanggal berangkat terbaru), pegawainya di bawahnya.
   const groups = [...shown.reduce((m, s) => m.set(s.nomor_st.toLowerCase(), [...(m.get(s.nomor_st.toLowerCase()) ?? []), s]), new Map<string, Spt[]>()).values()];
@@ -135,7 +143,7 @@ export default function SptPage() {
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>
                 <th className="w-12 px-3 py-2.5 text-center">No</th><th className="px-3 py-2.5 text-left">Tanggal SPT</th><th className="px-3 py-2.5 text-left">No SPT</th>
                 <th className="px-3 py-2.5 text-left">Kegiatan</th><th className="px-3 py-2.5 text-left">Nama</th><th className="px-3 py-2.5 text-right">SPJ Didapat</th>
-                <th className="w-20 px-3 py-2.5 text-center">Status Cair</th><th className="px-3 py-2.5 text-left">Tanggal Cair</th>
+                <th className="w-20 px-3 py-2.5 text-center">Status Cair</th><th className="px-3 py-2.5 text-left">Tanggal Cair</th>{can('write') && <th className="w-10 px-2 py-2.5"><span className="sr-only">Hapus</span></th>}
               </tr></thead>
               {groups.map((g, gi) => (
                 <tbody key={g[0]!.nomor_st} className="border-t-2 border-slate-200">{g.map((s, i) => {
@@ -147,7 +155,8 @@ export default function SptPage() {
                         <td rowSpan={g.length} className={cn(head, 'bg-white text-center font-semibold text-slate-500')}>{gi + 1}</td>
                         <td rowSpan={g.length} className={cn(head, 'whitespace-nowrap bg-white')}>{rentang(s)} {s.tgl_kembali.slice(0, 4)}<div className="text-xs text-slate-500">{sptDays(s)} hari</div></td>
                         <td rowSpan={g.length} className={cn(head, 'bg-white')}><div className="font-semibold text-navy-900">{s.nomor_st}</div>
-                          {s.kode_kegiatan && <div className="font-mono text-[11px] text-slate-500">{s.kode_kegiatan}</div>}</td>
+                          {s.kode_kegiatan && <div className="font-mono text-[11px] text-slate-500">{s.kode_kegiatan}</div>}
+                          {can('write') && g.length > 1 && <button onClick={() => void hapus(g)} className="mt-1 inline-flex items-center gap-1 text-xs text-slate-400 hover:text-red-600"><Trash2 size={12} />Hapus SPT ini</button>}</td>
                         <td rowSpan={g.length} className={cn(head, 'max-w-sm bg-white')}><div className="text-slate-800">{s.kegiatan}</div>
                           {s.lokasi && <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-500"><MapPin size={12} />{s.lokasi}</div>}</td>
                       </>}
@@ -160,16 +169,18 @@ export default function SptPage() {
                       <td className="whitespace-nowrap px-3 py-2">{done
                         ? <Input type="date" aria-label={`Tanggal cair ${s.pegawai}`} className="h-8 w-36 border-emerald-200 text-xs" value={s.tgl_cair!} disabled={!can('write')} onChange={(e) => e.target.value && void setCair(s, e.target.value)} />
                         : <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"><Clock size={13} />Belum cair</span>}</td>
+                      {can('write') && <td className="px-2 py-2 text-center"><button onClick={() => void hapus([s])} aria-label={`Hapus ${s.pegawai} dari ${s.nomor_st}`} title="Hapus"
+                        className="grid h-7 w-7 place-items-center rounded-md text-slate-400 transition hover:bg-red-50 hover:text-red-600"><Trash2 size={15} /></button></td>}
                     </tr>);
                 })}</tbody>))}
               <tfoot><tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold">
                 <td colSpan={5} className="px-3 py-2.5 text-right text-slate-600">{groups.length} SPT · {shown.length} pegawai</td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-navy-900">{rp(shown.reduce((n, s) => n + sptTotal(s), 0))}</td><td colSpan={2} />
+                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-navy-900">{rp(shown.reduce((n, s) => n + sptTotal(s), 0))}</td><td colSpan={can('write') ? 3 : 2} />
               </tr></tfoot>
             </table>
           </Card>
         )}
-        <p className="mt-3 text-xs text-slate-500">Centang Status Cair saat SPJ sudah diterima (tanggal cair otomatis hari ini dan bisa diubah). Klik nama untuk mengubah rincian uang. SPT yang salah dicatat diarsipkan, tidak dihapus.</p>
+        <p className="mt-3 text-xs text-slate-500">Centang Status Cair saat SPJ sudah diterima (tanggal cair otomatis hari ini dan bisa diubah). Klik nama untuk mengubah rincian uang. Tombol tempat sampah menghapus SPT dari rekap; riwayatnya tetap tersimpan.</p>
 
         <Dialog open={!!edit} onOpenChange={(o) => { if (!o) setEdit(null); }}>
           {edit && <SptForm spt={edit === 'baru' ? null : edit} names={recap.pegawai.map((p) => p.pegawai)} canEdit={can('write')} onDone={() => { q.reload(); }} onClose={() => setEdit(null)} />}
@@ -206,13 +217,13 @@ function SptForm({ spt, names, canEdit, onDone, onClose }: { spt: Spt | null; na
     } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   const archive = async () => {
-    if (!spt || !await confirm({ title: 'Arsipkan SPT', message: `Arsipkan SPT ${spt.nomor_st} untuk ${spt.pegawai}? Data hilang dari rekap, riwayatnya tetap tersimpan.`, confirmLabel: 'Arsipkan' })) return;
-    try { await api.ppk.spt.archive(spt.id); toast('SPT diarsipkan.', 'success'); onDone(); onClose(); } catch (e) { toast(errMsg(e), 'error'); }
+    if (!spt || !await confirm({ title: 'Hapus SPT', message: `Hapus ${spt.pegawai} dari SPT ${spt.nomor_st}? Data hilang dari rekap; riwayatnya tetap tersimpan.`, confirmLabel: 'Hapus' })) return;
+    try { await api.ppk.spt.archive(spt.id); toast('SPT dihapus.', 'success'); onDone(); onClose(); } catch (e) { toast(errMsg(e), 'error'); }
   };
   const allNames = [...new Set([...(people.data ?? []).map((p) => p.name), ...names])].sort();
   return (
     <DialogContent wide title={spt ? 'Rincian SPT' : 'Tambah SPT'} description={spt ? `Dicatat ${spt.created_by}${spt.cair_by ? ` · ditandai cair oleh ${spt.cair_by}` : ''}` : 'Satu isian = satu pegawai pada satu surat tugas.'}
-      footer={<>{spt && canEdit && <Button variant="outline" className="mr-auto" disabled={busy} onClick={() => void archive()}>Arsipkan</Button>}
+      footer={<>{spt && canEdit && <Button variant="outline" className="mr-auto" disabled={busy} onClick={() => void archive()}><Trash2 size={15} />Hapus</Button>}
         {!spt && canEdit && <Button variant="outline" disabled={busy || !ok} onClick={() => void save(true)}>Simpan & tambah pegawai lain</Button>}
         {canEdit && <Button disabled={busy || !ok} onClick={() => void save(false)}>Simpan</Button>}</>}>
       <fieldset disabled={!canEdit} className="grid grid-cols-1 gap-3 sm:grid-cols-6">
