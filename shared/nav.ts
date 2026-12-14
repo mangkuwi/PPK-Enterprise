@@ -12,6 +12,7 @@ export const SECTIONS: NavSection[] = [
   sec('dashboard', 'Dashboard', '/', []),
   sec('agenda', 'Agenda & Rapat', '/ppk/agenda', ['/ppk/agenda', '/ppk/kotak-masuk'], [
     { to: '/ppk/agenda', label: 'Agenda' }, { to: '/ppk/kotak-masuk', label: 'Kotak Masuk WhatsApp' }]),
+  sec('perjadin', 'SPT & Perjalanan Dinas', '/ppk/perjalanan-dinas', ['/ppk/perjalanan-dinas']),
   sec('undangan', 'Surat Undangan', '/undangan', ['/undangan']),
   sec('beritaacara', 'Berita Acara', '/berita-acara', ['/berita-acara']),
   sec('tempel', 'Custom PDF', '/tempel-ttd', ['/tempel-ttd']),
@@ -32,7 +33,7 @@ export const SECTIONS: NavSection[] = [
 ];
 
 export const GROUPS: NavGroup[] = [
-  { label: null, sections: ['dashboard', 'agenda'] },
+  { label: null, sections: ['dashboard', 'agenda', 'perjadin'] },
   { label: 'Administrasi Dokumen', sections: ['undangan', 'beritaacara', 'tempel', 'dokumen'] },
   { label: null, sections: ['nomor'] },
   { label: 'Kontraktual', sections: ['kontrak', 'tagihan'] },

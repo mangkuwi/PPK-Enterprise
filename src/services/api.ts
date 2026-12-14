@@ -20,6 +20,7 @@ import type { BudgetAmountInput, BudgetLine, BudgetLineInput, BudgetVersion, Pla
 import type { AddendumInput, AllocationRow, Contract, ContractDetail, ContractFilter, ContractInput, ContractStatus, ScheduleRow, YearValueRow } from '@shared/ppk/contracts';
 import type { Vendor, VendorFilter, VendorInput, VendorStatus } from '@shared/ppk/vendors';
 import type { Task, TaskInput } from '@shared/ppk/tasks';
+import type { Spt, SptInput } from '@shared/ppk/spt';
 import type { ActivityItem } from '@shared/ppk/activity';
 import type { AgendaMessage } from '@shared/ppk/agendaMessage';
 import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryRow, AgendaHome, AgendaInput, InboxCategory, InvitationDetail, InvitationFile, InvitationRow, InvitationStatus } from '@shared/ppk/agenda';
@@ -402,6 +403,12 @@ export const api = {
       save: (id: string | null, version: number | null, values: TaskInput) => call<Task>('ppk:tasks:save', { id, version, values }),
       setDone: (id: string, done: boolean) => call<Task>('ppk:tasks:setDone', { id, done }),
       archive: (id: string) => call<boolean>('ppk:tasks:archive', { id })
+    },
+    spt: {
+      list: (year: number) => call<Spt[]>('ppk:spt:list', { year }),
+      save: (id: string | null, version: number | null, values: SptInput) => call<Spt>('ppk:spt:save', { id, version, values }),
+      setCair: (ids: string[], tgl_cair: string | null) => call<number>('ppk:spt:setCair', { ids, tgl_cair }),
+      archive: (id: string) => call<boolean>('ppk:spt:archive', { id })
     },
     activity: () => call<ActivityItem[]>('ppk:activity', {}),
     agendas: {

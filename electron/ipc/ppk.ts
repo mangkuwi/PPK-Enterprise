@@ -27,6 +27,7 @@ import { TRANSCRIBE_PROMPT } from '@shared/ppk/billPackage';
 import { MAX_FILE, agendaReports, fileContent, getInvitation, invitationFiles, markInvitation, readInvitationPdf, uploadInvitation, uploadReport } from '../main/ppk/inbox';
 import { relatedDocuments } from '../main/ppk/documents';
 import { archiveTask, listTasks, saveTask, setTaskDone } from '../main/ppk/tasks';
+import { archiveSpt, listSpt, saveSpt, setSptCair } from '../main/ppk/spt';
 import { recentActivity } from '../main/ppk/activity';
 import { TASK_PRIORITIES } from '@shared/ppk/tasks';
 import { agendaHome, invitationCounts, listInvitations } from '../main/ppk/agendaHome';
@@ -298,6 +299,12 @@ export function registerPpkHandlers() {
   handle('ppk:tasks:save', z.object({ id: S.id.nullable(), version: z.number().int().min(1).nullable(), values: taskInput }), ({ id, version, values }) => saveTask(st(), actor(), id, version, values));
   handle('ppk:tasks:setDone', z.object({ id: S.id, done: z.boolean() }), ({ id, done }) => setTaskDone(st(), actor(), id, done));
   handle('ppk:tasks:archive', z.object({ id: S.id }), async ({ id }) => { await archiveTask(st(), actor(), id); return true; });
+  const sptInput = z.object({ nomor_st: text(120), tanggal_st: day.nullable(), kode_kegiatan: text(40), kegiatan: text(500), lokasi: text(200), tgl_berangkat: day, tgl_kembali: day,
+    pegawai: text(120), uang_harian: money, uang_penginapan: money, uang_transport: money, uang_lain: money, catatan: text(1000) });
+  handle('ppk:spt:list', z.object({ year: z.number().int().min(2000).max(2100) }), ({ year }) => listSpt(st(), actor(), year));
+  handle('ppk:spt:save', z.object({ id: S.id.nullable(), version: z.number().int().min(1).nullable(), values: sptInput }), ({ id, version, values }) => saveSpt(st(), actor(), id, version, values));
+  handle('ppk:spt:setCair', z.object({ ids: z.array(S.id).min(1).max(500), tgl_cair: day.nullable() }), ({ ids, tgl_cair }) => setSptCair(st(), actor(), ids, tgl_cair));
+  handle('ppk:spt:archive', z.object({ id: S.id }), async ({ id }) => { await archiveSpt(st(), actor(), id); return true; });
   handle('ppk:agendas:home', S.empty, () => agendaHome(st(), actor()));
   handle('ppk:activity', S.empty, () => recentActivity(st(), actor()));
   handle('ppk:invitations:list', z.object({ status: z.enum(['baru', 'diproses', 'menunggu_verifikasi', 'dikonversi', 'gagal', 'ditolak', 'diarsipkan']).optional(),

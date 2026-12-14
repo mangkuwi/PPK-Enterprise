@@ -22,6 +22,7 @@ const BillsPage = lazy(() => import('./pages/ppk/BillsPage'));
 const ImportPage = lazy(() => import('./pages/ppk/ImportPage'));
 const ReportsPage = lazy(() => import('./pages/ppk/ReportsPage'));
 const Sp2dPage = lazy(() => import('./pages/ppk/Sp2dPage'));
+const SptPage = lazy(() => import('./pages/ppk/SptPage'));
 const ServerPage = lazy(() => import('./pages/ppk/ServerPage'));
 const AgendaPage = lazy(() => import('./pages/ppk/AgendaPage'));
 const InboxPage = lazy(() => import('./pages/ppk/InboxPage'));
@@ -59,6 +60,7 @@ export default function App() {
           <Route path="/ppk/impor" element={<ImportPage />} />
           <Route path="/ppk/laporan" element={<ReportsPage />} />
           <Route path="/ppk/rekonsiliasi" element={<Sp2dPage />} />
+          <Route path="/ppk/perjalanan-dinas" element={<SptPage />} />
           <Route path="/ppk/penyedia" element={<VendorsPage />} />
           <Route path="/ppk/pengaturan" element={<PpkSettingsPage />} />
           <Route path="/ppk/server" element={<ServerPage />} />
