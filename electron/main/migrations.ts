@@ -985,6 +985,36 @@ ALTER TABLE ppk_contract_year_values ADD COLUMN max_ap_usd TEXT NOT NULL DEFAULT
 ALTER TABLE ppk_contract_year_values ADD COLUMN max_ap_idr INTEGER NOT NULL DEFAULT 0 CHECK (max_ap_idr >= 0);
 ALTER TABLE ppk_contract_year_values ADD COLUMN bhp INTEGER NOT NULL DEFAULT 0 CHECK (bhp >= 0);
 ALTER TABLE ppk_contract_year_values ADD COLUMN fx_estimate TEXT NOT NULL DEFAULT '';`
+  },
+  {
+    version: 21,
+    name: 'ppk_spt',
+    sql: `
+-- Rekap SPT (surat tugas perjalanan dinas) per pegawai + uang perjalanan dinas dan tanda sudah cair. Hanya menambah tabel; baris tidak dihapus, hanya diarsipkan.
+CREATE TABLE ppk_spt (
+  id TEXT PRIMARY KEY,
+  nomor_st TEXT NOT NULL CHECK (length(trim(nomor_st)) > 0),
+  tanggal_st TEXT CHECK (tanggal_st IS NULL OR length(tanggal_st) = 10),
+  kode_kegiatan TEXT NOT NULL DEFAULT '',
+  kegiatan TEXT NOT NULL CHECK (length(trim(kegiatan)) > 0),
+  lokasi TEXT NOT NULL DEFAULT '',
+  tgl_berangkat TEXT NOT NULL CHECK (length(tgl_berangkat) = 10),
+  tgl_kembali TEXT NOT NULL CHECK (length(tgl_kembali) = 10 AND tgl_kembali >= tgl_berangkat),
+  pegawai TEXT NOT NULL CHECK (length(trim(pegawai)) > 0),
+  uang_harian INTEGER NOT NULL DEFAULT 0 CHECK (uang_harian >= 0),
+  uang_penginapan INTEGER NOT NULL DEFAULT 0 CHECK (uang_penginapan >= 0),
+  uang_transport INTEGER NOT NULL DEFAULT 0 CHECK (uang_transport >= 0),
+  uang_lain INTEGER NOT NULL DEFAULT 0 CHECK (uang_lain >= 0),
+  tgl_cair TEXT CHECK (tgl_cair IS NULL OR length(tgl_cair) = 10),
+  cair_by TEXT,
+  catatan TEXT NOT NULL DEFAULT '',
+  archived_at TEXT, archived_by TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX uq_ppk_spt_pegawai ON ppk_spt(lower(nomor_st), lower(pegawai)) WHERE archived_at IS NULL;
+CREATE INDEX idx_ppk_spt_tgl ON ppk_spt(tgl_berangkat);
+CREATE TRIGGER trg_ppk_spt_nodel BEFORE DELETE ON ppk_spt BEGIN SELECT RAISE(ABORT, 'SPT tidak boleh dihapus; arsipkan.'); END;`
   }
 ];
 

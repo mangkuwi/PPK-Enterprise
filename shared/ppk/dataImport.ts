@@ -9,7 +9,7 @@ import { parseRupiah as parseRupiahText } from './money';
 
 export type ColType = 'text' | 'money' | 'int' | 'date' | 'bool';
 export interface ImportCol { key: string; header: string; type: ColType; required?: boolean; width?: number }
-export type DataTable = MasterKey | 'vendors' | 'budget' | 'contracts';
+export type DataTable = MasterKey | 'vendors' | 'budget' | 'contracts' | 'spt';
 export interface ImportSpec { table: DataTable; sheet: string; cols: ImportCol[] }
 export type RowValues = Record<string, string | number | boolean | null>;
 export interface ParsedRow { row: number; values: RowValues }
@@ -45,7 +45,13 @@ export const IMPORT_SPECS: ImportSpec[] = [
     col('activity', 'Kode Kegiatan', 'text', true), col('program', 'Kode Program'), col('unit', 'Kode Unit PPK'), col('service_package', 'Kode Paket Layanan'),
     col('contract_type', 'Jenis (Biasa/KPBU)'), col('vendor_contract_number', 'Nomor Kontrak Penyedia', 'text', false, 30), col('is_multi_year', 'Tahun Jamak (Ya/Tidak)', 'bool'),
     col('term_start', 'Masa Kontrak Mulai', 'date'), col('term_end', 'Masa Kontrak Selesai', 'date'), col('prior_year_paid', 'Dibayar Tahun Sebelumnya', 'money'),
-    col('status', 'Status (Draf/Aktif)'), col('notes', 'Catatan', 'text', false, 30)] }
+    col('status', 'Status (Draf/Aktif)'), col('notes', 'Catatan', 'text', false, 30)] },
+  // SPT perjalanan dinas: satu baris = satu pegawai pada satu surat tugas (mis. salinan daftar kegiatan SPEED BAKTI).
+  { table: 'spt', sheet: 'SPT', cols: [
+    col('nomor_st', 'Nomor ST', 'text', true, 30), col('pegawai', 'Nama Pegawai', 'text', true, 30), col('kegiatan', 'Kegiatan', 'text', true, 40),
+    col('tgl_berangkat', 'Tanggal Berangkat', 'date', true), col('tgl_kembali', 'Tanggal Kembali', 'date', true), col('lokasi', 'Lokasi', 'text', false, 24),
+    col('kode_kegiatan', 'Kode Kegiatan SPEED'), col('tanggal_st', 'Tanggal ST', 'date'), col('uang_harian', 'Uang Harian', 'money'), col('uang_penginapan', 'Penginapan', 'money'),
+    col('uang_transport', 'Transport', 'money'), col('uang_lain', 'Lain-lain', 'money'), col('tgl_cair', 'Tanggal Cair (kosong = belum)', 'date'), col('catatan', 'Catatan', 'text', false, 30)] }
 ];
 
 const key = (s: string) => s.toLowerCase().replace(/\*/g, '').replace(/\s+/g, ' ').trim();

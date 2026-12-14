@@ -107,7 +107,7 @@ export const PG_TABLES = ['app_users', 'audit_log', 'ppk_user_roles', 'ppk_fisca
   'ppk_user_phones', 'ppk_notifications', 'ppk_tasks'] as const;
 
 /** Migrasi SQLite yang berisi tabel PPK (v12 = tabel undangan modul dokumen, tetap lokal). */
-const PG_MIGRATIONS = [8, 9, 10, 11, 13, 14, 15, 16, 17, 20];
+const PG_MIGRATIONS = [8, 9, 10, 11, 13, 14, 15, 16, 17, 20, 21];
 export const PG_SCHEMA_VERSION = PG_MIGRATIONS[PG_MIGRATIONS.length - 1];
 
 /** Satu migrasi SQLite → PostgreSQL: INTEGER → BIGINT, trigger dan data awal SQLite dibuang (trigger ditulis ulang di PG_TRIGGERS). */
@@ -193,6 +193,7 @@ CREATE TRIGGER trg_ppk_sp2d_upd BEFORE UPDATE ON ppk_sp2d_records FOR EACH ROW E
 
 /** Trigger PostgreSQL per migrasi, aturan sama dengan trigger SQLite. */
 const PG_TRIGGERS: Record<number, string> = {
+  21: `CREATE TRIGGER trg_ppk_spt_nodel BEFORE DELETE ON ppk_spt FOR EACH ROW EXECUTE FUNCTION ppk_forbid('SPT tidak boleh dihapus; arsipkan.');`,
   16: `CREATE TRIGGER trg_ppk_tasks_nodel BEFORE DELETE ON ppk_tasks FOR EACH ROW EXECUTE FUNCTION ppk_forbid('Tugas tidak boleh dihapus; arsipkan.');`,
   11: TRIGGERS_V8_11,
   13: `CREATE TRIGGER trg_ppk_agendas_nodel BEFORE DELETE ON ppk_agendas FOR EACH ROW EXECUTE FUNCTION ppk_forbid('Agenda tidak boleh dihapus; batalkan dengan alasan.');`,

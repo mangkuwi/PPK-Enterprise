@@ -9,6 +9,7 @@ import { saveMaster } from './master';
 import { createVendor } from './vendors';
 import { createBudgetLine } from './budget';
 import { createContract, setContractStatus } from './contracts';
+import { saveSpt, setSptCair } from './spt';
 
 export interface DataImportOptions { fiscal_year_id: string; program_id: string; file_name: string }
 class DryRun extends Error {}
@@ -67,6 +68,12 @@ export async function runDataImport(s: PpkStore, actor: Actor, sheets: ImportShe
                   budget_account_id: await idBy('ppk_budget_accounts', str(v.mak).replace(/\s/g, ''), 'Akun MAK'),
                   funding_source_id: await idBy('ppk_funding_sources', str(v.funding_source), 'Sumber Dana'), output_detail: str(v.output_detail), kind, description: str(v.description) },
                 { amount: Number(v.amount), effective_date: str(v.effective_date) || `${fy.year}-01-01`, source_document: str(v.source_document) || `${doc} · ${sheet.name} baris ${row}`, notes: '' });
+              } else if (spec.table === 'spt') {
+                const n = (k: string) => Number(v[k] ?? 0);
+                const x = await saveSpt(t, actor, null, null, { nomor_st: str(v.nomor_st), tanggal_st: (v.tanggal_st as string | null) ?? null, kode_kegiatan: str(v.kode_kegiatan),
+                  kegiatan: str(v.kegiatan), lokasi: str(v.lokasi), tgl_berangkat: str(v.tgl_berangkat), tgl_kembali: str(v.tgl_kembali), pegawai: str(v.pegawai),
+                  uang_harian: n('uang_harian'), uang_penginapan: n('uang_penginapan'), uang_transport: n('uang_transport'), uang_lain: n('uang_lain'), catatan: str(v.catatan) });
+                if (v.tgl_cair) await setSptCair(t, actor, [x.id], str(v.tgl_cair));
               } else {
                 const type = str(v.contract_type);
                 if (type && !/^(biasa|kpbu)$/i.test(type)) throw new PpkError('INVALID', `Jenis kontrak "${type}" tidak dikenal; isi Biasa atau KPBU.`);
@@ -131,13 +138,14 @@ export async function dataImportTemplate(s: PpkStore, actor: Actor) {
     'Rujukan memakai KODE (lihat daftar di bawah). Kontrak merujuk penyedia lewat Nama Penyedia persis.',
     'Kode Program kosong = program yang dipilih di halaman impor. Kode Unit PPK kosong = unit PPK aktif (bila hanya satu).',
     'Hanya menambah: data dengan kode/nomor/nama yang sudah ada dilewati, tidak ditimpa. Selalu ada pratinjau sebelum disimpan.',
-    'Urutan proses: lembar master → Penyedia → Anggaran → Kontrak, jadi data baru di lembar sebelumnya bisa langsung dirujuk.'
+    'Urutan proses: lembar master → Penyedia → Anggaran → Kontrak, jadi data baru di lembar sebelumnya bisa langsung dirujuk.',
+    'Lembar SPT: satu baris = satu pegawai pada satu surat tugas. Nomor ST + Nama Pegawai yang sudah ada dilewati. Isi Tanggal Cair bila uangnya sudah cair.'
   ];
   return [
     { name: 'Petunjuk', header: ['Petunjuk / Jenis', 'Kode', 'Nama'], widths: [70, 24, 50],
       rows: [...rules.map((x) => [x, null, null]), [null, null, null], ['KODE YANG SUDAH ADA', null, null], ...codes] },
     // Lembar utama di depan; urutan simpan tetap IMPORT_SPECS.
-    ...[...IMPORT_SPECS.filter((sp) => !(sp.table in MASTERS)).reverse(), ...IMPORT_SPECS.filter((sp) => sp.table in MASTERS)].map((sp) => ({ name: sp.sheet, header: sp.cols.map(headerOf), rows: [],
+    ...[...IMPORT_SPECS.filter((sp) => !(sp.table in MASTERS) && sp.table !== 'spt').reverse(), ...IMPORT_SPECS.filter((sp) => sp.table === 'spt'), ...IMPORT_SPECS.filter((sp) => sp.table in MASTERS)].map((sp) => ({ name: sp.sheet, header: sp.cols.map(headerOf), rows: [],
       widths: sp.cols.map((c) => c.width ?? 22), money: sp.cols.flatMap((c, i) => (c.type === 'money' ? [i] : [])) }))
   ];
 }

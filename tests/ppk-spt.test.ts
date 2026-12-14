@@ -1,0 +1,59 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { openDatabase, type DB } from '../electron/main/db';
+import { runMigrations } from '../electron/main/migrations';
+import { seedDefaults } from '../electron/main/seed';
+import { createUser, setPin } from '../electron/main/numbering/users';
+import { sqliteStore, type PpkStore } from '../electron/main/ppk/store';
+import { setPpkRole } from '../electron/main/ppk/access';
+import { archiveSpt, listSpt, saveSpt, setSptCair } from '../electron/main/ppk/spt';
+import { sptDays, sptRecap, sptTotal, type SptInput } from '@shared/ppk/spt';
+import type { Actor } from '@shared/numbering';
+
+const base: SptInput = { nomor_st: 'ST-001/BAKTI/2026', tanggal_st: '2026-03-01', kode_kegiatan: '26PMSD0016', kegiatan: 'Monitoring BTS', lokasi: 'Kupang',
+  tgl_berangkat: '2026-03-03', tgl_kembali: '2026-03-05', pegawai: 'Budi Santoso', uang_harian: 1_290_000, uang_penginapan: 2_400_000, uang_transport: 4_850_000, uang_lain: 0, catatan: '' };
+let db: DB; let s: PpkStore; let admin: Actor; let citra: Actor;
+
+beforeEach(async () => {
+  db = openDatabase(':memory:'); runMigrations(db); seedDefaults(db); s = sqliteStore(db);
+  admin = db.prepare("SELECT id, name, role FROM app_users WHERE role='admin'").get() as Actor;
+  setPin(db, admin, admin.id, '12345678');
+  citra = createUser(db, admin, { name: 'Citra', role: 'operator', pin: '33333333' }) as Actor; await setPpkRole(s, admin, citra.id, 'pembaca');
+});
+
+describe('Rekap SPT', () => {
+  it('total, lama hari, dan rekap per pegawai (cair/belum)', async () => {
+    expect(sptTotal(base)).toBe(8_540_000);
+    expect(sptDays(base)).toBe(3);
+    const a = await saveSpt(s, admin, null, null, base);
+    await saveSpt(s, admin, null, null, { ...base, pegawai: 'Ani', uang_transport: 1_000_000, uang_penginapan: 0, uang_harian: 0 });
+    await saveSpt(s, admin, null, null, { ...base, nomor_st: 'ST-002', pegawai: 'budi santoso', tgl_berangkat: '2026-04-01', tgl_kembali: '2026-04-01', uang_harian: 500_000, uang_penginapan: 0, uang_transport: 0 });
+    expect(await setSptCair(s, admin, [a.id], '2026-03-20')).toBe(1);
+    const r = sptRecap(await listSpt(s, admin, 2026));
+    expect(r).toMatchObject({ spt: 3, total: 10_040_000, cair: 8_540_000, belum: 1_500_000, spt_belum: 2 });
+    expect(r.pegawai.map((p) => [p.pegawai, p.spt, p.hari, p.cair, p.belum])).toEqual([['budi santoso', 2, 4, 8_540_000, 500_000], ['Ani', 1, 3, 0, 1_000_000]]);
+    expect(await listSpt(s, admin, 2025)).toEqual([]);
+    await setSptCair(s, admin, [a.id], null);
+    expect((await listSpt(s, admin, 2026)).every((x) => !x.tgl_cair)).toBe(true);
+  });
+  it('tolak ganda dan tanggal terbalik; arsip menyembunyikan tanpa menghapus; pembaca tidak bisa menulis', async () => {
+    const a = await saveSpt(s, admin, null, null, base);
+    await expect(saveSpt(s, admin, null, null, { ...base, pegawai: ' budi  SANTOSO ' })).rejects.toMatchObject({ code: 'DUPLICATE' });
+    await expect(saveSpt(s, admin, null, null, { ...base, nomor_st: 'X', tgl_kembali: '2026-03-01' })).rejects.toThrow(/sebelum/);
+    await expect(saveSpt(s, admin, null, null, { ...base, nomor_st: 'X', uang_harian: -1 })).rejects.toThrow(/kurang/);
+    await expect(saveSpt(s, citra, null, null, { ...base, nomor_st: 'X' })).rejects.toThrow(/Peran/);
+    await expect(saveSpt(s, admin, a.id, 1, { ...base, lokasi: 'Ende' })).resolves.toMatchObject({ lokasi: 'Ende', version: 2 });
+    await expect(saveSpt(s, admin, a.id, 1, base)).rejects.toThrow(/pengguna lain/);
+    await archiveSpt(s, admin, a.id);
+    expect(await listSpt(s, admin, 2026)).toEqual([]);
+    expect(() => db.prepare('DELETE FROM ppk_spt').run()).toThrow(/arsipkan/);
+    await expect(saveSpt(s, admin, null, null, base)).resolves.toMatchObject({ pegawai: 'Budi Santoso' }); // boleh dicatat ulang setelah diarsipkan
+  });
+});
+
+describe('migrasi 21 (SPT)', () => {
+  it('ikut di skema server PostgreSQL dengan trigger anti-hapus', async () => {
+    const { pgSchemaSql } = await import('../electron/main/ppk/pg');
+    expect(pgSchemaSql()).toContain('uang_harian BIGINT NOT NULL DEFAULT 0');
+    expect(pgSchemaSql()).toContain('trg_ppk_spt_nodel');
+  });
+});

@@ -89,6 +89,17 @@ describe('impor template ke database', () => {
     expect([n('ppk_contracts'), n('ppk_vendors'), n('ppk_budget_lines')]).toEqual([1, 1, 1]);
   });
 
+  it('lembar SPT: tanggal cair terisi = sudah cair; nomor ST + pegawai yang sama dilewati', async () => {
+    const spt = sheet('SPT', [
+      { 'Nomor ST': 'ST-9/2026', 'Nama Pegawai': 'Budi', Kegiatan: 'Monitoring BTS', 'Tanggal Berangkat': '03/03/2026', 'Tanggal Kembali': '05/03/2026', 'Uang Harian': '1.290.000', 'Tanggal Cair (kosong = belum)': '2026-03-20' },
+      { 'Nomor ST': 'ST-9/2026', 'Nama Pegawai': 'Ani', Kegiatan: 'Monitoring BTS', 'Tanggal Berangkat': '03/03/2026', 'Tanggal Kembali': '05/03/2026', Transport: 4850000 }]);
+    const r = await run(true, [spt]);
+    expect(r.tables).toEqual([expect.objectContaining({ sheet: 'SPT', added: 2, failed: 0 })]);
+    expect(db.prepare('SELECT pegawai, uang_harian, uang_transport, tgl_cair FROM ppk_spt ORDER BY pegawai').all()).toEqual([
+      { pegawai: 'Ani', uang_harian: 0, uang_transport: 4850000, tgl_cair: null }, { pegawai: 'Budi', uang_harian: 1290000, uang_transport: 0, tgl_cair: '2026-03-20' }]);
+    expect((await run(true, [spt])).tables[0]).toMatchObject({ added: 0, skipped: 2 });
+  });
+
   it('template bisa ditulis, dibaca ulang, dan dikenali', async () => {
     const back = readXlsx(writeXlsx(await dataImportTemplate(s, admin)));
     expect(back.map((x) => x.name).slice(0, 4)).toEqual(['Petunjuk', 'Kontrak', 'Anggaran', 'Penyedia']);
