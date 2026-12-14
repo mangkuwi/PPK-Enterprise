@@ -27,7 +27,7 @@ import { TRANSCRIBE_PROMPT } from '@shared/ppk/billPackage';
 import { MAX_FILE, agendaReports, fileContent, getInvitation, invitationFiles, markInvitation, readInvitationPdf, uploadInvitation, uploadReport } from '../main/ppk/inbox';
 import { relatedDocuments } from '../main/ppk/documents';
 import { archiveTask, listTasks, saveTask, setTaskDone } from '../main/ppk/tasks';
-import { archiveSpt, listSpt, saveSpt, setSptCair } from '../main/ppk/spt';
+import { archiveSpt, listSpt, readSuratTugasPdf, saveSpt, setSptCair } from '../main/ppk/spt';
 import { recentActivity } from '../main/ppk/activity';
 import { TASK_PRIORITIES } from '@shared/ppk/tasks';
 import { agendaHome, invitationCounts, listInvitations } from '../main/ppk/agendaHome';
@@ -305,6 +305,13 @@ export function registerPpkHandlers() {
   handle('ppk:spt:save', z.object({ id: S.id.nullable(), version: z.number().int().min(1).nullable(), values: sptInput }), ({ id, version, values }) => saveSpt(st(), actor(), id, version, values));
   handle('ppk:spt:setCair', z.object({ ids: z.array(S.id).min(1).max(500), tgl_cair: day.nullable() }), ({ ids, tgl_cair }) => setSptCair(st(), actor(), ids, tgl_cair));
   handle('ppk:spt:archive', z.object({ id: S.id }), async ({ id }) => { await archiveSpt(st(), actor(), id); return true; });
+  handle('ppk:spt:readPdf', S.empty, async () => {
+    const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'Surat Tugas', extensions: ['pdf'] }] });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const f = res.filePaths[0];
+    if (fs.statSync(f).size > 20 * 1024 * 1024) throw new Error('Ukuran PDF maksimal 20 MB.');
+    return { filename: path.basename(f), draft: await readSuratTugasPdf(st(), actor(), { filename: path.basename(f), content: fs.readFileSync(f) }) };
+  });
   handle('ppk:agendas:home', S.empty, () => agendaHome(st(), actor()));
   handle('ppk:activity', S.empty, () => recentActivity(st(), actor()));
   handle('ppk:invitations:list', z.object({ status: z.enum(['baru', 'diproses', 'menunggu_verifikasi', 'dikonversi', 'gagal', 'ditolak', 'diarsipkan']).optional(),

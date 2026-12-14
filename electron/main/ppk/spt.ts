@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor } from '@shared/numbering';
 import { jakartaToday } from '@shared/date';
-import type { Spt, SptInput } from '@shared/ppk/spt';
+import { parseSuratTugas, type Spt, type SptInput, type SuratTugasDraft } from '@shared/ppk/spt';
+import { textLines } from '@shared/ppk/agendaMessage';
+import { extractMetrics } from '../pdf-metrics';
 import type { PpkStore } from './store';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import { date, rupiah, text } from './validate';
@@ -86,4 +88,16 @@ export async function archiveSpt(s: PpkStore, actor: Actor, id: string): Promise
     if (!r.changes) throw new PpkError('NOT_FOUND', 'SPT tidak ditemukan.');
     await ppkAudit(t, actor, 'spt.archive', 'ppk_spt', id, {});
   });
+}
+
+/** Baca PDF Surat Tugas (lapisan teks, tanpa AI/OCR) → usulan isian. PDF tidak disimpan. null = PDF hasil pindai / bukan surat tugas. */
+export async function readSuratTugasPdf(s: PpkStore, actor: Actor, f: { filename: string; content: Buffer }): Promise<SuratTugasDraft | null> {
+  await requirePpk(s, actor, 'write');
+  let lines: string[];
+  try {
+    const pages = await extractMetrics(new Uint8Array(f.content));
+    lines = textLines(pages.flatMap((p) => p.text.map((t) => ({ ...t, page: p.page }))));
+  } catch { throw new PpkError('INVALID', 'PDF tidak bisa dibaca (rusak atau terkunci).'); }
+  const d = parseSuratTugas(lines, f.filename);
+  return d.nomor_st || d.pegawai.length ? d : null;
 }
