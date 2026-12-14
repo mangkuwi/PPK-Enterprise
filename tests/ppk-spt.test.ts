@@ -11,7 +11,7 @@ import type { Actor } from '@shared/numbering';
 import { hitungSbm, tebakJenis, tebakProvinsi } from '@shared/ppk/sbm';
 
 const base: SptInput = { nomor_st: 'ST-001/BAKTI/2026', tanggal_st: '2026-03-01', kode_kegiatan: '26PMSD0016', kegiatan: 'Monitoring BTS', lokasi: 'Kupang',
-  tgl_berangkat: '2026-03-03', tgl_kembali: '2026-03-05', pegawai: 'Budi Santoso', uang_harian: 1_290_000, uang_penginapan: 2_400_000, uang_transport: 4_850_000, uang_lain: 0, catatan: '' };
+  tgl_berangkat: '2026-03-03', tgl_kembali: '2026-03-05', pegawai: 'Budi Santoso', uang_harian: 1_290_000, uang_rapat: 0, uang_penginapan: 2_400_000, uang_transport: 4_850_000, uang_lain: 0, catatan: '' };
 let db: DB; let s: PpkStore; let admin: Actor; let citra: Actor;
 
 beforeEach(async () => {
@@ -57,6 +57,13 @@ describe('migrasi 21 (SPT)', () => {
     expect(pgSchemaSql()).toContain('uang_harian BIGINT NOT NULL DEFAULT 0');
     expect(pgSchemaSql()).toContain('trg_ppk_spt_nodel');
   });
+  it('migrasi 22: kolom uang rapat (bawaan 0, tidak boleh negatif), ikut di PostgreSQL dan disimpan', async () => {
+    const { pgSchemaSql } = await import('../electron/main/ppk/pg');
+    expect(pgSchemaSql()).toContain('ADD COLUMN uang_rapat BIGINT NOT NULL DEFAULT 0');
+    const x = await saveSpt(s, admin, null, null, { ...base, uang_rapat: 260000 });
+    expect(x.uang_rapat).toBe(260000);
+    expect(() => db.prepare('UPDATE ppk_spt SET uang_rapat = -1').run()).toThrow(/CHECK/);
+  });
 });
 
 describe('baca PDF Surat Tugas (teks, tanpa AI)', () => {
@@ -77,6 +84,9 @@ describe('baca PDF Surat Tugas (teks, tanpa AI)', () => {
     expect(stDateRange('30 November s.d. 2 Desember 2026')).toEqual(['2026-11-30', '2026-12-02']);
     expect(stDateRange('30 Desember s.d. 2 Januari 2027')).toEqual(['2026-12-30', '2027-01-02']);
     expect(stDateRange('5 Agustus 2026 di Bandung')).toEqual(['2026-08-05', '2026-08-05']);
+    // Kegiatan yang sudah memuat "Tahun 2027 ... di Hotel": lokasi = "di" terakhir setelah tanggal.
+    expect(parseSuratTugas(['Untuk : 1. Melaksanakan Kegiatan Persiapan Rencana Kerja Tahun 2027 Tanggal 4-5 Desember 2026 di Novotel Karawang pada tanggal 4 s.d. 5 Desember 2026 di Kabupaten Karawang.'], 'x.pdf'))
+      .toMatchObject({ lokasi: 'Kabupaten Karawang', tgl_berangkat: '2026-12-04', tgl_kembali: '2026-12-05' });
     expect(parseSuratTugas(['Untuk : 1. Mengikuti Bimtek'], 'x.pdf')).toMatchObject({ kegiatan: 'Bimtek', tgl_berangkat: null, pegawai: [] });
   });
 });
@@ -103,9 +113,11 @@ describe('hitung otomatis SBM 2026 (PMK 32/2025)', () => {
   it('rapat fullboard: ≤ 3 hari 1 hari harian, 4–5 hari 2 hari harian, sisanya uang rapat; hotel masuk paket', () => {
     expect(tebakJenis('Jawa Barat', 'Rapat Konsinyering Rekonsiliasi')).toBe('rapat');
     const rapat = (hari: number) => hitungSbm({ provinsi: 'Jawa Barat', hari, jenis: 'rapat', hotel: 'e4', lokasi: 'Kota Bandung' });
-    expect(rapat(3)).toMatchObject({ uang_harian: 430000 + 2 * 130000, uang_penginapan: 0 });
-    expect(rapat(4).uang_harian).toBe(2 * 430000 + 2 * 130000);
-    expect(rapat(5).uang_harian).toBe(2 * 430000 + 3 * 130000);
-    expect(rapat(1).uang_harian).toBe(430000);
+    expect(tebakJenis('Jawa Barat', 'Persiapan Rencana Kerja 2027 di Novotel Karawang')).toBe('rapat');
+    expect(rapat(3)).toMatchObject({ uang_harian: 430000, uang_rapat: 2 * 130000, uang_penginapan: 0 });
+    expect(rapat(2)).toMatchObject({ uang_harian: 430000, uang_rapat: 130000 });
+    expect(rapat(4)).toMatchObject({ uang_harian: 2 * 430000, uang_rapat: 2 * 130000 });
+    expect(rapat(5)).toMatchObject({ uang_harian: 2 * 430000, uang_rapat: 3 * 130000 });
+    expect(rapat(1)).toMatchObject({ uang_harian: 430000, uang_rapat: 0 });
   });
 });

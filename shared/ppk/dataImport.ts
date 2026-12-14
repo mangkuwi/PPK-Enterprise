@@ -50,7 +50,7 @@ export const IMPORT_SPECS: ImportSpec[] = [
   { table: 'spt', sheet: 'SPT', cols: [
     col('nomor_st', 'Nomor ST', 'text', true, 30), col('pegawai', 'Nama Pegawai', 'text', true, 30), col('kegiatan', 'Kegiatan', 'text', true, 40),
     col('tgl_berangkat', 'Tanggal Berangkat', 'date', true), col('tgl_kembali', 'Tanggal Kembali', 'date', true), col('lokasi', 'Lokasi', 'text', false, 24),
-    col('kode_kegiatan', 'Kode Kegiatan SPEED'), col('tanggal_st', 'Tanggal ST', 'date'), col('uang_harian', 'Uang Harian', 'money'), col('uang_penginapan', 'Penginapan', 'money'),
+    col('kode_kegiatan', 'Kode Kegiatan SPEED'), col('tanggal_st', 'Tanggal ST', 'date'), col('uang_harian', 'Uang Harian', 'money'), col('uang_rapat', 'Uang Rapat', 'money'), col('uang_penginapan', 'Penginapan', 'money'),
     col('uang_transport', 'Transport', 'money'), col('uang_lain', 'Taksi & Lain-lain', 'money'), col('provinsi', 'Provinsi Tujuan (untuk hitung otomatis)', 'text', false, 24),
     col('cair', 'Sudah Cair (Ya/Tidak)', 'bool'), col('tgl_cair', 'Tanggal Cair', 'date'), col('catatan', 'Catatan', 'text', false, 30)] }
 ];

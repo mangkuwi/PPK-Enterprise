@@ -194,9 +194,9 @@ export default function SptPage() {
 }
 
 const EMPTY: SptInput = { nomor_st: '', tanggal_st: null, kode_kegiatan: '', kegiatan: '', lokasi: '', tgl_berangkat: '', tgl_kembali: '', pegawai: '',
-  uang_harian: 0, uang_penginapan: 0, uang_transport: 0, uang_lain: 0, catatan: '' };
+  uang_harian: 0, uang_rapat: 0, uang_penginapan: 0, uang_transport: 0, uang_lain: 0, catatan: '' };
 const pick = (s: Spt): SptInput => ({ nomor_st: s.nomor_st, tanggal_st: s.tanggal_st, kode_kegiatan: s.kode_kegiatan, kegiatan: s.kegiatan, lokasi: s.lokasi, tgl_berangkat: s.tgl_berangkat,
-  tgl_kembali: s.tgl_kembali, pegawai: s.pegawai, uang_harian: s.uang_harian, uang_penginapan: s.uang_penginapan, uang_transport: s.uang_transport, uang_lain: s.uang_lain, catatan: s.catatan });
+  tgl_kembali: s.tgl_kembali, pegawai: s.pegawai, uang_harian: s.uang_harian, uang_rapat: s.uang_rapat, uang_penginapan: s.uang_penginapan, uang_transport: s.uang_transport, uang_lain: s.uang_lain, catatan: s.catatan });
 
 function SptForm({ spt, names, canEdit, onDone, onClose }: { spt: Spt | null; names: string[]; canEdit: boolean; onDone: () => void; onClose: () => void }) {
   const { toast, confirm } = useFeedback();
