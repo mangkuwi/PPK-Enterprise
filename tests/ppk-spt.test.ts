@@ -6,7 +6,7 @@ import { createUser, setPin } from '../electron/main/numbering/users';
 import { sqliteStore, type PpkStore } from '../electron/main/ppk/store';
 import { setPpkRole } from '../electron/main/ppk/access';
 import { archiveSpt, listSpt, saveSpt, setSptCair } from '../electron/main/ppk/spt';
-import { sptDays, sptRecap, sptTotal, type SptInput } from '@shared/ppk/spt';
+import { parseSuratTugas, sptDays, sptRecap, sptTotal, stDateRange, type SptInput } from '@shared/ppk/spt';
 import type { Actor } from '@shared/numbering';
 
 const base: SptInput = { nomor_st: 'ST-001/BAKTI/2026', tanggal_st: '2026-03-01', kode_kegiatan: '26PMSD0016', kegiatan: 'Monitoring BTS', lokasi: 'Kupang',
@@ -55,5 +55,27 @@ describe('migrasi 21 (SPT)', () => {
     const { pgSchemaSql } = await import('../electron/main/ppk/pg');
     expect(pgSchemaSql()).toContain('uang_harian BIGINT NOT NULL DEFAULT 0');
     expect(pgSchemaSql()).toContain('trg_ppk_spt_nodel');
+  });
+});
+
+describe('baca PDF Surat Tugas (teks, tanpa AI)', () => {
+  // Contoh tiruan dengan susunan sama seperti Surat Tugas kolektif SPEED BAKTI (nama fiktif).
+  const lines = ['SURAT TUGAS', 'Nomor: 61/BAKTI.31.4/KP.01.06/12/2026', 'Kepada : (daftar terlampir)',
+    'Untuk : 1. Menghadiri dan Melaksanakan Rapat Uji Coba Sistem pada tanggal 10 s.d. 11 Desember 2026 di Kabupaten Cianjur. 2. Melaksanakan seluruh penugasan ini.',
+    'DKI Jakarta, 9 Desember 2026', 'Pit. Direktur Operasi', 'Lampiran Surat Tugas Kolektif', 'Nomor : 61/BAKTI.31.4/KP.01.06/12/2026',
+    'No. Nama NIP Pangkat Jabatan', 'Gol./Ruang', '1. Andi Saputra - Pembina / IV/A Eksternal', '(Peserta Eksternal)',
+    '2. Bunga Lestari 198712202025211047 Pegawai PPPK Staf', '3. Cahya Dewi Kusuma 191997031 Pegawai Outsourcing Staf', 'Ramadhani',
+    '4. Dedi Gunawan 241996160 Pegawai Outsourcing Staf', 'Pit. Direktur Operasi', 'Lampiran Surat Tugas Kolektif', 'No. Nama NIP Pangkat Jabatan',
+    '2. Bunga Lestari 198712202025211047 Pegawai PPPK Staf'];
+  it('nomor, tanggal, kegiatan, lokasi, kode dari nama berkas, dan pegawai tanpa ganda', () => {
+    expect(parseSuratTugas(lines, 'SuratTugas_26PIID0040_Rapat.pdf')).toEqual({
+      nomor_st: '61/BAKTI.31.4/KP.01.06/12/2026', tanggal_st: '2026-12-09', kode_kegiatan: '26PIID0040', kegiatan: 'Rapat Uji Coba Sistem', lokasi: 'Kabupaten Cianjur',
+      tgl_berangkat: '2026-12-10', tgl_kembali: '2026-12-11', pegawai: ['Andi Saputra', 'Bunga Lestari', 'Cahya Dewi Kusuma Ramadhani', 'Dedi Gunawan'] });
+  });
+  it('rentang tanggal lintas bulan/tahun dan satu hari', () => {
+    expect(stDateRange('30 November s.d. 2 Desember 2026')).toEqual(['2026-11-30', '2026-12-02']);
+    expect(stDateRange('30 Desember s.d. 2 Januari 2027')).toEqual(['2026-12-30', '2027-01-02']);
+    expect(stDateRange('5 Agustus 2026 di Bandung')).toEqual(['2026-08-05', '2026-08-05']);
+    expect(parseSuratTugas(['Untuk : 1. Mengikuti Bimtek'], 'x.pdf')).toMatchObject({ kegiatan: 'Bimtek', tgl_berangkat: null, pegawai: [] });
   });
 });

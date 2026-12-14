@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, Check, Clock, FileSpreadsheet, MapPin, Plane, Plus, Search, Users, Wallet, X } from 'lucide-react';
+import { BadgeCheck, Check, Clock, FileSpreadsheet, FileUp, MapPin, Plane, Plus, Search, Users, Wallet, X } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,7 @@ import { PpkGate } from '@/features/ppk/PpkGate';
 import { RupiahInput, rp } from '@/features/ppk/inputs';
 import { api } from '@/services/api';
 import { jakartaToday } from '@shared/date';
-import { SPT_UANG, sptDays, sptRecap, sptTotal, type Spt, type SptInput } from '@shared/ppk/spt';
+import { SPT_UANG, sptDays, sptRecap, sptTotal, type Spt, type SptInput, type SuratTugasDraft } from '@shared/ppk/spt';
 
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const tgl = (d: string) => `${Number(d.slice(8))} ${BULAN[Number(d.slice(5, 7)) - 1]}`;
@@ -33,14 +33,25 @@ export default function SptPage() {
   const [who, setWho] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [edit, setEdit] = useState<Spt | 'baru' | null>(null);
+  const [fromPdf, setFromPdf] = useState<SuratTugasDraft | null>(null);
   const list = useMemo(() => q.data ?? [], [q.data]);
   const recap = useMemo(() => sptRecap(list), [list]);
   const shown = list.filter((s) => (filter === 'semua' || (filter === 'cair') === !!s.tgl_cair)
     && (!who || s.pegawai.toLowerCase() === who.toLowerCase())
     && (!search || `${s.nomor_st} ${s.kode_kegiatan} ${s.kegiatan} ${s.lokasi} ${s.pegawai}`.toLowerCase().includes(search.toLowerCase())));
-  const toggle = async (s: Spt) => {
-    try { await api.ppk.spt.setCair([s.id], s.tgl_cair ? null : jakartaToday()); q.reload(); } catch (e) { toast(errMsg(e), 'error'); }
+  const readPdf = async () => {
+    try {
+      const r = await api.ppk.spt.readPdf();
+      if (!r) return;
+      if (!r.draft) toast(`${r.filename}: teks Surat Tugas tidak terbaca (mungkin hasil pindai). Isi lewat Tambah SPT.`, 'error');
+      else setFromPdf(r.draft);
+    } catch (e) { toast(errMsg(e), 'error'); }
   };
+  const setCair = async (s: Spt, tgl: string | null) => {
+    try { await api.ppk.spt.setCair([s.id], tgl); q.reload(); } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  // Satu kelompok = satu surat tugas (urutan tanggal berangkat terbaru), pegawainya di bawahnya.
+  const groups = [...shown.reduce((m, s) => m.set(s.nomor_st.toLowerCase(), [...(m.get(s.nomor_st.toLowerCase()) ?? []), s]), new Map<string, Spt[]>()).values()];
 
   const kpi = [
     { label: 'Jumlah SPT', value: `${recap.spt}`, sub: `${recap.pegawai.length} pegawai`, icon: Plane, tone: 'from-blue-600 to-sky-500' },
@@ -58,6 +69,7 @@ export default function SptPage() {
               {[thisYear + 1, thisYear, thisYear - 1, thisYear - 2].map((y) => <option key={y} value={y}>TA {y}</option>)}
             </Select>
             {can('master') && <Button variant="outline" asChild><Link to="/ppk/impor"><FileSpreadsheet size={16} />Impor Excel</Link></Button>}
+            {can('write') && <Button variant="outline" onClick={() => void readPdf()}><FileUp size={16} />Unggah PDF Surat Tugas</Button>}
             {can('write') && <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => setEdit('baru')}><Plus size={16} />Tambah SPT</Button>}
           </>} />
 
@@ -118,42 +130,51 @@ export default function SptPage() {
         {!q.loading && !shown.length && <Empty>{list.length ? 'Tidak ada SPT pada pilihan ini.' : `Belum ada SPT untuk TA ${year}. Tekan Tambah SPT atau impor dari Excel.`}</Empty>}
         {!!shown.length && (
           <Card className="overflow-auto rounded-2xl">
-            <table className="w-full min-w-[860px] text-sm">
+            <table className="w-full min-w-[980px] border-collapse text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>
-                <th className="w-14 px-3 py-2.5 text-center">Cair</th><th className="px-3 py-2.5 text-left">Surat Tugas</th><th className="px-3 py-2.5 text-left">Kegiatan</th>
-                <th className="px-3 py-2.5 text-left">Tanggal</th><th className="px-3 py-2.5 text-left">Pegawai</th><th className="px-3 py-2.5 text-right">Uang Perjadin</th><th className="px-3 py-2.5 text-left">Status</th>
+                <th className="w-12 px-3 py-2.5 text-center">No</th><th className="px-3 py-2.5 text-left">Tanggal SPT</th><th className="px-3 py-2.5 text-left">No SPT</th>
+                <th className="px-3 py-2.5 text-left">Kegiatan</th><th className="px-3 py-2.5 text-left">Nama</th><th className="px-3 py-2.5 text-right">SPJ Didapat</th>
+                <th className="w-20 px-3 py-2.5 text-center">Status Cair</th><th className="px-3 py-2.5 text-left">Tanggal Cair</th>
               </tr></thead>
-              <tbody>{shown.map((s) => {
-                const done = !!s.tgl_cair;
-                return (
-                  <tr key={s.id} className={cn('border-t border-slate-100 align-top transition-colors hover:bg-blue-50/40', done && 'bg-emerald-50/40')}>
-                    <td className="px-3 py-3 text-center">
-                      <button role="checkbox" aria-checked={done} aria-label={`${done ? 'Batalkan tanda cair' : 'Tandai sudah cair'}: ${s.nomor_st} ${s.pegawai}`} disabled={!can('write')} onClick={() => void toggle(s)}
-                        className={cn('grid h-6 w-6 place-items-center rounded-md border-2 transition', done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white hover:border-emerald-500')}>{done && <Check size={15} />}</button>
-                    </td>
-                    <td className="px-3 py-3"><button onClick={() => setEdit(s)} className="text-left font-semibold text-navy-900 hover:underline">{s.nomor_st}</button>
-                      {s.kode_kegiatan && <div className="font-mono text-[11px] text-slate-500">{s.kode_kegiatan}</div>}</td>
-                    <td className="max-w-xs px-3 py-3"><div className="line-clamp-2 text-slate-800">{s.kegiatan}</div>
-                      {s.lokasi && <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-500"><MapPin size={12} />{s.lokasi}</div>}</td>
-                    <td className="whitespace-nowrap px-3 py-3"><div>{rentang(s)}</div><div className="text-xs text-slate-500">{sptDays(s)} hari</div></td>
-                    <td className="whitespace-nowrap px-3 py-3 font-medium text-slate-800">{s.pegawai}</td>
-                    <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-navy-900" title={SPT_UANG.map(([k, l]) => `${l}: ${rp(s[k])}`).join('\n')}>{rp(sptTotal(s))}</td>
-                    <td className="whitespace-nowrap px-3 py-3">{done
-                      ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800"><BadgeCheck size={13} />Cair {tgl(s.tgl_cair!)}</span>
-                      : <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"><Clock size={13} />Belum cair</span>}</td>
-                  </tr>);
-              })}</tbody>
+              {groups.map((g, gi) => (
+                <tbody key={g[0]!.nomor_st} className="border-t-2 border-slate-200">{g.map((s, i) => {
+                  const done = !!s.tgl_cair; const top = i === 0;
+                  const head = 'px-3 py-3 align-middle';
+                  return (
+                    <tr key={s.id} className={cn('transition-colors hover:bg-blue-50/40', i > 0 && 'border-t border-slate-100', done && 'bg-emerald-50/50')}>
+                      {top && <>
+                        <td rowSpan={g.length} className={cn(head, 'bg-white text-center font-semibold text-slate-500')}>{gi + 1}</td>
+                        <td rowSpan={g.length} className={cn(head, 'whitespace-nowrap bg-white')}>{rentang(s)} {s.tgl_kembali.slice(0, 4)}<div className="text-xs text-slate-500">{sptDays(s)} hari</div></td>
+                        <td rowSpan={g.length} className={cn(head, 'bg-white')}><div className="font-semibold text-navy-900">{s.nomor_st}</div>
+                          {s.kode_kegiatan && <div className="font-mono text-[11px] text-slate-500">{s.kode_kegiatan}</div>}</td>
+                        <td rowSpan={g.length} className={cn(head, 'max-w-sm bg-white')}><div className="text-slate-800">{s.kegiatan}</div>
+                          {s.lokasi && <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-500"><MapPin size={12} />{s.lokasi}</div>}</td>
+                      </>}
+                      <td className="whitespace-nowrap border-l border-slate-100 px-3 py-2"><button onClick={() => setEdit(s)} className="font-medium text-slate-800 hover:text-blue-700 hover:underline" title="Rincian / ubah">{s.pegawai}</button></td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-navy-900" title={SPT_UANG.map(([k, l]) => `${l}: ${rp(s[k])}`).join('\n')}>{sptTotal(s) ? rp(sptTotal(s)) : <span className="font-normal text-slate-400">belum diisi</span>}</td>
+                      <td className="px-3 py-2 text-center">
+                        <button role="checkbox" aria-checked={done} aria-label={`${done ? 'Batalkan tanda cair' : 'Tandai sudah cair'}: ${s.nomor_st} ${s.pegawai}`} disabled={!can('write')} onClick={() => void setCair(s, done ? null : jakartaToday())}
+                          className={cn('mx-auto grid h-6 w-6 place-items-center rounded-md border-2 transition', done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white hover:border-emerald-500')}>{done && <Check size={15} />}</button>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">{done
+                        ? <Input type="date" aria-label={`Tanggal cair ${s.pegawai}`} className="h-8 w-36 border-emerald-200 text-xs" value={s.tgl_cair!} disabled={!can('write')} onChange={(e) => e.target.value && void setCair(s, e.target.value)} />
+                        : <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"><Clock size={13} />Belum cair</span>}</td>
+                    </tr>);
+                })}</tbody>))}
               <tfoot><tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold">
-                <td colSpan={5} className="px-3 py-2.5 text-right text-slate-600">Jumlah {shown.length} SPT</td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-navy-900">{rp(shown.reduce((n, s) => n + sptTotal(s), 0))}</td><td />
+                <td colSpan={5} className="px-3 py-2.5 text-right text-slate-600">{groups.length} SPT · {shown.length} pegawai</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-navy-900">{rp(shown.reduce((n, s) => n + sptTotal(s), 0))}</td><td colSpan={2} />
               </tr></tfoot>
             </table>
           </Card>
         )}
-        <p className="mt-3 text-xs text-slate-500">Centang kotak Cair saat uang perjalanan dinas sudah diterima (tanggal cair = hari ini; ubah lewat rincian SPT). SPT yang salah dicatat diarsipkan, tidak dihapus.</p>
+        <p className="mt-3 text-xs text-slate-500">Centang Status Cair saat SPJ sudah diterima (tanggal cair otomatis hari ini dan bisa diubah). Klik nama untuk mengubah rincian uang. SPT yang salah dicatat diarsipkan, tidak dihapus.</p>
 
         <Dialog open={!!edit} onOpenChange={(o) => { if (!o) setEdit(null); }}>
           {edit && <SptForm spt={edit === 'baru' ? null : edit} names={recap.pegawai.map((p) => p.pegawai)} canEdit={can('write')} onDone={() => { q.reload(); }} onClose={() => setEdit(null)} />}
+        </Dialog>
+        <Dialog open={!!fromPdf} onOpenChange={(o) => { if (!o) setFromPdf(null); }}>
+          {fromPdf && <FromPdfForm draft={fromPdf} known={recap.pegawai.map((p) => p.pegawai)} onDone={() => { setFromPdf(null); q.reload(); }} />}
         </Dialog>
       </PpkGate>
     </Page>
@@ -211,6 +232,61 @@ function SptForm({ spt, names, canEdit, onDone, onClose }: { spt: Spt | null; na
         <Field label="Tanggal cair (kosong = belum cair)" className="sm:col-span-3"><Input type="date" value={cair} onChange={(e) => setCair(e.target.value)} /></Field>
         <Field label="Catatan" className="sm:col-span-6"><Textarea value={v.catatan} maxLength={1000} onChange={(e) => set({ catatan: e.target.value })} /></Field>
       </fieldset>
+    </DialogContent>
+  );
+}
+
+/** Hasil baca PDF Surat Tugas: data surat bisa dibetulkan, pegawai dipilih, uang diisi sekali untuk semua yang dicentang. */
+function FromPdfForm({ draft, known, onDone }: { draft: SuratTugasDraft; known: string[]; onDone: () => void }) {
+  const { toast } = useFeedback();
+  const { access } = usePpkAccess();
+  const [v, setV] = useState<SptInput>({ ...EMPTY, nomor_st: draft.nomor_st, tanggal_st: draft.tanggal_st, kode_kegiatan: draft.kode_kegiatan, kegiatan: draft.kegiatan,
+    lokasi: draft.lokasi, tgl_berangkat: draft.tgl_berangkat ?? '', tgl_kembali: draft.tgl_kembali ?? '' });
+  // Bawaan: nama yang sudah pernah direkap atau nama akun yang masuk; bila tidak ada, semua.
+  const mine = (n: string) => [...known, access?.user_name ?? ''].some((k) => k && k.toLowerCase() === n.toLowerCase());
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set(draft.pegawai.some(mine) ? draft.pegawai.filter(mine) : draft.pegawai));
+  const [busy, setBusy] = useState(false);
+  const set = (p: Partial<SptInput>) => setV({ ...v, ...p });
+  const flip = (n: string) => { const x = new Set(chosen); if (x.has(n)) x.delete(n); else x.add(n); setChosen(x); };
+  const ok = v.nomor_st.trim() && v.kegiatan.trim() && v.tgl_berangkat && v.tgl_kembali && v.tgl_kembali >= v.tgl_berangkat && chosen.size;
+  const save = async () => {
+    setBusy(true); let added = 0; const skipped: string[] = [];
+    try {
+      for (const p of draft.pegawai.filter((n) => chosen.has(n))) {
+        try { await api.ppk.spt.save(null, null, { ...v, pegawai: p }); added++; } catch (e) { if (/sudah ada/.test(errMsg(e))) skipped.push(p); else throw e; }
+      }
+      toast(`${added} SPT ditambahkan${skipped.length ? `; ${skipped.length} sudah ada, dilewati` : ''}.`, 'success'); onDone();
+    } catch (e) { toast(`${added} SPT tersimpan, lalu gagal: ${errMsg(e)}`, 'error'); if (added) onDone(); } finally { setBusy(false); }
+  };
+  return (
+    <DialogContent wide title="Dari PDF Surat Tugas" description="Hasil baca otomatis dari teks PDF. Periksa dulu sebelum menyimpan; PDF tidak disimpan."
+      footer={<Button disabled={busy || !ok} onClick={() => void save()}>Simpan {chosen.size} SPT</Button>}>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-6">
+        <Field label="Nomor ST" required className="sm:col-span-2"><Input value={v.nomor_st} maxLength={120} onChange={(e) => set({ nomor_st: e.target.value })} /></Field>
+        <Field label="Tanggal ST" className="sm:col-span-2"><Input type="date" value={v.tanggal_st ?? ''} onChange={(e) => set({ tanggal_st: e.target.value || null })} /></Field>
+        <Field label="Kode SPEED" className="sm:col-span-2"><Input value={v.kode_kegiatan} maxLength={40} onChange={(e) => set({ kode_kegiatan: e.target.value })} /></Field>
+        <Field label="Kegiatan" required className="sm:col-span-6"><Input value={v.kegiatan} maxLength={500} onChange={(e) => set({ kegiatan: e.target.value })} /></Field>
+        <Field label="Lokasi" className="sm:col-span-2"><Input value={v.lokasi} maxLength={200} onChange={(e) => set({ lokasi: e.target.value })} /></Field>
+        <Field label="Berangkat" required className="sm:col-span-2"><Input type="date" value={v.tgl_berangkat} onChange={(e) => set({ tgl_berangkat: e.target.value })} /></Field>
+        <Field label="Kembali" required className="sm:col-span-2"><Input type="date" value={v.tgl_kembali} min={v.tgl_berangkat} onChange={(e) => set({ tgl_kembali: e.target.value })} /></Field>
+        <div className="sm:col-span-6">
+          <div className="mb-1.5 flex items-center text-xs font-semibold uppercase tracking-wide text-slate-600">Pegawai di surat tugas ({draft.pegawai.length})
+            <button type="button" className="ml-auto text-xs font-medium normal-case text-blue-700 hover:underline" onClick={() => setChosen(new Set(chosen.size === draft.pegawai.length ? [] : draft.pegawai))}>
+              {chosen.size === draft.pegawai.length ? 'Kosongkan pilihan' : 'Pilih semua'}</button></div>
+          {!draft.pegawai.length && <p className="text-sm text-amber-700">Daftar nama tidak terbaca. Simpan lewat Tambah SPT.</p>}
+          <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-auto rounded-xl border border-slate-200 p-2 sm:grid-cols-2">
+            {draft.pegawai.map((n) => (
+              <label key={n} className={cn('flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm', chosen.has(n) ? 'bg-blue-50 font-medium text-navy-900' : 'text-slate-600 hover:bg-slate-50')}>
+                <input type="checkbox" className="h-4 w-4 accent-blue-600" checked={chosen.has(n)} onChange={() => flip(n)} />{n}</label>))}
+          </div>
+        </div>
+        <p className="text-xs text-slate-500 sm:col-span-6">Uang per pegawai (sama untuk semua yang dicentang; bisa diubah per orang setelah disimpan):</p>
+        {SPT_UANG.map(([k, l]) => (
+          <Field key={k} label={l} className="sm:col-span-3"><RupiahInput aria-label={l} value={v[k] || null} onChange={(n) => set({ [k]: n ?? 0 } as Partial<SptInput>)} /></Field>))}
+        <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-navy-900 to-blue-700 px-4 py-3 text-white sm:col-span-6">
+          <span className="text-sm">{chosen.size} pegawai × {rp(sptTotal(v))}</span><span className="text-lg font-bold tabular-nums">{rp(sptTotal(v) * chosen.size)}</span>
+        </div>
+      </div>
     </DialogContent>
   );
 }
