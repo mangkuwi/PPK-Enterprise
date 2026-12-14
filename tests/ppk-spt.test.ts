@@ -8,6 +8,7 @@ import { setPpkRole } from '../electron/main/ppk/access';
 import { archiveSpt, listSpt, saveSpt, setSptCair } from '../electron/main/ppk/spt';
 import { parseSuratTugas, sptDays, sptRecap, sptTotal, stDateRange, type SptInput } from '@shared/ppk/spt';
 import type { Actor } from '@shared/numbering';
+import { hitungSbm, tebakJenis, tebakProvinsi } from '@shared/ppk/sbm';
 
 const base: SptInput = { nomor_st: 'ST-001/BAKTI/2026', tanggal_st: '2026-03-01', kode_kegiatan: '26PMSD0016', kegiatan: 'Monitoring BTS', lokasi: 'Kupang',
   tgl_berangkat: '2026-03-03', tgl_kembali: '2026-03-05', pegawai: 'Budi Santoso', uang_harian: 1_290_000, uang_penginapan: 2_400_000, uang_transport: 4_850_000, uang_lain: 0, catatan: '' };
@@ -77,5 +78,26 @@ describe('baca PDF Surat Tugas (teks, tanpa AI)', () => {
     expect(stDateRange('30 Desember s.d. 2 Januari 2027')).toEqual(['2026-12-30', '2027-01-02']);
     expect(stDateRange('5 Agustus 2026 di Bandung')).toEqual(['2026-08-05', '2026-08-05']);
     expect(parseSuratTugas(['Untuk : 1. Mengikuti Bimtek'], 'x.pdf')).toMatchObject({ kegiatan: 'Bimtek', tgl_berangkat: null, pegawai: [] });
+  });
+});
+
+describe('hitung otomatis SBM 2026 (PMK 32/2025)', () => {
+  it('tebak provinsi dari lokasi', () => {
+    expect(tebakProvinsi('Kabupaten Cianjur')).toBe('Jawa Barat');
+    expect(tebakProvinsi('Kota Gresik dan Tuban')).toBe('Jawa Timur');
+    expect(tebakProvinsi('Sorong, Papua Barat Daya')).toBe('Papua Barat Daya');
+    expect(tebakProvinsi('Kota Administrasi Jakarta Barat')).toBe('DKI Jakarta');
+    expect(tebakProvinsi('entah di mana')).toBeNull();
+    expect(tebakJenis('Jawa Barat', 'Pelatihan Lanjutan Operasi')).toBe('diklat');
+  });
+  it('luar kota jauh: harian, hotel per malam, taksi Jakarta + tujuan', () => {
+    expect(hitungSbm({ provinsi: 'Sumatra Barat', hari: 3, jenis: 'luar_kota', hotel: 'e4', lokasi: 'Kota Padang' }))
+      .toMatchObject({ uang_harian: 1140000, uang_penginapan: 1402000, uang_transport: 0, uang_lain: 842000 });
+  });
+  it('sekitar Jakarta: transport darat PP tanpa taksi; dalam kota Jakarta: tanpa hotel', () => {
+    expect(hitungSbm({ provinsi: 'Jawa Barat', hari: 3, jenis: 'luar_kota', hotel: 'e4', lokasi: 'Gateway Cikarang, Kabupaten Bekasi' }))
+      .toMatchObject({ uang_harian: 1290000, uang_penginapan: 1470000, uang_transport: 512000, uang_lain: 0 });
+    expect(hitungSbm({ provinsi: 'DKI Jakarta', hari: 2, jenis: 'dalam_kota', hotel: 'e4', lokasi: 'Jakarta Barat' }))
+      .toMatchObject({ uang_harian: 420000, uang_penginapan: 0, uang_transport: 0, uang_lain: 0 });
   });
 });

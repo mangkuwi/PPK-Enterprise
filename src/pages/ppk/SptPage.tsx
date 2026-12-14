@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, Check, Clock, FileSpreadsheet, FileUp, MapPin, Plane, Plus, Search, Users, Wallet, X } from 'lucide-react';
+import { BadgeCheck, Calculator, Check, Clock, FileSpreadsheet, FileUp, MapPin, Plane, Plus, Search, Users, Wallet, X } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import { PpkGate } from '@/features/ppk/PpkGate';
 import { RupiahInput, rp } from '@/features/ppk/inputs';
 import { api } from '@/services/api';
 import { jakartaToday } from '@shared/date';
+import { hitungSbm, PROVINSI, SBM_HOTEL, SBM_JENIS, SBM_TAHUN, tebakJenis, tebakProvinsi, type SbmHotel, type SbmJenis } from '@shared/ppk/sbm';
 import { SPT_UANG, sptDays, sptRecap, sptTotal, type Spt, type SptInput, type SuratTugasDraft } from '@shared/ppk/spt';
 
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -200,8 +201,8 @@ function SptForm({ spt, names, canEdit, onDone, onClose }: { spt: Spt | null; na
       const r = await api.ppk.spt.save(spt?.id ?? null, spt?.version ?? null, v);
       if ((spt?.tgl_cair ?? '') !== cair) await api.ppk.spt.setCair([r.id], cair || null);
       toast(spt ? 'SPT diperbarui.' : `SPT ${v.nomor_st} untuk ${v.pegawai} ditambahkan.`, 'success'); onDone();
-      // Satu surat tugas sering untuk beberapa pegawai: data surat dipertahankan, pegawai dan uang dikosongkan.
-      if (lagi) { setV({ ...v, pegawai: '', uang_harian: 0, uang_penginapan: 0, uang_transport: 0, uang_lain: 0, catatan: '' }); setCair(''); } else onClose();
+      // Satu surat tugas sering untuk beberapa pegawai: data surat dan uang (tarif sama) dipertahankan, nama dikosongkan.
+      if (lagi) { setV({ ...v, pegawai: '', catatan: '' }); setCair(''); } else onClose();
     } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   const archive = async () => {
@@ -224,6 +225,7 @@ function SptForm({ spt, names, canEdit, onDone, onClose }: { spt: Spt | null; na
         <Field label="Kembali" required className="sm:col-span-2"><Input type="date" value={v.tgl_kembali} min={v.tgl_berangkat} onChange={(e) => set({ tgl_kembali: e.target.value })} /></Field>
         <Field label="Nama pegawai" required className="sm:col-span-6"><Input list="spt-pegawai" value={v.pegawai} maxLength={120} onChange={(e) => set({ pegawai: e.target.value })} />
           <datalist id="spt-pegawai">{allNames.map((n) => <option key={n} value={n} />)}</datalist></Field>
+        {canEdit && <SbmPanel v={v} auto={!spt} onApply={set} />}
         {SPT_UANG.map(([k, l]) => (
           <Field key={k} label={l} className="sm:col-span-3"><RupiahInput aria-label={l} value={v[k] || null} onChange={(n) => set({ [k]: n ?? 0 } as Partial<SptInput>)} /></Field>))}
         <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-navy-900 to-blue-700 px-4 py-3 text-white sm:col-span-6">
@@ -281,6 +283,7 @@ function FromPdfForm({ draft, known, onDone }: { draft: SuratTugasDraft; known: 
           </div>
         </div>
         <p className="text-xs text-slate-500 sm:col-span-6">Uang per pegawai (sama untuk semua yang dicentang; bisa diubah per orang setelah disimpan):</p>
+        <SbmPanel v={v} auto onApply={set} />
         {SPT_UANG.map(([k, l]) => (
           <Field key={k} label={l} className="sm:col-span-3"><RupiahInput aria-label={l} value={v[k] || null} onChange={(n) => set({ [k]: n ?? 0 } as Partial<SptInput>)} /></Field>))}
         <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-navy-900 to-blue-700 px-4 py-3 text-white sm:col-span-6">
@@ -288,5 +291,33 @@ function FromPdfForm({ draft, known, onDone }: { draft: SuratTugasDraft; known: 
         </div>
       </div>
     </DialogContent>
+  );
+}
+
+/**
+ * Hitung otomatis uang perjalanan dinas dari SBM (PMK 32/2025). Hasilnya mengisi kolom uang yang tetap bisa diubah.
+ * auto = hitung sekali begitu tujuan dan tanggal terisi (isian baru); setelah itu hanya lewat tombol, agar ubahan manual tidak tertimpa.
+ */
+function SbmPanel({ v, auto, onApply }: { v: SptInput; auto: boolean; onApply: (p: Partial<SptInput>) => void }) {
+  const [prov, setProv] = useState(() => tebakProvinsi(`${v.lokasi} ${v.kegiatan}`) ?? '');
+  const [jenis, setJenis] = useState<SbmJenis>(() => tebakJenis(prov || null, v.kegiatan));
+  const [hotel, setHotel] = useState<SbmHotel>('e4');
+  const [done, setDone] = useState(false);
+  const hari = v.tgl_berangkat && v.tgl_kembali && v.tgl_kembali >= v.tgl_berangkat ? sptDays(v) : 0;
+  const hasil = prov && hari ? hitungSbm({ provinsi: prov, hari, jenis, hotel, lokasi: `${v.lokasi} ${v.kegiatan}` }) : null;
+  const apply = () => { if (hasil) { const { rincian: _r, ...uang } = hasil; onApply(uang); setDone(true); } };
+  useEffect(() => { if (auto && !done && hasil && !sptTotal(v)) apply(); }, [auto, done, hasil, v]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 sm:col-span-6">
+      <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy-900"><Calculator size={16} className="text-blue-600" />Hitung otomatis (SBM {SBM_TAHUN}, PMK 32/2025)</div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1.3fr_1fr_1.3fr_auto] sm:items-end">
+        <Field label="Provinsi tujuan"><Select value={prov} onChange={(e) => setProv(e.target.value)}><option value="">Pilih provinsi</option>{PROVINSI.map((p) => <option key={p}>{p}</option>)}</Select></Field>
+        <Field label="Jenis"><Select value={jenis} onChange={(e) => setJenis(e.target.value as SbmJenis)}>{SBM_JENIS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+        <Field label="Golongan (tarif hotel)"><Select value={hotel} onChange={(e) => setHotel(e.target.value as SbmHotel)}>{SBM_HOTEL.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+        <Button type="button" variant="outline" disabled={!hasil} onClick={apply}><Calculator size={15} />Hitung</Button>
+      </div>
+      {hasil && <ul className="mt-2 grid gap-x-4 text-xs text-slate-600 sm:grid-cols-2">{hasil.rincian.map((r) => <li key={r}>• {r}</li>)}</ul>}
+      {!hari && <p className="mt-2 text-xs text-slate-500">Isi tanggal berangkat dan kembali dulu.</p>}
+    </div>
   );
 }

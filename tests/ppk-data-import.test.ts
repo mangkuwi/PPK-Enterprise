@@ -91,13 +91,17 @@ describe('impor template ke database', () => {
 
   it('lembar SPT: tanggal cair terisi = sudah cair; nomor ST + pegawai yang sama dilewati', async () => {
     const spt = sheet('SPT', [
-      { 'Nomor ST': 'ST-9/2026', 'Nama Pegawai': 'Budi', Kegiatan: 'Monitoring BTS', 'Tanggal Berangkat': '03/03/2026', 'Tanggal Kembali': '05/03/2026', 'Uang Harian': '1.290.000', 'Tanggal Cair (kosong = belum)': '2026-03-20' },
+      { 'Nomor ST': 'ST-9/2026', 'Nama Pegawai': 'Budi', Kegiatan: 'Monitoring BTS', 'Tanggal Berangkat': '03/03/2026', 'Tanggal Kembali': '05/03/2026', 'Uang Harian': '1.290.000', 'Tanggal Cair': '2026-03-20' },
       { 'Nomor ST': 'ST-9/2026', 'Nama Pegawai': 'Ani', Kegiatan: 'Monitoring BTS', 'Tanggal Berangkat': '03/03/2026', 'Tanggal Kembali': '05/03/2026', Transport: 4850000 }]);
     const r = await run(true, [spt]);
     expect(r.tables).toEqual([expect.objectContaining({ sheet: 'SPT', added: 2, failed: 0 })]);
     expect(db.prepare('SELECT pegawai, uang_harian, uang_transport, tgl_cair FROM ppk_spt ORDER BY pegawai').all()).toEqual([
       { pegawai: 'Ani', uang_harian: 0, uang_transport: 4850000, tgl_cair: null }, { pegawai: 'Budi', uang_harian: 1290000, uang_transport: 0, tgl_cair: '2026-03-20' }]);
     expect((await run(true, [spt])).tables[0]).toMatchObject({ added: 0, skipped: 2 });
+    // Kolom uang kosong semua → SBM 2026: Kota Bandung 3 hari, Eselon IV/Gol III; Sudah Cair tanpa tanggal = tanggal impor.
+    await run(true, [sheet('SPT', [{ 'Nomor ST': 'ST-10/2026', 'Nama Pegawai': 'Citra', Kegiatan: 'Rapat koordinasi', Lokasi: 'Kota Bandung', 'Tanggal Berangkat': '25/06/2026', 'Tanggal Kembali': '27/06/2026', 'Sudah Cair (Ya/Tidak)': 'Ya' }])]);
+    expect(db.prepare("SELECT uang_harian, uang_penginapan, uang_transport, uang_lain, tgl_cair IS NOT NULL cair FROM ppk_spt WHERE pegawai = 'Citra'").get())
+      .toEqual({ uang_harian: 3 * 430000, uang_penginapan: 2 * 735000, uang_transport: 0, uang_lain: 2 * 250000 + 2 * 180000, cair: 1 });
   });
 
   it('template bisa ditulis, dibaca ulang, dan dikenali', async () => {

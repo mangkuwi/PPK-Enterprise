@@ -51,7 +51,8 @@ export const IMPORT_SPECS: ImportSpec[] = [
     col('nomor_st', 'Nomor ST', 'text', true, 30), col('pegawai', 'Nama Pegawai', 'text', true, 30), col('kegiatan', 'Kegiatan', 'text', true, 40),
     col('tgl_berangkat', 'Tanggal Berangkat', 'date', true), col('tgl_kembali', 'Tanggal Kembali', 'date', true), col('lokasi', 'Lokasi', 'text', false, 24),
     col('kode_kegiatan', 'Kode Kegiatan SPEED'), col('tanggal_st', 'Tanggal ST', 'date'), col('uang_harian', 'Uang Harian', 'money'), col('uang_penginapan', 'Penginapan', 'money'),
-    col('uang_transport', 'Transport', 'money'), col('uang_lain', 'Lain-lain', 'money'), col('tgl_cair', 'Tanggal Cair (kosong = belum)', 'date'), col('catatan', 'Catatan', 'text', false, 30)] }
+    col('uang_transport', 'Transport', 'money'), col('uang_lain', 'Taksi & Lain-lain', 'money'), col('provinsi', 'Provinsi Tujuan (untuk hitung otomatis)', 'text', false, 24),
+    col('cair', 'Sudah Cair (Ya/Tidak)', 'bool'), col('tgl_cair', 'Tanggal Cair', 'date'), col('catatan', 'Catatan', 'text', false, 30)] }
 ];
 
 const key = (s: string) => s.toLowerCase().replace(/\*/g, '').replace(/\s+/g, ' ').trim();
