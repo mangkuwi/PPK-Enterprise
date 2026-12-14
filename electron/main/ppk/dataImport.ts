@@ -10,6 +10,10 @@ import { createVendor } from './vendors';
 import { createBudgetLine } from './budget';
 import { createContract, setContractStatus } from './contracts';
 import { saveSpt, setSptCair } from './spt';
+import { isDate } from './validate';
+import { SPT_UANG, sptDays, type SptInput } from '@shared/ppk/spt';
+import { hitungSbm, PROVINSI, SBM_TAHUN, tebakJenis, tebakProvinsi } from '@shared/ppk/sbm';
+import { jakartaToday } from '@shared/date';
 
 export interface DataImportOptions { fiscal_year_id: string; program_id: string; file_name: string }
 class DryRun extends Error {}
@@ -69,11 +73,24 @@ export async function runDataImport(s: PpkStore, actor: Actor, sheets: ImportShe
                   funding_source_id: await idBy('ppk_funding_sources', str(v.funding_source), 'Sumber Dana'), output_detail: str(v.output_detail), kind, description: str(v.description) },
                 { amount: Number(v.amount), effective_date: str(v.effective_date) || `${fy.year}-01-01`, source_document: str(v.source_document) || `${doc} · ${sheet.name} baris ${row}`, notes: '' });
               } else if (spec.table === 'spt') {
-                const n = (k: string) => Number(v[k] ?? 0);
-                const x = await saveSpt(t, actor, null, null, { nomor_st: str(v.nomor_st), tanggal_st: (v.tanggal_st as string | null) ?? null, kode_kegiatan: str(v.kode_kegiatan),
-                  kegiatan: str(v.kegiatan), lokasi: str(v.lokasi), tgl_berangkat: str(v.tgl_berangkat), tgl_kembali: str(v.tgl_kembali), pegawai: str(v.pegawai),
-                  uang_harian: n('uang_harian'), uang_penginapan: n('uang_penginapan'), uang_transport: n('uang_transport'), uang_lain: n('uang_lain'), catatan: str(v.catatan) });
-                if (v.tgl_cair) await setSptCair(t, actor, [x.id], str(v.tgl_cair));
+                const base = { nomor_st: str(v.nomor_st), tanggal_st: (v.tanggal_st as string | null) ?? null, kode_kegiatan: str(v.kode_kegiatan),
+                  kegiatan: str(v.kegiatan), lokasi: str(v.lokasi), tgl_berangkat: str(v.tgl_berangkat), tgl_kembali: str(v.tgl_kembali), pegawai: str(v.pegawai) };
+                const uangKosong = SPT_UANG.every(([k]) => v[k] == null);
+                const notes = [str(v.catatan)];
+                let uang = Object.fromEntries(SPT_UANG.map(([k]) => [k, Number(v[k] ?? 0)])) as Pick<SptInput, (typeof SPT_UANG)[number][0]>;
+                if (uangKosong) {
+                  // Semua kolom uang kosong: isi otomatis dari SBM (staf bisa mengubahnya setelah impor).
+                  const where = `${base.lokasi} ${base.kegiatan}`;
+                  const prov = PROVINSI.find((p) => p.toLowerCase() === str(v.provinsi).toLowerCase()) ?? tebakProvinsi(`${str(v.provinsi)} ${where}`);
+                  if (prov && isDate(base.tgl_berangkat) && isDate(base.tgl_kembali) && base.tgl_kembali >= base.tgl_berangkat) {
+                    const { rincian: _r, ...h } = hitungSbm({ provinsi: prov, hari: sptDays(base), jenis: tebakJenis(prov, base.kegiatan), hotel: 'e4', lokasi: where });
+                    uang = h; notes.push(`Uang dihitung otomatis SBM ${SBM_TAHUN} (${prov})`);
+                  } else note('info', `Provinsi tujuan tidak dikenali; uang dibiarkan 0 untuk ${base.pegawai}.`);
+                }
+                const cairTgl = str(v.tgl_cair) || (v.cair === true ? jakartaToday() : '');
+                if (v.cair === true && !v.tgl_cair) notes.push('Tanggal cair tidak tercatat di rekap asal');
+                const x = await saveSpt(t, actor, null, null, { ...base, ...uang, catatan: notes.filter(Boolean).join(' · ') });
+                if (cairTgl) await setSptCair(t, actor, [x.id], cairTgl);
               } else {
                 const type = str(v.contract_type);
                 if (type && !/^(biasa|kpbu)$/i.test(type)) throw new PpkError('INVALID', `Jenis kontrak "${type}" tidak dikenal; isi Biasa atau KPBU.`);
@@ -139,7 +156,7 @@ export async function dataImportTemplate(s: PpkStore, actor: Actor) {
     'Kode Program kosong = program yang dipilih di halaman impor. Kode Unit PPK kosong = unit PPK aktif (bila hanya satu).',
     'Hanya menambah: data dengan kode/nomor/nama yang sudah ada dilewati, tidak ditimpa. Selalu ada pratinjau sebelum disimpan.',
     'Urutan proses: lembar master → Penyedia → Anggaran → Kontrak, jadi data baru di lembar sebelumnya bisa langsung dirujuk.',
-    'Lembar SPT: satu baris = satu pegawai pada satu surat tugas. Nomor ST + Nama Pegawai yang sudah ada dilewati. Isi Tanggal Cair bila uangnya sudah cair.'
+    'Lembar SPT: satu baris = satu pegawai pada satu surat tugas. Nomor ST + Nama Pegawai yang sudah ada dilewati. Kolom uang kosong semua = dihitung otomatis dari SBM 2026 menurut Provinsi Tujuan (atau lokasi). Sudah Cair = Ya atau isi Tanggal Cair.'
   ];
   return [
     { name: 'Petunjuk', header: ['Petunjuk / Jenis', 'Kode', 'Nama'], widths: [70, 24, 50],

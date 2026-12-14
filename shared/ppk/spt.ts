@@ -9,7 +9,7 @@ export interface Spt extends SptInput {
   id: string; tgl_cair: string | null; cair_by: string | null; version: number; created_by: string; created_at: string; updated_at: string;
 }
 
-export const SPT_UANG = [['uang_harian', 'Uang harian'], ['uang_penginapan', 'Penginapan'], ['uang_transport', 'Transport'], ['uang_lain', 'Lain-lain']] as const;
+export const SPT_UANG = [['uang_harian', 'Uang harian'], ['uang_penginapan', 'Penginapan'], ['uang_transport', 'Transport'], ['uang_lain', 'Taksi & lain-lain']] as const;
 
 export const sptTotal = (s: Pick<SptInput, 'uang_harian' | 'uang_penginapan' | 'uang_transport' | 'uang_lain'>) => s.uang_harian + s.uang_penginapan + s.uang_transport + s.uang_lain;
 /** Lama perjalanan, hari berangkat dan hari kembali ikut dihitung. */
