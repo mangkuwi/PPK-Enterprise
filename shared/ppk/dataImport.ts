@@ -129,10 +129,21 @@ export function readSheet(sh: ImportSheet, spec: ImportSpec): { rows: ParsedRow[
   return { rows, issues };
 }
 
-/** Lembar berkas → spesifikasi (nama lembar tidak peka huruf besar/kecil). Lembar lain dilewati. */
-export function matchSheets(sheets: ImportSheet[]): Array<{ sheet: ImportSheet; spec: ImportSpec }> {
+/** Impor dipisah per modul: tiap modul punya template dan lembar sendiri. */
+export const IMPORT_MODUL = {
+  kontrak: { label: 'Kontrak', tables: ['contracts'], codes: ['units', 'programs', 'activities', 'service_packages'] },
+  anggaran: { label: 'Anggaran', tables: ['budget'], codes: ['units', 'programs', 'activities', 'funding_sources', 'budget_accounts'] },
+  penyedia: { label: 'Penyedia', tables: ['vendors'], codes: ['service_categories'] },
+  spt: { label: 'SPT Perjalanan Dinas', tables: ['spt'], codes: [] },
+  master: { label: 'Data master', tables: Object.keys(MASTERS) as MasterKey[], codes: [] }
+} as const satisfies Record<string, { label: string; tables: readonly DataTable[]; codes: readonly MasterKey[] }>;
+export type ImportModul = keyof typeof IMPORT_MODUL;
+export const specsOf = (m?: ImportModul) => (m ? IMPORT_SPECS.filter((sp) => (IMPORT_MODUL[m].tables as readonly DataTable[]).includes(sp.table)) : IMPORT_SPECS);
+
+/** Lembar berkas → spesifikasi (nama lembar tidak peka huruf besar/kecil). Lembar lain (atau modul lain) dilewati. */
+export function matchSheets(sheets: ImportSheet[], modul?: ImportModul): Array<{ sheet: ImportSheet; spec: ImportSpec }> {
   const byName = new Map(sheets.map((s) => [key(s.name), s]));
-  return IMPORT_SPECS.flatMap((spec) => { const s = byName.get(key(spec.sheet)); return s ? [{ sheet: s, spec }] : []; });
+  return specsOf(modul).flatMap((spec) => { const s = byName.get(key(spec.sheet)); return s ? [{ sheet: s, spec }] : []; });
 }
 
 export interface DataImportTable { table: DataTable; sheet: string; added: number; skipped: number; failed: number }

@@ -69,7 +69,7 @@ export default function SptPage() {
             <Select className="w-32" value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Tahun">
               {[thisYear + 1, thisYear, thisYear - 1, thisYear - 2].map((y) => <option key={y} value={y}>TA {y}</option>)}
             </Select>
-            {can('master') && <Button variant="outline" asChild><Link to="/ppk/impor"><FileSpreadsheet size={16} />Impor Excel</Link></Button>}
+            {can('master') && <Button variant="outline" asChild><Link to="/ppk/impor?modul=spt"><FileSpreadsheet size={16} />Impor Excel</Link></Button>}
             {can('write') && <Button variant="outline" onClick={() => void readPdf()}><FileUp size={16} />Unggah PDF Surat Tugas</Button>}
             {can('write') && <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => setEdit('baru')}><Plus size={16} />Tambah SPT</Button>}
           </>} />

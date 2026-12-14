@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Download, FileSpreadsheet, Save } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
@@ -11,9 +12,11 @@ import { PpkGate } from '@/features/ppk/PpkGate';
 import { rp, useFiscalYears } from '@/features/ppk/inputs';
 import { api } from '@/services/api';
 import type { ImportIssue, PpkImportReport } from '@shared/ppk/import';
-import type { DataImportReport } from '@shared/ppk/dataImport';
+import { IMPORT_MODUL, type DataImportReport, type ImportModul } from '@shared/ppk/dataImport';
 
-type Mode = 'data' | 'rekap';
+type Mode = ImportModul | 'rekap';
+const MODES = [...(Object.keys(IMPORT_MODUL) as ImportModul[]), 'rekap'] as Mode[];
+const modeLabel = (m: Mode) => (m === 'rekap' ? 'Rekap PPK lama' : IMPORT_MODUL[m].label);
 
 const LEVEL_TONE = { galat: 'red', peringatan: 'amber', info: 'slate' } as const;
 const COUNTS: Array<[keyof PpkImportReport['counts'], string]> = [
@@ -30,7 +33,8 @@ export default function ImportPage() {
   const programs = useAsync(() => api.ppk.masterList('programs'), []);
   const [programId, setProgramId] = useState('');
   const [file, setFile] = useState<{ token: string; file_name: string } | null>(null);
-  const [mode, setMode] = useState<Mode>('data');
+  const [sp, setSp] = useSearchParams();
+  const mode: Mode = MODES.includes(sp.get('modul') as Mode) ? (sp.get('modul') as Mode) : 'kontrak';
   const [report, setReport] = useState<PpkImportReport | null>(null);
   const [data, setData] = useState<DataImportReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,7 +43,7 @@ export default function ImportPage() {
   const run = async (token: string, commit: boolean) => {
     setBusy(true);
     try {
-      if (mode === 'data') setData(await api.ppk.import.data(token, fyId, programId, commit));
+      if (mode !== 'rekap') setData(await api.ppk.import.data(token, fyId, programId, commit, mode));
       else setReport(await api.ppk.import.run(token, fyId, programId, commit));
       if (commit) { setFile(null); toast('Impor tersimpan.', 'success'); }
     }
@@ -54,7 +58,7 @@ export default function ImportPage() {
     } catch (e) { toast(errMsg(e), 'error'); }
   };
   const template = async () => {
-    try { const x = await api.ppk.import.template(); if (!x.canceled) toast(`Tersimpan: ${x.path}`, 'success'); } catch (e) { toast(errMsg(e), 'error'); }
+    try { const x = await api.ppk.import.template(mode as ImportModul); if (!x.canceled) toast(`Tersimpan: ${x.path}`, 'success'); } catch (e) { toast(errMsg(e), 'error'); }
   };
   const saveData = async () => {
     if (!file || !data) return;
@@ -64,31 +68,33 @@ export default function ImportPage() {
     if (ok) await run(file.token, true);
   };
   const save = async () => {
-    if (mode === 'data') return saveData();
+    if (mode !== 'rekap') return saveData();
     if (!file || !report) return;
     const ok = await confirm({ title: 'Simpan impor?', confirmLabel: 'Simpan impor',
       message: `${report.counts.contracts} kontrak, ${report.counts.addendums} addendum, dan ${report.counts.bills_verified + report.counts.bills_draft} tagihan (${rp(report.counts.billed)}) akan dicatat. Data yang sudah ada tidak ditimpa. Tagihan yang tersimpan hanya bisa dibatalkan dengan alasan, tidak dihapus.` });
     if (ok) await run(file.token, true);
   };
   const ready = !!fyId && !!programId && can('master');
-  const current = mode === 'data' ? data : report;
+  const current = mode !== 'rekap' ? data : report;
+  // Program hanya dipakai Kontrak/Anggaran/rekap; modul lain tetap mengirim program pertama (diabaikan server).
+  const needsProgram = mode === 'kontrak' || mode === 'anggaran' || mode === 'rekap';
   const groups = (['galat', 'peringatan', 'info'] as const).map((l) => [l, (current?.issues ?? []).filter((i) => i.level === l)] as [ImportIssue['level'], ImportIssue[]]);
-  const switchMode = (m: Mode) => { setMode(m); setFile(null); setReport(null); setData(null); };
+  const switchMode = (m: Mode) => { setSp({ modul: m }, { replace: true }); setFile(null); setReport(null); setData(null); };
 
   return (
     <Page>
       <PpkGate>
-        <PageHeader title="Impor Excel" subtitle={mode === 'data'
-          ? 'Tambah Kontrak, Anggaran, Penyedia, dan data master sekaligus dari template Excel. Selalu dipratinjau dulu; tidak ada yang disimpan sebelum Anda menekan Simpan. Data yang sudah ada tidak ditimpa.'
+        <PageHeader title="Impor Excel" subtitle={mode !== 'rekap'
+          ? `Pilih modul, unduh template ${modeLabel(mode)}, isi, lalu pilih berkasnya. Selalu dipratinjau dulu; tidak ada yang disimpan sebelum Anda menekan Simpan. Data yang sudah ada tidak ditimpa.`
           : 'Pindahkan spreadsheet PPK lama (ringkasan pagu + rincian kontrak/tagihan per lembar). Selalu dipratinjau dulu; tidak ada yang disimpan sebelum Anda menekan Simpan.'}
           actions={<>
-            {mode === 'data' && <Button variant="outline" onClick={template}><Download size={16} />Unduh template</Button>}
+            {mode !== 'rekap' && <Button variant="outline" onClick={template}><Download size={16} />Unduh template {modeLabel(mode)}</Button>}
             <Button variant="outline" onClick={pick} disabled={!ready || busy}><FileSpreadsheet size={16} />{file ? 'Ganti berkas' : 'Pilih berkas Excel'}</Button>
             {current && !current.committed && <Button onClick={save} disabled={busy}><Save size={16} />Simpan impor</Button>}
           </>} />
         {!can('master') && <Empty>Impor memerlukan peran Admin PPK.</Empty>}
-        <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Jenis impor">
-          {([['data', 'Template data (Kontrak, Anggaran, Penyedia, master)'], ['rekap', 'Rekap PPK lama']] as const).map(([m, label]) => (
+        <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Modul impor">
+          {MODES.map((m) => [m, modeLabel(m)] as const).map(([m, label]) => (
             <Button key={m} size="sm" variant={mode === m ? 'default' : 'outline'} role="tab" aria-selected={mode === m} onClick={() => switchMode(m)} disabled={busy}>{label}</Button>
           ))}
         </div>
@@ -96,17 +102,17 @@ export default function ImportPage() {
           <Field label="Tahun anggaran" required>
             <Select value={fyId} onChange={(e) => { setFy(e.target.value); setReport(null); setData(null); }}>{years.map((y) => <option key={y.id} value={y.id}>TA {y.year}</option>)}</Select>
           </Field>
-          <Field label="Program" required hint={mode === 'data' ? 'Dipakai bila Kode Program di berkas dikosongkan.' : 'Kegiatan dari MAK dibuat di bawah program ini bila belum ada.'}>
+          {needsProgram && <Field label="Program" required hint={mode !== 'rekap' ? 'Dipakai bila Kode Program di berkas dikosongkan.' : 'Kegiatan dari MAK dibuat di bawah program ini bila belum ada.'}>
             <Select value={programId} onChange={(e) => { setProgramId(e.target.value); setReport(null); setData(null); }}>
               {(programs.data ?? []).map((p) => <option key={String(p.id)} value={String(p.id)}>{String(p.code)} {String(p.name)}</option>)}
             </Select>
-          </Field>
+          </Field>}
         </div>
         {file && current && !busy && !current.committed && (
           <div className="mb-3 flex items-center gap-2"><Button size="sm" variant="ghost" onClick={() => run(file.token, false)}>Pratinjau ulang</Button></div>
         )}
         {busy && <Empty>Memproses {file?.file_name}…</Empty>}
-        {mode === 'data' && data && !busy && (
+        {mode !== 'rekap' && data && !busy && (
           <Card className="mb-4 overflow-auto">
             <div className="flex items-center gap-2 p-4 font-semibold text-navy-900">
               {data.committed ? <Badge tone="green">Tersimpan</Badge> : <Badge tone="amber">Pratinjau, belum disimpan</Badge>}<span>{file?.file_name}</span>
@@ -159,7 +165,7 @@ export default function ImportPage() {
             </Card>
           ))}
         </>}
-        {mode === 'data' && data && !busy && groups.map(([level, items]) => !!items.length && (
+        {mode !== 'rekap' && data && !busy && groups.map(([level, items]) => !!items.length && (
           <Card key={level} className="mb-4 p-4">
             <div className="mb-2 flex items-center gap-2 font-semibold"><Badge tone={LEVEL_TONE[level]}>{level}</Badge>{items.length} catatan</div>
             <ul className="space-y-1 text-sm">{items.map((i, n) => <li key={n}><span className="text-slate-500">{i.sheet}{i.row ? ` baris ${i.row}` : ''}:</span> {i.message}</li>)}</ul>

@@ -2,7 +2,7 @@ import type { Actor } from '@shared/numbering';
 import { MASTERS, soleActiveUnit, type MasterKey, type MasterRow } from '@shared/ppk/master';
 import { vendorNameKey } from '@shared/ppk/vendors';
 import type { ImportIssue, ImportSheet } from '@shared/ppk/import';
-import { IMPORT_SPECS, headerOf, matchSheets, readSheet, type DataImportReport, type DataImportTable, type RowValues } from '@shared/ppk/dataImport';
+import { IMPORT_MODUL, headerOf, matchSheets, specsOf, type ImportModul, readSheet, type DataImportReport, type DataImportTable, type RowValues } from '@shared/ppk/dataImport';
 import type { Param, PpkStore } from './store';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import { saveMaster } from './master';
@@ -15,7 +15,7 @@ import { SPT_UANG, sptDays, type SptInput } from '@shared/ppk/spt';
 import { hitungSbm, PROVINSI, SBM_TAHUN, tebakJenis, tebakProvinsi } from '@shared/ppk/sbm';
 import { jakartaToday } from '@shared/date';
 
-export interface DataImportOptions { fiscal_year_id: string; program_id: string; file_name: string }
+export interface DataImportOptions { fiscal_year_id: string; program_id: string; file_name: string; modul?: ImportModul }
 class DryRun extends Error {}
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const str = (v: RowValues[string]) => (v == null ? '' : String(v));
@@ -28,10 +28,10 @@ export async function runDataImport(s: PpkStore, actor: Actor, sheets: ImportShe
   await requirePpk(s, actor, 'master');
   const fy = await s.get<{ year: number }>('SELECT year FROM ppk_fiscal_years WHERE id = ?', [o.fiscal_year_id]);
   if (!fy) throw new PpkError('INVALID', 'Tahun anggaran tidak ditemukan.');
-  const matched = matchSheets(sheets);
+  const matched = matchSheets(sheets, o.modul);
   const known = new Set(matched.map((m) => m.sheet.name));
   const r: DataImportReport = { committed: commit, tables: [], issues: [], ignored: sheets.map((x) => x.name).filter((n) => !known.has(n) && !/^petunjuk/i.test(n)) };
-  if (!matched.length) throw new PpkError('INVALID', `Tidak ada lembar yang dikenali. Nama lembar harus sama dengan template: ${IMPORT_SPECS.map((x) => x.sheet).join(', ')}.`);
+  if (!matched.length) throw new PpkError('INVALID', `Tidak ada lembar yang dikenali. Nama lembar harus sama dengan template: ${specsOf(o.modul).map((x) => x.sheet).join(', ')}.`);
   const doc = `Impor ${o.file_name}`;
 
   try {
@@ -139,30 +139,30 @@ async function saveMasterRow(t: PpkStore, actor: Actor, key: MasterKey, v: RowVa
   await saveMaster(t, actor, key, raw);
 }
 
-/** Template kosong: lembar Petunjuk (aturan + kode yang sudah ada di database) lalu satu lembar per tabel. */
-export async function dataImportTemplate(s: PpkStore, actor: Actor) {
+/** Template kosong satu modul: lembar Petunjuk (aturan + kode yang dirujuk modul itu) lalu lembar datanya. */
+export async function dataImportTemplate(s: PpkStore, actor: Actor, modul: ImportModul) {
   await requirePpk(s, actor, 'read');
+  const m = IMPORT_MODUL[modul];
   const codes: Array<Array<string | number | null>> = [];
-  for (const k of ['units', 'programs', 'activities', 'funding_sources', 'budget_accounts', 'service_categories', 'service_packages'] as MasterKey[]) {
+  for (const k of m.codes as readonly MasterKey[]) {
     const rows = await s.all<{ code: string; name: string }>(`SELECT code, name FROM ${MASTERS[k].table} WHERE is_active = 1 ORDER BY code`);
     for (const x of rows) codes.push([MASTERS[k].label, x.code, x.name]);
   }
   const rules = [
-    'Isi lembar yang diperlukan saja; lembar yang kosong atau dihapus tidak diproses. Jangan ubah nama lembar dan judul kolom.',
-    'Kolom bertanda * wajib diisi. Satu baris = satu data. Baris kosong dilewati.',
+    'Jangan ubah nama lembar dan judul kolom. Kolom bertanda * wajib diisi. Satu baris = satu data. Baris kosong dilewati.',
     'Rupiah ditulis penuh sebagai angka bulat, mis. 1250000000 atau 1.250.000.000 (tanpa singkatan Juta/M).',
     'Tanggal: format tanggal Excel, 31/12/2026, 2026-12-31, atau 31 Desember 2026.',
-    'Rujukan memakai KODE (lihat daftar di bawah). Kontrak merujuk penyedia lewat Nama Penyedia persis.',
-    'Kode Program kosong = program yang dipilih di halaman impor. Kode Unit PPK kosong = unit PPK aktif (bila hanya satu).',
-    'Hanya menambah: data dengan kode/nomor/nama yang sudah ada dilewati, tidak ditimpa. Selalu ada pratinjau sebelum disimpan.',
-    'Urutan proses: lembar master → Penyedia → Anggaran → Kontrak, jadi data baru di lembar sebelumnya bisa langsung dirujuk.',
-    'Lembar SPT: satu baris = satu pegawai pada satu surat tugas. Nomor ST + Nama Pegawai yang sudah ada dilewati. Kolom uang kosong semua = dihitung otomatis dari SBM 2026 menurut Provinsi Tujuan (atau lokasi). Sudah Cair = Ya atau isi Tanggal Cair.'
+    'Hanya menambah: data yang sudah ada dilewati, tidak ditimpa. Selalu ada pratinjau sebelum disimpan.',
+    ...(modul === 'kontrak' || modul === 'anggaran' ? [
+      'Rujukan memakai KODE (lihat daftar di bawah). Kode Program kosong = program yang dipilih di halaman impor. Kode Unit PPK kosong = unit PPK aktif (bila hanya satu).'] : []),
+    ...(modul === 'kontrak' ? ['Nama Penyedia harus persis sama dengan penyedia yang sudah ada (impor Penyedia dulu bila belum ada).'] : []),
+    ...(modul === 'master' ? ['Isi lembar yang diperlukan saja; lembar kosong atau dihapus tidak diproses. Kode yang dirujuk lembar lain di berkas ini bisa langsung dipakai.'] : []),
+    ...(modul === 'spt' ? ['Satu baris = satu pegawai pada satu surat tugas. Nomor ST + Nama Pegawai yang sudah ada dilewati. Kolom uang kosong semua = dihitung otomatis dari SBM 2026 menurut Provinsi Tujuan (atau lokasi). Sudah Cair = Ya atau isi Tanggal Cair.'] : [])
   ];
   return [
     { name: 'Petunjuk', header: ['Petunjuk / Jenis', 'Kode', 'Nama'], widths: [70, 24, 50],
-      rows: [...rules.map((x) => [x, null, null]), [null, null, null], ['KODE YANG SUDAH ADA', null, null], ...codes] },
-    // Lembar utama di depan; urutan simpan tetap IMPORT_SPECS.
-    ...[...IMPORT_SPECS.filter((sp) => !(sp.table in MASTERS) && sp.table !== 'spt').reverse(), ...IMPORT_SPECS.filter((sp) => sp.table === 'spt'), ...IMPORT_SPECS.filter((sp) => sp.table in MASTERS)].map((sp) => ({ name: sp.sheet, header: sp.cols.map(headerOf), rows: [],
+      rows: [...rules.map((x) => [x, null, null]), ...(codes.length ? [[null, null, null], ['KODE YANG SUDAH ADA', null, null], ...codes] : [])] },
+    ...specsOf(modul).map((sp) => ({ name: sp.sheet, header: sp.cols.map(headerOf), rows: [],
       widths: sp.cols.map((c) => c.width ?? 22), money: sp.cols.flatMap((c, i) => (c.type === 'money' ? [i] : [])) }))
   ];
 }

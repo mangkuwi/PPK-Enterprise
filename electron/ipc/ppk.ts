@@ -13,6 +13,7 @@ import { readXlsx, writeXlsx, type Sheet } from '../main/numbering/xlsx';
 import { getMainWindow } from '../main/window';
 import { runPpkImport } from '../main/ppk/import';
 import { dataImportTemplate, runDataImport } from '../main/ppk/dataImport';
+import { IMPORT_MODUL, type ImportModul } from '@shared/ppk/dataImport';
 import { ppkReport, reportSheets } from '../main/ppk/reports';
 import { pptReportFile, setReportTemplate, templateStatus } from '../main/ppk/pptReport';
 import { dataDir } from '../main/database';
@@ -198,11 +199,13 @@ export function registerPpkHandlers() {
   });
 
   // Impor template data (Penyedia, Anggaran, Kontrak, master): berkas dipilih lewat ppk:import:pick yang sama.
-  handle('ppk:import:template', S.empty, async () => saveFile(writeXlsx(await dataImportTemplate(st(), actor())), 'Template-Impor-Data-PPK.xlsx', 'xlsx'));
-  handle('ppk:import:data', z.object({ token: S.id, fiscal_year_id: S.id, program_id: S.id, commit: z.boolean() }), async ({ token, fiscal_year_id, program_id, commit }) => {
+  const modul = z.enum(Object.keys(IMPORT_MODUL) as [ImportModul, ...ImportModul[]]);
+  handle('ppk:import:template', z.object({ modul }), async (a) =>
+    saveFile(writeXlsx(await dataImportTemplate(st(), actor(), a.modul)), `Template-Impor-${IMPORT_MODUL[a.modul].label.replace(/\s+/g, '-')}.xlsx`, 'xlsx'));
+  handle('ppk:import:data', z.object({ token: S.id, fiscal_year_id: S.id, program_id: S.id, commit: z.boolean(), modul }), async ({ token, fiscal_year_id, program_id, commit, modul }) => {
     const f = importFiles.get(token);
     if (!f) throw new Error('Berkas impor sudah tidak tersedia. Pilih ulang berkas Excel.');
-    const r = await runDataImport(st(), actor(), f.sheets, { fiscal_year_id, program_id, file_name: f.name }, commit);
+    const r = await runDataImport(st(), actor(), f.sheets, { fiscal_year_id, program_id, file_name: f.name, modul }, commit);
     if (commit) importFiles.delete(token);
     return r;
   });

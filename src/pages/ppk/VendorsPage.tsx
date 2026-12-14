@@ -41,7 +41,7 @@ export default function VendorsPage() {
         <PageHeader title="Database Penyedia" subtitle="Satu data penyedia untuk kontrak, tagihan, dan pembayaran."
           actions={<>
             <Button variant="outline" onClick={exportXlsx}><Download size={16} />Ekspor Excel</Button>
-            {can('master') && <ImportButton />}
+            {can('master') && <ImportButton modul="penyedia" />}
             {can('write') && <Button onClick={() => setEdit('new')}><Plus size={16} />Tambah Penyedia</Button>}
           </>} />
         <div className="mb-4 flex flex-wrap gap-3">
