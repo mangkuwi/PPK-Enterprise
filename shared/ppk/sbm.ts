@@ -49,7 +49,9 @@ const T: Array<[string, number, number, number, number, number, number, number, 
 ];
 export const PROVINSI = T.map((r) => r[0]);
 
-export const SBM_JENIS = [['luar_kota', 'Luar kota'], ['dalam_kota', 'Dalam kota > 8 jam'], ['diklat', 'Diklat']] as const;
+export const SBM_JENIS = [['luar_kota', 'Luar kota'], ['dalam_kota', 'Dalam kota > 8 jam'], ['diklat', 'Diklat'], ['rapat', 'Rapat fullboard']] as const;
+/** Uang harian kegiatan rapat/pertemuan di luar kantor, fullboard (Lampiran I no. 31.2), sama untuk semua provinsi. */
+export const UANG_RAPAT = 130000;
 export type SbmJenis = (typeof SBM_JENIS)[number][0];
 export const SBM_HOTEL = [['e1', 'Eselon I'], ['e2', 'Eselon II'], ['e3', 'Eselon III / Gol. IV'], ['e4', 'Eselon IV / Gol. III, II, I']] as const;
 export type SbmHotel = (typeof SBM_HOTEL)[number][0];
@@ -97,8 +99,14 @@ export function hitungSbm(i: SbmInput): SbmHasil {
   const harian = dalam ? r[2] : i.jenis === 'diklat' ? r[3] : r[1];
   const malam = dalam ? 0 : i.hari - 1;
   const hotel = r[{ e1: 4, e2: 5, e3: 6, e4: 7 }[i.hotel] as 4 | 5 | 6 | 7];
-  const rincian = [`Uang harian ${i.hari} hari × ${rpTeks(harian)}`];
-  if (malam) rincian.push(`Penginapan ${malam} malam × ${rpTeks(hotel)}`);
+  const rapat = i.jenis === 'rapat';
+  // Aturan kantor (pemilik 2026-12-14): rapat ≤ 3 hari = 1 hari uang harian, 4 hari ke atas = 2 hari; sisanya uang rapat. Hotel masuk paket fullboard.
+  const hariHarian = rapat ? Math.min(i.hari, i.hari <= 3 ? 1 : 2) : i.hari;
+  const hariRapat = i.hari - hariHarian;
+  const rincian = [`Uang harian ${hariHarian} hari × ${rpTeks(harian)}`];
+  if (hariRapat) rincian.push(`Uang rapat fullboard ${hariRapat} hari × ${rpTeks(UANG_RAPAT)}`);
+  if (rapat) rincian.push('Penginapan termasuk paket fullboard; isi manual bila ada malam tambahan');
+  else if (malam) rincian.push(`Penginapan ${malam} malam × ${rpTeks(hotel)}`);
   let transport = 0; let taksi = 0;
   const dekat = SEKITAR.find(([re]) => re.test(i.lokasi));
   if (dekat && i.provinsi !== 'DKI Jakarta') { transport = dekat[1] * 2; rincian.push(`Transport Jakarta–tujuan PP 2 × ${rpTeks(dekat[1])}`); }
@@ -107,9 +115,9 @@ export function hitungSbm(i: SbmInput): SbmHasil {
     taksi = asal * 2 + r[8] * 2;
     rincian.push(`Taksi Jakarta 2 × ${rpTeks(asal)}`, r[8] ? `Taksi ${i.provinsi} 2 × ${rpTeks(r[8])}` : `Taksi ${i.provinsi}: isi manual`, 'Tiket pesawat/kereta: isi manual di Transport');
   }
-  return { uang_harian: harian * i.hari, uang_penginapan: hotel * malam, uang_transport: transport, uang_lain: taksi, rincian };
+  return { uang_harian: harian * hariHarian + UANG_RAPAT * hariRapat, uang_penginapan: rapat ? 0 : hotel * malam, uang_transport: transport, uang_lain: taksi, rincian };
 }
 
 /** Jenis bawaan dari tujuan dan judul kegiatan. */
 export const tebakJenis = (provinsi: string | null, kegiatan: string): SbmJenis =>
-  provinsi === 'DKI Jakarta' ? 'dalam_kota' : /pelatihan|diklat/i.test(kegiatan) ? 'diklat' : 'luar_kota';
+  provinsi === 'DKI Jakarta' ? 'dalam_kota' : /pelatihan|diklat/i.test(kegiatan) ? 'diklat' : /\brapat\b|konsinyering/i.test(kegiatan) ? 'rapat' : 'luar_kota';

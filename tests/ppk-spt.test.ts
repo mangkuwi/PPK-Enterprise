@@ -100,4 +100,12 @@ describe('hitung otomatis SBM 2026 (PMK 32/2025)', () => {
     expect(hitungSbm({ provinsi: 'DKI Jakarta', hari: 2, jenis: 'dalam_kota', hotel: 'e4', lokasi: 'Jakarta Barat' }))
       .toMatchObject({ uang_harian: 420000, uang_penginapan: 0, uang_transport: 0, uang_lain: 0 });
   });
+  it('rapat fullboard: ≤ 3 hari 1 hari harian, 4–5 hari 2 hari harian, sisanya uang rapat; hotel masuk paket', () => {
+    expect(tebakJenis('Jawa Barat', 'Rapat Konsinyering Rekonsiliasi')).toBe('rapat');
+    const rapat = (hari: number) => hitungSbm({ provinsi: 'Jawa Barat', hari, jenis: 'rapat', hotel: 'e4', lokasi: 'Kota Bandung' });
+    expect(rapat(3)).toMatchObject({ uang_harian: 430000 + 2 * 130000, uang_penginapan: 0 });
+    expect(rapat(4).uang_harian).toBe(2 * 430000 + 2 * 130000);
+    expect(rapat(5).uang_harian).toBe(2 * 430000 + 3 * 130000);
+    expect(rapat(1).uang_harian).toBe(430000);
+  });
 });
