@@ -1015,6 +1015,13 @@ CREATE TABLE ppk_spt (
 CREATE UNIQUE INDEX uq_ppk_spt_pegawai ON ppk_spt(lower(nomor_st), lower(pegawai)) WHERE archived_at IS NULL;
 CREATE INDEX idx_ppk_spt_tgl ON ppk_spt(tgl_berangkat);
 CREATE TRIGGER trg_ppk_spt_nodel BEFORE DELETE ON ppk_spt BEGIN SELECT RAISE(ABORT, 'SPT tidak boleh dihapus; arsipkan.'); END;`
+  },
+  {
+    version: 22,
+    name: 'ppk_spt_uang_rapat',
+    sql: `
+-- Uang harian kegiatan rapat fullboard (SBM no. 31.2) dipisah dari uang harian perjalanan dinas. Hanya menambah kolom.
+ALTER TABLE ppk_spt ADD COLUMN uang_rapat INTEGER NOT NULL DEFAULT 0 CHECK (uang_rapat >= 0);`
   }
 ];
 

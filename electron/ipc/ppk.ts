@@ -303,7 +303,7 @@ export function registerPpkHandlers() {
   handle('ppk:tasks:setDone', z.object({ id: S.id, done: z.boolean() }), ({ id, done }) => setTaskDone(st(), actor(), id, done));
   handle('ppk:tasks:archive', z.object({ id: S.id }), async ({ id }) => { await archiveTask(st(), actor(), id); return true; });
   const sptInput = z.object({ nomor_st: text(120), tanggal_st: day.nullable(), kode_kegiatan: text(40), kegiatan: text(500), lokasi: text(200), tgl_berangkat: day, tgl_kembali: day,
-    pegawai: text(120), uang_harian: money, uang_penginapan: money, uang_transport: money, uang_lain: money, catatan: text(1000) });
+    pegawai: text(120), uang_harian: money, uang_rapat: money.default(0), uang_penginapan: money, uang_transport: money, uang_lain: money, catatan: text(1000) });
   handle('ppk:spt:list', z.object({ year: z.number().int().min(2000).max(2100) }), ({ year }) => listSpt(st(), actor(), year));
   handle('ppk:spt:save', z.object({ id: S.id.nullable(), version: z.number().int().min(1).nullable(), values: sptInput }), ({ id, version, values }) => saveSpt(st(), actor(), id, version, values));
   handle('ppk:spt:setCair', z.object({ ids: z.array(S.id).min(1).max(500), tgl_cair: day.nullable() }), ({ ids, tgl_cair }) => setSptCair(st(), actor(), ids, tgl_cair));

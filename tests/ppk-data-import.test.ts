@@ -100,8 +100,8 @@ describe('impor template ke database', () => {
     expect((await run(true, [spt])).tables[0]).toMatchObject({ added: 0, skipped: 2 });
     // Kolom uang kosong semua → SBM 2026: rapat di Kota Bandung 3 hari = 1 hari harian + 2 hari uang rapat; Sudah Cair tanpa tanggal = tanggal impor.
     await run(true, [sheet('SPT', [{ 'Nomor ST': 'ST-10/2026', 'Nama Pegawai': 'Citra', Kegiatan: 'Rapat koordinasi', Lokasi: 'Kota Bandung', 'Tanggal Berangkat': '25/06/2026', 'Tanggal Kembali': '27/06/2026', 'Sudah Cair (Ya/Tidak)': 'Ya' }])]);
-    expect(db.prepare("SELECT uang_harian, uang_penginapan, uang_transport, uang_lain, tgl_cair IS NOT NULL cair FROM ppk_spt WHERE pegawai = 'Citra'").get())
-      .toEqual({ uang_harian: 430000 + 2 * 130000, uang_penginapan: 0, uang_transport: 0, uang_lain: 2 * 250000 + 2 * 180000, cair: 1 });
+    expect(db.prepare("SELECT uang_harian, uang_rapat, uang_penginapan, uang_transport, uang_lain, tgl_cair IS NOT NULL cair FROM ppk_spt WHERE pegawai = 'Citra'").get())
+      .toEqual({ uang_harian: 430000, uang_rapat: 2 * 130000, uang_penginapan: 0, uang_transport: 0, uang_lain: 2 * 250000 + 2 * 180000, cair: 1 });
   });
 
   it('template per modul: hanya lembar modul itu, dibaca ulang, dan dikenali', async () => {

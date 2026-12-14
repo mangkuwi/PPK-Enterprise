@@ -83,7 +83,7 @@ export function tebakProvinsi(lokasi: string): string | null {
 }
 
 export interface SbmInput { provinsi: string; hari: number; jenis: SbmJenis; hotel: SbmHotel; lokasi: string }
-export interface SbmHasil { uang_harian: number; uang_penginapan: number; uang_transport: number; uang_lain: number; rincian: string[] }
+export interface SbmHasil { uang_harian: number; uang_rapat: number; uang_penginapan: number; uang_transport: number; uang_lain: number; rincian: string[] }
 
 const rpTeks = (n: number) => `Rp${n.toLocaleString('id-ID')}`;
 
@@ -94,7 +94,7 @@ const rpTeks = (n: number) => `Rp${n.toLocaleString('id-ID')}`;
  */
 export function hitungSbm(i: SbmInput): SbmHasil {
   const r = T.find((x) => x[0] === i.provinsi);
-  if (!r || i.hari < 1) return { uang_harian: 0, uang_penginapan: 0, uang_transport: 0, uang_lain: 0, rincian: [] };
+  if (!r || i.hari < 1) return { uang_harian: 0, uang_rapat: 0, uang_penginapan: 0, uang_transport: 0, uang_lain: 0, rincian: [] };
   const dalam = i.jenis === 'dalam_kota';
   const harian = dalam ? r[2] : i.jenis === 'diklat' ? r[3] : r[1];
   const malam = dalam ? 0 : i.hari - 1;
@@ -115,9 +115,12 @@ export function hitungSbm(i: SbmInput): SbmHasil {
     taksi = asal * 2 + r[8] * 2;
     rincian.push(`Taksi Jakarta 2 × ${rpTeks(asal)}`, r[8] ? `Taksi ${i.provinsi} 2 × ${rpTeks(r[8])}` : `Taksi ${i.provinsi}: isi manual`, 'Tiket pesawat/kereta: isi manual di Transport');
   }
-  return { uang_harian: harian * hariHarian + UANG_RAPAT * hariRapat, uang_penginapan: rapat ? 0 : hotel * malam, uang_transport: transport, uang_lain: taksi, rincian };
+  return { uang_harian: harian * hariHarian, uang_rapat: UANG_RAPAT * hariRapat, uang_penginapan: rapat ? 0 : hotel * malam, uang_transport: transport, uang_lain: taksi, rincian };
 }
 
+// Kegiatan yang biasanya rapat fullboard: kata kunci rapat atau tempatnya hotel (mis. "di Novotel Karawang").
+// shortcut: tebakan kata kunci, staf tetap bisa mengganti Jenis; tambah kata bila ada pola baru.
+const RAPAT = /\brapat\b|konsinyering|workshop|lokakarya|\bfgd\b|rencana kerja|\b(hotel|novotel|resort|aston|ibis|mercure|santika|harris|swiss-?belhotel|horison|fave|pullman|sheraton|hilton)\b/i;
 /** Jenis bawaan dari tujuan dan judul kegiatan. */
 export const tebakJenis = (provinsi: string | null, kegiatan: string): SbmJenis =>
-  provinsi === 'DKI Jakarta' ? 'dalam_kota' : /pelatihan|diklat/i.test(kegiatan) ? 'diklat' : /\brapat\b|konsinyering/i.test(kegiatan) ? 'rapat' : 'luar_kota';
+  provinsi === 'DKI Jakarta' ? 'dalam_kota' : /pelatihan|diklat/i.test(kegiatan) ? 'diklat' : RAPAT.test(kegiatan) ? 'rapat' : 'luar_kota';

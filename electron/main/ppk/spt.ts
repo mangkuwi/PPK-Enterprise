@@ -9,7 +9,7 @@ import { PpkError, ppkAudit, requirePpk } from './access';
 import { date, rupiah, text } from './validate';
 
 const now = () => new Date().toISOString();
-const COLS = 'id, nomor_st, tanggal_st, kode_kegiatan, kegiatan, lokasi, tgl_berangkat, tgl_kembali, pegawai, uang_harian, uang_penginapan, uang_transport, uang_lain, catatan, tgl_cair, cair_by, version, created_by, created_at, updated_at';
+const COLS = 'id, nomor_st, tanggal_st, kode_kegiatan, kegiatan, lokasi, tgl_berangkat, tgl_kembali, pegawai, uang_harian, uang_rapat, uang_penginapan, uang_transport, uang_lain, catatan, tgl_cair, cair_by, version, created_by, created_at, updated_at';
 
 function clean(i: SptInput): SptInput {
   const v: SptInput = {
@@ -17,7 +17,7 @@ function clean(i: SptInput): SptInput {
     kode_kegiatan: text(i.kode_kegiatan, 'Kode kegiatan', { max: 40 }), kegiatan: text(i.kegiatan, 'Kegiatan', { required: true, max: 500 }),
     lokasi: text(i.lokasi, 'Lokasi', { max: 200 }), tgl_berangkat: date(i.tgl_berangkat, 'Tanggal berangkat')!, tgl_kembali: date(i.tgl_kembali, 'Tanggal kembali')!,
     pegawai: text(i.pegawai, 'Nama pegawai', { required: true, max: 120 }).replace(/\s+/g, ' '),
-    uang_harian: rupiah(i.uang_harian, 'Uang harian'), uang_penginapan: rupiah(i.uang_penginapan, 'Uang penginapan'),
+    uang_harian: rupiah(i.uang_harian, 'Uang harian'), uang_rapat: rupiah(i.uang_rapat ?? 0, 'Uang rapat'), uang_penginapan: rupiah(i.uang_penginapan, 'Uang penginapan'),
     uang_transport: rupiah(i.uang_transport, 'Uang transport'), uang_lain: rupiah(i.uang_lain, 'Uang lain-lain'), catatan: text(i.catatan, 'Catatan', { max: 1000 })
   };
   if (v.tgl_kembali < v.tgl_berangkat) throw new PpkError('INVALID', 'Tanggal kembali tidak boleh sebelum tanggal berangkat.');
@@ -45,17 +45,17 @@ export async function saveSpt(s: PpkStore, actor: Actor, id: string | null, vers
     await requirePpk(t, actor, 'write');
     const dup = await t.get('SELECT id FROM ppk_spt WHERE archived_at IS NULL AND lower(nomor_st) = lower(?) AND lower(pegawai) = lower(?) AND id <> ?', [v.nomor_st, v.pegawai, sid]);
     if (dup) throw new PpkError('DUPLICATE', `SPT ${v.nomor_st} untuk ${v.pegawai} sudah ada.`);
-    const vals = [v.nomor_st, v.tanggal_st, v.kode_kegiatan, v.kegiatan, v.lokasi, v.tgl_berangkat, v.tgl_kembali, v.pegawai, v.uang_harian, v.uang_penginapan, v.uang_transport, v.uang_lain, v.catatan];
+    const vals = [v.nomor_st, v.tanggal_st, v.kode_kegiatan, v.kegiatan, v.lokasi, v.tgl_berangkat, v.tgl_kembali, v.pegawai, v.uang_harian, v.uang_rapat, v.uang_penginapan, v.uang_transport, v.uang_lain, v.catatan];
     if (!id) {
-      await t.run(`INSERT INTO ppk_spt (id, nomor_st, tanggal_st, kode_kegiatan, kegiatan, lokasi, tgl_berangkat, tgl_kembali, pegawai, uang_harian, uang_penginapan, uang_transport, uang_lain, catatan,
-        created_by, created_at, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [sid, ...vals, actor.name, now(), actor.name, now()]);
+      await t.run(`INSERT INTO ppk_spt (id, nomor_st, tanggal_st, kode_kegiatan, kegiatan, lokasi, tgl_berangkat, tgl_kembali, pegawai, uang_harian, uang_rapat, uang_penginapan, uang_transport, uang_lain, catatan,
+        created_by, created_at, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [sid, ...vals, actor.name, now(), actor.name, now()]);
       await ppkAudit(t, actor, 'spt.create', 'ppk_spt', sid, { after: v });
       return;
     }
     const before = await t.get<SptInput & { archived_at: string | null }>(`SELECT ${COLS}, archived_at FROM ppk_spt WHERE id = ?`, [id]);
     if (!before || before.archived_at) throw new PpkError('NOT_FOUND', 'SPT tidak ditemukan.');
     const r = await t.run(`UPDATE ppk_spt SET nomor_st = ?, tanggal_st = ?, kode_kegiatan = ?, kegiatan = ?, lokasi = ?, tgl_berangkat = ?, tgl_kembali = ?, pegawai = ?,
-      uang_harian = ?, uang_penginapan = ?, uang_transport = ?, uang_lain = ?, catatan = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ? AND version = ?`,
+      uang_harian = ?, uang_rapat = ?, uang_penginapan = ?, uang_transport = ?, uang_lain = ?, catatan = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ? AND version = ?`,
     [...vals, actor.name, now(), id, version]);
     if (!r.changes) throw new PpkError('CONFLICT', 'SPT sudah diubah pengguna lain. Muat ulang lalu coba lagi.');
     await ppkAudit(t, actor, 'spt.update', 'ppk_spt', id, { before, after: v });

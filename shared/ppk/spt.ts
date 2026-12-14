@@ -3,15 +3,15 @@
 export interface SptInput {
   nomor_st: string; tanggal_st: string | null; kode_kegiatan: string; kegiatan: string; lokasi: string;
   tgl_berangkat: string; tgl_kembali: string; pegawai: string;
-  uang_harian: number; uang_penginapan: number; uang_transport: number; uang_lain: number; catatan: string;
+  uang_harian: number; uang_rapat: number; uang_penginapan: number; uang_transport: number; uang_lain: number; catatan: string;
 }
 export interface Spt extends SptInput {
   id: string; tgl_cair: string | null; cair_by: string | null; version: number; created_by: string; created_at: string; updated_at: string;
 }
 
-export const SPT_UANG = [['uang_harian', 'Uang harian'], ['uang_penginapan', 'Penginapan'], ['uang_transport', 'Transport'], ['uang_lain', 'Taksi & lain-lain']] as const;
+export const SPT_UANG = [['uang_harian', 'Uang harian'], ['uang_rapat', 'Uang rapat'], ['uang_penginapan', 'Penginapan'], ['uang_transport', 'Transport'], ['uang_lain', 'Taksi & lain-lain']] as const;
 
-export const sptTotal = (s: Pick<SptInput, 'uang_harian' | 'uang_penginapan' | 'uang_transport' | 'uang_lain'>) => s.uang_harian + s.uang_penginapan + s.uang_transport + s.uang_lain;
+export const sptTotal = (s: Pick<SptInput, (typeof SPT_UANG)[number][0]>) => SPT_UANG.reduce((n, [k]) => n + s[k], 0);
 /** Lama perjalanan, hari berangkat dan hari kembali ikut dihitung. */
 export const sptDays = (s: Pick<SptInput, 'tgl_berangkat' | 'tgl_kembali'>) => Math.round((Date.parse(s.tgl_kembali) - Date.parse(s.tgl_berangkat)) / 864e5) + 1;
 
@@ -70,7 +70,7 @@ export function parseSuratTugas(lines: string[], filename: string): SuratTugasDr
   const kegiatan = first.split(/\s+pada tanggal\s+|\s+tanggal\s+/i)[0]!
     .replace(/^(menghadiri|melaksanakan|mengikuti)(\s+dan\s+(menghadiri|melaksanakan|mengikuti))?\s+/i, '').replace(/[.;]$/, '').trim();
   const range = stDateRange(/tanggal\s+(.+)/i.exec(first)?.[1] ?? '');
-  const lokasi = /\d{4}\s+di\s+(.+?)\.?$/i.exec(first)?.[1]?.trim() ?? '';
+  const lokasi = /^.*\d{4}\s+di\s+(.+?)\.?$/i.exec(first)?.[1]?.trim() ?? '';
   const pegawai: string[] = [];
   const start = all.findIndex((l) => /^No\.?\s+Nama\b/i.test(l));
   if (start >= 0) {
