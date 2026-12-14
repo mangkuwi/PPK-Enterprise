@@ -34,7 +34,7 @@ export function ExportButton({ run, disabled }: { run: () => Promise<SaveResult>
 }
 
 /** Tombol ke halaman Impor Excel (template data). Impor perlu peran Admin PPK. */
-export const ImportButton = () => <Link to="/ppk/impor"><Button variant="outline"><Upload size={16} />Impor Excel</Button></Link>;
+export const ImportButton = ({ modul }: { modul: string }) => <Link to={`/ppk/impor?modul=${modul}`}><Button variant="outline"><Upload size={16} />Impor Excel</Button></Link>;
 
 /** Nomor dokumen panjang dipatahkan setelah garis miring, bukan di tengah kata (tanpa menyisipkan karakter saat disalin). */
 export const SlashWrap = ({ text }: { text: string }) =>

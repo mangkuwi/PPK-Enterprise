@@ -55,7 +55,7 @@ export default function ContractsPage() {
         <PageHeader title="Database Kontrak" subtitle="Kontrak induk, addendum, jadwal nilai per bulan, dan pembebanan ke anggaran."
           actions={<>
             <ExportButton run={() => api.ppk.contracts.exportXlsx({ fiscal_year_id: fyId, status, search: q, project })} disabled={!shown?.length} />
-            {can('master') && <ImportButton />}
+            {can('master') && <ImportButton modul="kontrak" />}
             {can('write') && <Button onClick={() => setForm('new')} disabled={!fyId}><Plus size={16} />Tambah Kontrak</Button>}
           </>} />
         <div className="mb-4 flex flex-wrap gap-3">

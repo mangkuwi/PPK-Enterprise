@@ -50,7 +50,7 @@ export default function BudgetPage() {
         <PageHeader title="Database Anggaran" subtitle="Pagu per MAK dan sumber dana, riwayat revisi, realisasi (dibayar), dan tagihan dalam proses."
           actions={<>
             <ExportButton run={() => api.ppk.budget.exportXlsx({ fiscal_year_id: fyId, include_inactive: inactive })} disabled={!rows.length} />
-            {can('master') && <ImportButton />}
+            {can('master') && <ImportButton modul="anggaran" />}
             {can('write') && <Button onClick={() => setDlg({ kind: 'new' })} disabled={!fyId}><Plus size={16} />Tambah Baris Anggaran</Button>}
           </>} />
         <div className="mb-4 flex flex-wrap items-center gap-4">
