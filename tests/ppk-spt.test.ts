@@ -80,6 +80,15 @@ describe('baca PDF Surat Tugas (teks, tanpa AI)', () => {
       nomor_st: '61/BAKTI.31.4/KP.01.06/12/2026', tanggal_st: '2026-12-09', kode_kegiatan: '26PIID0040', kegiatan: 'Rapat Uji Coba Sistem', lokasi: 'Kabupaten Cianjur',
       tgl_berangkat: '2026-12-10', tgl_kembali: '2026-12-11', pegawai: ['Andi Saputra', 'Bunga Lestari', 'Cahya Dewi Kusuma Ramadhani', 'Dedi Gunawan'] });
   });
+  it('ST dengan daftar "1. Nama :" dan judul Untuk di baris terpisah', () => {
+    const st = ['SURAT TUGAS', 'Nomor: 2704/BAKTI.31.3/KP.01.04/10/2026', 'ditugaskan pada :', '1. Nama : Andi Saputra (Peserta Eksternal)', 'NIK/NIP : -', 'Jabatan : Eksternal',
+      '2. Nama : Bunga Lestari', 'NIK/NIP : 861003', 'Jabatan : Staf Untuk', '1. Menghadiri Kunjungan Infrastruktur Stasiun Bumi Cikarang, pada',
+      'tanggal 28 Oktober 2026 di Kabupaten Bekasi.', '2. Melaksanakan seluruh penugasan ini.', 'Dikeluarkan di: Jakarta Selatan', 'Tanggal: 27 Oktober 2026 #'];
+    expect(parseSuratTugas(st, 'SuratTugas_26SATD0105_Kunjungan.pdf')).toEqual({
+      nomor_st: '2704/BAKTI.31.3/KP.01.04/10/2026', tanggal_st: '2026-10-27', kode_kegiatan: '26SATD0105', kegiatan: 'Kunjungan Infrastruktur Stasiun Bumi Cikarang',
+      lokasi: 'Kabupaten Bekasi', tgl_berangkat: '2026-10-28', tgl_kembali: '2026-10-28', pegawai: ['Andi Saputra', 'Bunga Lestari'] });
+    expect(tebakJenis('Jawa Barat', 'Kunjungan Infrastruktur Stasiun Bumi')).toBe('luar_kota');
+  });
   it('rentang tanggal lintas bulan/tahun dan satu hari', () => {
     expect(stDateRange('30 November s.d. 2 Desember 2026')).toEqual(['2026-11-30', '2026-12-02']);
     expect(stDateRange('30 Desember s.d. 2 Januari 2027')).toEqual(['2026-12-30', '2027-01-02']);
