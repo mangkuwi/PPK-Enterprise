@@ -26,7 +26,8 @@ import type { BillPackageResult, SourceField } from '@shared/ppk/billPackage';
 import { PackagePreview, PackageReview, packageDiffs, type PageView } from '@/features/ppk/BillPackagePanel';
 import {
   BILL_STATUS_LABEL, PAYMENT_CHANNELS, billStage, fundingOrder, splitByRemaining,
-  type Bill, type BillFundingRow, type BillFundingView, type BillInput, type BillStatus, type PaymentChannel, type PaymentInput
+  type Bill, type BillFundingRow, type BillFundingView, type BillInput, type BillStatus, type PaymentChannel, type PaymentInput,
+  type BulkPayRow
 } from '@shared/ppk/bills';
 
 const today = jakartaToday;
@@ -452,13 +453,20 @@ function BulkPayDialog({ fiscalYearId, onClose, onDone }: { fiscalYearId: string
   const { toast, confirm } = useFeedback();
   const [ref, setRef] = useState(''); const [day, setDay] = useState('');
   const fb = ref.trim() && day ? { reference_number: ref, payment_date: day } : null;
-  const pre = useAsync(() => api.ppk.bills.payVerified(fiscalYearId, fb, false), [fiscalYearId, fb?.reference_number, fb?.payment_date]);
+  // Per tagihan tanpa SPP: beberapa tagihan bisa dibayar bersama (satu referensi/tanggal) saat anggaran baru tersedia.
+  const [own, setOwn] = useState<Record<string, { reference_number: string; payment_date: string }>>({});
+  const setRow = (id: string, k: 'reference_number' | 'payment_date', v: string) =>
+    setOwn((o) => ({ ...o, [id]: { ...(o[id] ?? { reference_number: '', payment_date: '' }), [k]: v } }));
+  const pre = useAsync(() => api.ppk.bills.payVerified(fiscalYearId, null, false), [fiscalYearId]);
   const p = pre.data;
+  const eff = (r: BulkPayRow) => r.from_spp ? { reference_number: r.reference_number, payment_date: r.payment_date }
+    : own[r.bill_id]?.reference_number.trim() && own[r.bill_id]?.payment_date ? own[r.bill_id] : fb;
+  const paid = p?.rows.filter((r) => eff(r)?.reference_number && eff(r)?.payment_date).length ?? 0;
   const [busy, setBusy] = useState(false);
   const commit = async () => {
-    if (!p?.paid || !(await confirm({ title: `Catat ${p.paid} tagihan sebagai dibayar?`, message: 'Pembayaran dicatat dengan kanal sesuai sumber dana. Setiap pembayaran tetap bisa dibatalkan dari detail tagihan.', confirmLabel: 'Catat Dibayar' }))) return;
+    if (!paid || !(await confirm({ title: `Catat ${paid} tagihan sebagai dibayar?`, message: 'Pembayaran dicatat dengan kanal sesuai sumber dana. Setiap pembayaran tetap bisa dibatalkan dari detail tagihan.', confirmLabel: 'Catat Dibayar' }))) return;
     setBusy(true);
-    try { const r = await api.ppk.bills.payVerified(fiscalYearId, fb, true); toast(`${r.paid} tagihan dicatat dibayar${r.skipped ? `, ${r.skipped} dilewati` : ''}.`, 'success'); onDone(); }
+    try { const r = await api.ppk.bills.payVerified(fiscalYearId, fb, true, own); toast(`${r.paid} tagihan dicatat dibayar${r.skipped ? `, ${r.skipped} dilewati` : ''}.`, 'success'); onDone(); }
     catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   const noSpp = p?.rows.filter((r) => !r.from_spp).length ?? 0;
@@ -471,10 +479,10 @@ function BulkPayDialog({ fiscalYearId, onClose, onDone }: { fiscalYearId: string
           <p className="mb-3 text-sm text-slate-700">{p.rows.length} tagihan terverifikasi belum dibayar, total {rp(p.rows.reduce((a, r) => a + r.amount, 0))}.
             {' '}{p.rows.length - noSpp} punya nomor SPP di catatan: referensi = nomor SPP (nomor SP2D menyusul), tanggal = tanggal SPP.</p>
           {noSpp > 0 && <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm">
-            <div className="mb-2 text-amber-900">{noSpp} tagihan tanpa SPP. Isi referensi dan tanggal bayar untuk mereka, atau biarkan kosong agar dilewati.</div>
+            <div className="mb-2 text-amber-900">{noSpp} tagihan tanpa SPP. Isi referensi dan tanggal bayar per tagihan di tabel (boleh sama untuk tagihan yang dibayar bersama), atau isi di sini untuk semua yang masih kosong. Yang tetap kosong dilewati.</div>
             <div className="flex flex-wrap gap-3">
-              <Field label="Referensi (mis. nomor FO/SP2D)"><Input className="w-72" value={ref} onChange={(e) => setRef(e.target.value)} maxLength={100} /></Field>
-              <Field label="Tanggal bayar"><Input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
+              <Field label="Referensi untuk semua yang kosong"><Input className="w-72" value={ref} onChange={(e) => setRef(e.target.value)} maxLength={100} /></Field>
+              <Field label="Tanggal bayar untuk semua yang kosong"><Input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
             </div>
           </div>}
           <div className="max-h-[45dvh] overflow-auto rounded border border-slate-200">
@@ -483,17 +491,21 @@ function BulkPayDialog({ fiscalYearId, onClose, onDone }: { fiscalYearId: string
                 <th className="px-2 py-1.5 text-left">Tagihan</th><th className="px-2 py-1.5 text-left">Bulan</th><th className="px-2 py-1.5 text-left">Kontrak</th>
                 <th className="px-2 py-1.5 text-right">Nilai</th><th className="px-2 py-1.5 text-left">Referensi</th><th className="px-2 py-1.5 text-left">Tanggal</th>
               </tr></thead>
-              <tbody>{p.rows.map((r) => <tr key={r.bill_id} className={cn('border-t border-slate-100', !r.reference_number && 'text-slate-400')}>
+              <tbody>{p.rows.map((r) => { const e = eff(r); return <tr key={r.bill_id} className={cn('border-t border-slate-100', !e && 'text-slate-400')}>
                 <td className="px-2 py-1">{r.bill_number}</td><td className="px-2 py-1">{r.service_month}</td><td className="px-2 py-1">{r.contract_number}<div className="text-xs text-slate-500">{r.vendor_name}</div></td>
                 <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums">{rp(r.amount)}</td>
-                <td className="px-2 py-1">{r.reference_number ?? <i>dilewati</i>}</td><td className="whitespace-nowrap px-2 py-1">{r.payment_date ?? '—'}</td>
-              </tr>)}</tbody>
+                {r.from_spp ? <><td className="px-2 py-1">{r.reference_number}</td><td className="whitespace-nowrap px-2 py-1">{r.payment_date}</td></>
+                  : <><td className="px-2 py-1"><Input className="h-8 w-48" value={own[r.bill_id]?.reference_number ?? ''} placeholder={fb?.reference_number ?? 'dilewati'} maxLength={100}
+                      aria-label={`Referensi ${r.bill_number}`} onChange={(ev) => setRow(r.bill_id, 'reference_number', ev.target.value)} /></td>
+                    <td className="px-2 py-1"><Input className="h-8" type="date" value={own[r.bill_id]?.payment_date ?? ''} aria-label={`Tanggal bayar ${r.bill_number}`}
+                      onChange={(ev) => setRow(r.bill_id, 'payment_date', ev.target.value)} />{!own[r.bill_id]?.payment_date && fb && <div className="text-xs text-slate-500">{fb.payment_date}</div>}</td></>}
+              </tr>; })}</tbody>
             </table>
           </div>
         </>}
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>Tutup</Button>
-          <Button onClick={commit} disabled={busy || !p?.paid}><BadgeCheck size={16} />Catat {p?.paid ?? 0} Tagihan Dibayar</Button>
+          <Button onClick={commit} disabled={busy || !paid}><BadgeCheck size={16} />Catat {paid} Tagihan Dibayar</Button>
         </div>
       </DialogContent>
     </Dialog>

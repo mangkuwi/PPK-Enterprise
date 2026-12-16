@@ -225,12 +225,14 @@ export async function addPayment(s: PpkStore, actor: Actor, billFundingId: strin
 /**
  * Catat dibayar sekaligus untuk tagihan terverifikasi yang belum punya pembayaran (mis. hasil impor rekap yang sudah dibayar kantor).
  * Referensi = nomor SPP dari catatan impor ("SPP … · menunggu SP2D"), tanggal = tanggal SPP; tagihan tanpa SPP memakai referensi + tanggal cadangan.
+ * perBill = referensi + tanggal per tagihan tanpa SPP (mis. beberapa tagihan dibayar bersama saat anggaran baru tersedia); menang atas cadangan.
  * Kanal mengikuti sumber dana. commit=false hanya pratinjau. Pembayaran tetap bisa dibatalkan satu per satu.
  */
-export async function payVerifiedBills(s: PpkStore, actor: Actor, fiscal_year_id: string, fallback: { reference_number: string; payment_date: string } | null, commit: boolean):
-  Promise<{ rows: BulkPayRow[]; paid: number; skipped: number }> {
-  const fb = fallback && fallback.reference_number.trim() ? {
-    reference_number: text(fallback.reference_number, 'Referensi cadangan', { required: true, max: 100 }), payment_date: date(fallback.payment_date, 'Tanggal cadangan')! } : null;
+export async function payVerifiedBills(s: PpkStore, actor: Actor, fiscal_year_id: string, fallback: { reference_number: string; payment_date: string } | null, commit: boolean,
+  perBill: Record<string, { reference_number: string; payment_date: string }> = {}): Promise<{ rows: BulkPayRow[]; paid: number; skipped: number }> {
+  const pay = (v: { reference_number: string; payment_date: string } | null | undefined, what: string) => v && v.reference_number.trim() && v.payment_date ? {
+    reference_number: text(v.reference_number, `Referensi ${what}`, { required: true, max: 100 }), payment_date: date(v.payment_date, `Tanggal ${what}`)! } : null;
+  const fb = pay(fallback, 'cadangan');
   const result = { rows: [] as BulkPayRow[], paid: 0, skipped: 0 };
   await s.tx(async (t) => {
     await requirePpk(t, actor, commit ? 'write' : 'read');
@@ -247,15 +249,16 @@ export async function payVerifiedBills(s: PpkStore, actor: Actor, fiscal_year_id
       if (!row) {
         const spp = sppFromNotes(f.notes ?? '');
         const ok = spp?.number && spp.date;
+        const own = ok ? null : pay(perBill[f.bill_id], `tagihan ${f.bill_number}`) ?? fb;
         row = { bill_id: f.bill_id, bill_number: f.bill_number, contract_number: f.contract_number, vendor_name: f.vendor_name, service_month: f.service_month, amount: 0,
-          reference_number: ok ? `SPP ${spp.number} · menunggu SP2D`.slice(0, 100) : fb?.reference_number ?? null, payment_date: ok ? spp.date : fb?.payment_date ?? null, from_spp: !!ok };
+          reference_number: ok ? `SPP ${spp.number} · menunggu SP2D`.slice(0, 100) : own?.reference_number ?? null, payment_date: ok ? spp.date : own?.payment_date ?? null, from_spp: !!ok };
         byBill.set(f.bill_id, row);
       }
       row.amount += f.amount;
       if (!commit || !row.reference_number || !row.payment_date) continue;
       const id = randomUUID();
       const r = { channel: f.payment_channel, reference_number: row.reference_number, payment_date: row.payment_date, amount: f.amount,
-        notes: row.from_spp ? 'Dicatat massal dari tagihan terverifikasi; tanggal = tanggal SPP, nomor SP2D menyusul.' : 'Dicatat massal dari tagihan terverifikasi; referensi dan tanggal cadangan.' };
+        notes: row.from_spp ? 'Dicatat massal dari tagihan terverifikasi; tanggal = tanggal SPP, nomor SP2D menyusul.' : 'Dicatat massal dari tagihan terverifikasi; referensi dan tanggal diisi staf.' };
       await t.run(`INSERT INTO ppk_payments (id, bill_funding_id, channel, reference_number, payment_date, amount, notes, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
         [id, f.id, r.channel, r.reference_number, r.payment_date, r.amount, r.notes, actor.name, now()]);
       await ppkAudit(t, actor, 'payment.create', 'ppk_payments', id, { bill_id: f.bill_id, bulk: true, after: r });

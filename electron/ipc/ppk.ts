@@ -146,8 +146,9 @@ export function registerPpkHandlers() {
   handle('ppk:bills:setStatus', z.object({ id: S.id, status: z.enum(['diverifikasi', 'dibatalkan']), reason: text(500) }), ({ id, status, reason }) => setBillStatus(st(), actor(), id, status, reason));
   handle('ppk:bills:addPayment', z.object({ bill_funding_id: S.id, payment: z.object({ channel: z.enum(PAYMENT_CHANNELS), reference_number: text(100), payment_date: day, amount: money, notes: text(1000) }) }),
     ({ bill_funding_id, payment }) => addPayment(st(), actor(), bill_funding_id, payment));
-  handle('ppk:bills:payVerified', z.object({ fiscal_year_id: S.id, fallback: z.object({ reference_number: text(100), payment_date: day }).nullable(), commit: z.boolean() }),
-    ({ fiscal_year_id, fallback, commit }) => payVerifiedBills(st(), actor(), fiscal_year_id, fallback, commit));
+  handle('ppk:bills:payVerified', z.object({ fiscal_year_id: S.id, fallback: z.object({ reference_number: text(100), payment_date: day }).nullable(), commit: z.boolean(),
+    per_bill: z.record(S.id, z.object({ reference_number: text(100), payment_date: day })).optional() }),
+    ({ fiscal_year_id, fallback, commit, per_bill }) => payVerifiedBills(st(), actor(), fiscal_year_id, fallback, commit, per_bill));
   handle('ppk:bills:readPackage', z.object({ fiscal_year_id: S.id }), async ({ fiscal_year_id }) => {
     const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'Paket tagihan', extensions: ['zip', 'pdf'] }] });
     if (res.canceled || !res.filePaths[0]) return null;
