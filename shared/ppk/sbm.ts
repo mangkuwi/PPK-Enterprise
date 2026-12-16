@@ -88,8 +88,8 @@ export interface SbmHasil { uang_harian: number; uang_rapat: number; uang_pengin
 
 const rpTeks = (n: number) => `Rp${n.toLocaleString('id-ID')}`;
 
-/** Rapat/diklat: hari check-in dan check-out = uang harian (≤ 3 hari: 1 hari, 4 hari ke atas: 2 hari; aturan pemilik 2026-12-14), sisanya uang rapat/diklat. */
-export const hariHarianBawaan = (jenis: SbmJenis, hari: number) => (jenis === 'rapat' || jenis === 'diklat' ? Math.min(hari, hari <= 3 ? 1 : 2) : hari);
+/** Rapat/diklat: hari check-in + hari check-out = 2 hari uang harian (pemilik 2026-12-16); kegiatan 1–2 hari = 1 hari uang harian (2 hari = 1 harian + 1 rapat, pemilik 2026-12-14). Sisanya uang rapat/diklat. */
+export const hariHarianBawaan = (jenis: SbmJenis, hari: number) => (jenis === 'rapat' || jenis === 'diklat' ? Math.min(hari, hari <= 2 ? 1 : 2) : hari);
 
 /**
  * Usulan uang per pegawai, berangkat dari Jakarta. Luar kota/dalam kota: uang harian × hari; penginapan × (hari − 1) kecuali dalam kota.
