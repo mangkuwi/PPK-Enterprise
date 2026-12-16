@@ -6,7 +6,7 @@ import { authenticate, createUser, setPin } from '../electron/main/numbering/use
 import { currentActor, login, needsSetup, resetSessionForTests } from '../electron/main/numbering/session';
 import { sqliteStore, type PpkStore } from '../electron/main/ppk/store';
 import { setPpkRole } from '../electron/main/ppk/access';
-import { changeOwnPassword, createAccount, resetAccountPassword, setAccountActive, setAccountPhone } from '../electron/main/ppk/accounts';
+import { changeOwnPassword, confirmOwnPassword, createAccount, resetAccountPassword, setAccountActive, setAccountPhone } from '../electron/main/ppk/accounts';
 import { listPpkUsers } from '../electron/main/ppk/access';
 import type { Actor } from '@shared/numbering';
 
@@ -81,6 +81,17 @@ describe('akun staf', () => {
     expect(authenticate(db, a.id, 'sandi-ketiga').id).toBe(a.id);
     const acts = (db.prepare("SELECT action FROM audit_log WHERE entity_id=? AND action LIKE 'ppk.account.%' ORDER BY at").all(a.id) as { action: string }[]).map((r) => r.action);
     expect(acts).toEqual(['ppk.account.create', 'ppk.account.active', 'ppk.account.active', 'ppk.account.reset_password', 'ppk.account.change_password']);
+  });
+});
+
+describe('kata sandi saat menyetujui tanda tangan', () => {
+  it('benar lolos; salah ditolak, dicatat, dan terkunci setelah 5 kali', async () => {
+    await asPpk();
+    await confirmOwnPassword(s, ppk, 'rahasia-ppk');
+    expect(await err(confirmOwnPassword(s, ppk, ''))).toContain('salah');
+    for (let i = 0; i < 4; i++) await err(confirmOwnPassword(s, ppk, 'keliru'));
+    expect(await err(confirmOwnPassword(s, ppk, 'rahasia-ppk'))).toContain('Terlalu banyak');
+    expect((db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action='ppk.signature.password_failed'").get() as { n: number }).n).toBe(5);
   });
 });
 

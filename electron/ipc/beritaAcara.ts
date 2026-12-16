@@ -12,6 +12,7 @@ import { getDocumentDocx } from '../main/importer-service';
 import * as ba from '../main/beritaAcara/service';
 import { ppkStore } from '../main/ppk/server';
 import { ppkAccess } from '../main/ppk/access';
+import { confirmOwnPassword } from '../main/ppk/accounts';
 import { slaFromSheets } from '@shared/beritaAcara';
 
 const t = (n: number) => z.string().max(n);
@@ -32,10 +33,11 @@ const form = z.object({
 });
 
 /** Tanda tangan tersimpan hanya dari akun berkata sandi (tanpa kata sandi siapa pun di depan komputer bisa memakainya). */
-async function signer() {
+async function signer(password: string) {
   const a = currentActor(getDb());
   const acc = await ppkAccess(ppkStore(getDb()), a);
   if (!acc.has_pin) throw new Error('Akun Anda belum punya kata sandi. Atur kata sandi dulu sebelum memakai tanda tangan.');
+  await confirmOwnPassword(ppkStore(getDb()), a, password);
   return { a, acc };
 }
 
@@ -49,8 +51,8 @@ export function registerBeritaAcaraHandlers() {
   handle('ba:get', z.object({ id: S.id }), ({ id }) => ba.getBa(db(), id));
   handle('ba:save', z.object({ id: S.id.nullish(), form, number_record_id: S.id.nullable() }), (i) => ba.saveBa(db(), actor(), { id: i.id, form: i.form, number_record_id: i.number_record_id }));
   handle('ba:setStatus', z.object({ id: S.id, status: z.enum(['draft', 'review']), reason: t(1000).optional() }), (i) => ba.setBaStatus(db(), actor(), i.id, i.status, i.reason));
-  handle('ba:approve', z.object({ id: S.id, mode: z.enum(['tersimpan', 'basah']) }), async ({ id, mode }) => {
-    const { a, acc } = await signer();
+  handle('ba:approve', z.object({ id: S.id, mode: z.enum(['tersimpan', 'basah']), password: z.string().max(128) }), async ({ id, mode, password }) => {
+    const { a, acc } = await signer(password);
     return ba.approveBa(db(), a, id, mode, acc.role === 'ppk');
   });
   handle('ba:cancel', z.object({ id: S.id, reason: t(1000) }), (i) => ba.noteBaCancellation(db(), actor(), i.id, i.reason));

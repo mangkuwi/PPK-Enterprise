@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { PASSWORD_RULE, validPassword, type Actor } from '@shared/numbering';
 import { PPK_ROLES, type PpkRole } from '@shared/ppk/access';
 import { hash, verifySecret } from '../numbering/users';
+import { clearFails, lockedMinutes, lockMessage, recordFail } from '../numbering/lockout';
 import { normalizeWaPhone } from '@shared/whatsapp';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import type { PpkStore } from './store';
@@ -90,4 +91,17 @@ export async function changeOwnPassword(s: PpkStore, actor: Actor, oldPassword: 
     await t.run('UPDATE app_users SET pin_hash = ?, pin_salt = ? WHERE id = ?', [sec.pin_hash, sec.pin_salt, actor.id]);
     await ppkAudit(t, actor, 'account.change_password', 'user', actor.id, {});
   });
+}
+
+/** Konfirmasi kata sandi akun sendiri sebelum menyetujui & menandatangani. Salah 5x berturut-turut: terkunci 5 menit. */
+export async function confirmOwnPassword(s: PpkStore, actor: Actor, password: string) {
+  const key = `ttd:${actor.id}`; const min = lockedMinutes(key);
+  if (min) throw new PpkError('FORBIDDEN', lockMessage(min));
+  const r = await s.get<{ pin_hash: string | null; pin_salt: string | null }>('SELECT pin_hash, pin_salt FROM app_users WHERE id = ? AND is_active = 1', [actor.id]);
+  if (!r || !verifySecret(password, r)) {
+    recordFail(key);
+    await ppkAudit(s, actor, 'signature.password_failed', 'user', actor.id, {});
+    throw new PpkError('FORBIDDEN', 'Kata sandi salah. Surat belum ditandatangani.');
+  }
+  clearFails(key);
 }
