@@ -82,31 +82,36 @@ export function tebakProvinsi(lokasi: string): string | null {
   return byName ?? KOTA.find(([re]) => re.test(lokasi))?.[1] ?? null;
 }
 
-export interface SbmInput { provinsi: string; hari: number; jenis: SbmJenis; hotel: SbmHotel; lokasi: string }
-export interface SbmHasil { uang_harian: number; uang_rapat: number; uang_penginapan: number; uang_transport: number; uang_lain: number; rincian: string[] }
+/** hari_harian / hari_khusus / malam: isian manual staf (tombol tambah/kurang hari); kosong = aturan bawaan. */
+export interface SbmInput { provinsi: string; hari: number; jenis: SbmJenis; hotel: SbmHotel; lokasi: string; hari_harian?: number; hari_khusus?: number; malam?: number }
+export interface SbmHasil { uang_harian: number; uang_rapat: number; uang_penginapan: number; uang_transport: number; uang_lain: number; rincian: string[]; hari_harian: number; hari_khusus: number; malam: number }
 
 const rpTeks = (n: number) => `Rp${n.toLocaleString('id-ID')}`;
 
+/** Rapat/diklat: hari check-in dan check-out = uang harian (≤ 3 hari: 1 hari, 4 hari ke atas: 2 hari; aturan pemilik 2026-12-14), sisanya uang rapat/diklat. */
+export const hariHarianBawaan = (jenis: SbmJenis, hari: number) => (jenis === 'rapat' || jenis === 'diklat' ? Math.min(hari, hari <= 3 ? 1 : 2) : hari);
+
 /**
- * Usulan uang per pegawai, berangkat dari Jakarta: uang harian × hari; penginapan × (hari − 1) bila luar kota/diklat;
- * tujuan kab/kota sekitar Jakarta = transportasi darat PP; tujuan lain = taksi 2 kali di Jakarta + 2 kali di tujuan
- * (tiket pesawat/kereta diisi manual di Transport).
+ * Usulan uang per pegawai, berangkat dari Jakarta. Luar kota/dalam kota: uang harian × hari; penginapan × (hari − 1) kecuali dalam kota.
+ * Rapat fullboard/diklat: hari check-in/check-out = uang harian luar kota, sisanya uang rapat (Rp130.000) atau uang harian diklat
+ * (kolom Uang rapat / diklat); hotel rapat masuk paket fullboard. Tujuan kab/kota sekitar Jakarta = transportasi darat PP;
+ * tujuan lain = taksi 2 kali di Jakarta + 2 kali di tujuan (tiket pesawat/kereta diisi manual di Transport).
  */
 export function hitungSbm(i: SbmInput): SbmHasil {
   const r = T.find((x) => x[0] === i.provinsi);
-  if (!r || i.hari < 1) return { uang_harian: 0, uang_rapat: 0, uang_penginapan: 0, uang_transport: 0, uang_lain: 0, rincian: [] };
+  if (!r || i.hari < 1) return { uang_harian: 0, uang_rapat: 0, uang_penginapan: 0, uang_transport: 0, uang_lain: 0, rincian: [], hari_harian: 0, hari_khusus: 0, malam: 0 };
   const dalam = i.jenis === 'dalam_kota';
-  const harian = dalam ? r[2] : i.jenis === 'diklat' ? r[3] : r[1];
-  const malam = dalam ? 0 : i.hari - 1;
+  const rapat = i.jenis === 'rapat'; const diklat = i.jenis === 'diklat';
+  const harian = dalam ? r[2] : r[1];
+  const tarifKhusus = rapat ? UANG_RAPAT : r[3];
+  const hariHarian = Math.max(0, i.hari_harian ?? hariHarianBawaan(i.jenis, i.hari));
+  const hariKhusus = rapat || diklat ? Math.max(0, i.hari_khusus ?? i.hari - hariHarianBawaan(i.jenis, i.hari)) : 0;
+  const malam = Math.max(0, i.malam ?? (dalam || rapat ? 0 : i.hari - 1));
   const hotel = r[{ e1: 4, e2: 5, e3: 6, e4: 7 }[i.hotel] as 4 | 5 | 6 | 7];
-  const rapat = i.jenis === 'rapat';
-  // Aturan kantor (pemilik 2026-12-14): rapat ≤ 3 hari = 1 hari uang harian, 4 hari ke atas = 2 hari; sisanya uang rapat. Hotel masuk paket fullboard.
-  const hariHarian = rapat ? Math.min(i.hari, i.hari <= 3 ? 1 : 2) : i.hari;
-  const hariRapat = i.hari - hariHarian;
   const rincian = [`Uang harian ${hariHarian} hari × ${rpTeks(harian)}`];
-  if (hariRapat) rincian.push(`Uang rapat fullboard ${hariRapat} hari × ${rpTeks(UANG_RAPAT)}`);
-  if (rapat) rincian.push('Penginapan termasuk paket fullboard; isi manual bila ada malam tambahan');
-  else if (malam) rincian.push(`Penginapan ${malam} malam × ${rpTeks(hotel)}`);
+  if (hariKhusus) rincian.push(`${rapat ? 'Uang rapat fullboard' : 'Uang harian diklat'} ${hariKhusus} hari × ${rpTeks(tarifKhusus)}`);
+  if (malam) rincian.push(`Penginapan ${malam} malam × ${rpTeks(hotel)}`);
+  else if (rapat) rincian.push('Penginapan termasuk paket fullboard; tambah malam bila perlu');
   let transport = 0; let taksi = 0;
   const dekat = SEKITAR.find(([re]) => re.test(i.lokasi));
   if (dekat && i.provinsi !== 'DKI Jakarta') { transport = dekat[1] * 2; rincian.push(`Transport Jakarta–tujuan PP 2 × ${rpTeks(dekat[1])}`); }
@@ -115,12 +120,13 @@ export function hitungSbm(i: SbmInput): SbmHasil {
     taksi = asal * 2 + r[8] * 2;
     rincian.push(`Taksi Jakarta 2 × ${rpTeks(asal)}`, r[8] ? `Taksi ${i.provinsi} 2 × ${rpTeks(r[8])}` : `Taksi ${i.provinsi}: isi manual`, 'Tiket pesawat/kereta: isi manual di Transport');
   }
-  return { uang_harian: harian * hariHarian, uang_rapat: UANG_RAPAT * hariRapat, uang_penginapan: rapat ? 0 : hotel * malam, uang_transport: transport, uang_lain: taksi, rincian };
+  return { uang_harian: harian * hariHarian, uang_rapat: tarifKhusus * hariKhusus, uang_penginapan: hotel * malam, uang_transport: transport, uang_lain: taksi, rincian,
+    hari_harian: hariHarian, hari_khusus: hariKhusus, malam };
 }
 
-// Kegiatan yang biasanya rapat fullboard: kata kunci rapat atau tempatnya hotel (mis. "di Novotel Karawang").
-// shortcut: tebakan kata kunci, staf tetap bisa mengganti Jenis; tambah kata bila ada pola baru.
-const RAPAT = /\brapat\b|konsinyering|workshop|lokakarya|\bfgd\b|rencana kerja|\b(hotel|novotel|resort|aston|ibis|mercure|santika|harris|swiss-?belhotel|horison|fave|pullman|sheraton|hilton)\b/i;
+// Aturan pemilik 2026-12-16: selain monitoring/evaluasi atau kunjungan lapangan (termasuk pendampingan), kegiatan di luar kota kemungkinan besar rapat.
+// shortcut: tebakan dari judul, staf tetap bisa mengganti Jenis; tambah kata bila ada jenis dinas lapangan lain.
+const LAPANGAN = /monitoring|evaluasi|\bmonev\b|lapangan/i;
 /** Jenis bawaan dari tujuan dan judul kegiatan. */
 export const tebakJenis = (provinsi: string | null, kegiatan: string): SbmJenis =>
-  provinsi === 'DKI Jakarta' ? 'dalam_kota' : /pelatihan|diklat/i.test(kegiatan) ? 'diklat' : RAPAT.test(kegiatan) ? 'rapat' : 'luar_kota';
+  provinsi === 'DKI Jakarta' ? 'dalam_kota' : /pelatihan|diklat|bimtek|bimbingan teknis/i.test(kegiatan) ? 'diklat' : LAPANGAN.test(kegiatan) ? 'luar_kota' : 'rapat';

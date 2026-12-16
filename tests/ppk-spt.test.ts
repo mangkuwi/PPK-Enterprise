@@ -120,4 +120,18 @@ describe('hitung otomatis SBM 2026 (PMK 32/2025)', () => {
     expect(rapat(5)).toMatchObject({ uang_harian: 2 * 430000, uang_rapat: 3 * 130000 });
     expect(rapat(1)).toMatchObject({ uang_harian: 430000, uang_rapat: 0 });
   });
+  it('jenis bawaan: selain monitoring/evaluasi/kunjungan lapangan = rapat', () => {
+    expect(tebakJenis('Jawa Barat', 'Koordinasi Teknis Layanan Satelit')).toBe('rapat');
+    expect(tebakJenis('Jawa Barat', 'Monitoring dan Evaluasi Layanan Akses Internet')).toBe('luar_kota');
+    expect(tebakJenis('Papua', 'Pendampingan Kunjungan Lapangan Menteri')).toBe('luar_kota');
+    expect(tebakJenis('Jawa Barat', 'Bimbingan Teknis Operator')).toBe('diklat');
+    expect(tebakJenis('DKI Jakarta', 'Rapat Koordinasi')).toBe('dalam_kota');
+  });
+  it('diklat: hari check-in/out uang harian luar kota, sisanya uang harian diklat; tombol hari mengubah jumlah', () => {
+    const b = { provinsi: 'Jawa Barat', hari: 3, hotel: 'e4' as const, lokasi: 'Kota Bandung' };
+    expect(hitungSbm({ ...b, jenis: 'diklat' })).toMatchObject({ uang_harian: 430000, uang_rapat: 2 * 130000, hari_harian: 1, hari_khusus: 2, malam: 2 });
+    // Staf menambah 1 hari uang harian (mis. datang sehari lebih awal): 2 → 3 hari, uang dihitung ulang.
+    expect(hitungSbm({ ...b, hari: 2, jenis: 'luar_kota', hari_harian: 3 })).toMatchObject({ uang_harian: 3 * 430000, malam: 1 });
+    expect(hitungSbm({ ...b, jenis: 'rapat', hari_khusus: 3, malam: 1 })).toMatchObject({ uang_rapat: 3 * 130000, uang_penginapan: 735000 });
+  });
 });
