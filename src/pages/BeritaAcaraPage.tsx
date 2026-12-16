@@ -392,6 +392,7 @@ function ApprovePanel({ d, busy, run, reason, setReason }: { d: BaDetail; busy: 
   const { toast } = useFeedback();
   const contacts = useAsync(() => api.undangan.ppkContacts().catch(() => []), []);
   const [phone, setPhone] = useState('');
+  const [pw, setPw] = useState('');
   const id = d.document.id; const review = d.document.status === 'review';
   const isPpk = access?.role === 'ppk';
   const nama = ppkCell(d.form)?.nama.trim() || 'Pejabat PPK';
@@ -434,8 +435,9 @@ function ApprovePanel({ d, busy, run, reason, setReason }: { d: BaDetail; busy: 
       <p className="text-xs text-slate-500">{d.signoffs.length ? 'Berita acara sudah disetujui Pejabat PPK.' : `Tanda tangan ${nama} masuk ke kolom PPK setelah ia, dari akunnya sendiri, menekan "Setujui dengan tanda tangan tersimpan". Pihak lain menandatangani basah setelah dicetak.`}</p>
       {review && <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
         {isPpk && <>
-          <Button size="sm" disabled={busy} onClick={() => run(() => api.beritaAcara.approve(id, 'tersimpan'), 'Disetujui dan ditandatangani. Nomor terbit.')}>Setujui dengan tanda tangan tersimpan</Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.beritaAcara.approve(id, 'basah'), 'Disetujui. Cetak lalu tanda tangani basah.')}>Setujui, tanda tangan basah</Button>
+          <Input type="password" autoComplete="current-password" className="h-8 max-w-[14rem] text-xs" placeholder="Kata sandi akun Anda" aria-label="Kata sandi akun untuk validasi" value={pw} onChange={(e) => setPw(e.target.value)} />
+          <Button size="sm" disabled={busy || !pw} onClick={() => run(() => api.beritaAcara.approve(id, 'tersimpan', pw), 'Disetujui dan ditandatangani. Nomor terbit.').finally(() => setPw(''))}>Setujui dengan tanda tangan tersimpan</Button>
+          <Button size="sm" variant="outline" disabled={busy || !pw} onClick={() => run(() => api.beritaAcara.approve(id, 'basah', pw), 'Disetujui. Cetak lalu tanda tangani basah.').finally(() => setPw(''))}>Setujui, tanda tangan basah</Button>
         </>}
         <Input className="h-8 max-w-xs text-xs" placeholder="Catatan bila dikembalikan" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Catatan pengembalian" />
         <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.beritaAcara.setStatus(id, 'draft', reason), 'Berita acara dikembalikan ke draf.').then(() => setReason(''))}>{isPpk ? 'Kembalikan' : 'Tarik ke draf'}</Button>

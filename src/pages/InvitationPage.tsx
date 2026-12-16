@@ -533,7 +533,7 @@ function SignPanel({ d, busy, run, reason, setReason }: { d: UndanganDetail; bus
         {canProxy && ' Sebagai administrator, Anda juga dapat membubuhkan paraf tersimpan mereka dengan tombol di baris namanya (tercatat atas nama Anda di log audit). Tombol tidak muncul bila staf itu belum mengunggah gambar paraf.'}</p>}
       <p className="text-xs text-slate-500">{d.signoffs.some((x) => x.kind !== 'paraf') ? `Surat sudah disetujui ${who}.` : `Tanda tangan ${d.form.penanda_nama.trim() || 'Pejabat PPK'} masuk otomatis setelah semua paraf lengkap dan ${who}, dari akunnya sendiri, menekan "Setujui & Tanda Tangani" (tanda tangan tersimpan atau digambar dengan mouse/jari).`}</p>
       {review && isSigner && <div className="max-w-md border-t border-slate-100 pt-3">
-        <SignChoice busy={busy} onApprove={(mode, drawn) => run(() => api.undangan.approve(id, mode, drawn), mode === 'basah' ? 'Disetujui. Cetak lalu tanda tangani basah. Agenda dibuat.' : 'Disetujui dan ditandatangani. Nomor terbit; agenda dibuat.')} />
+        <SignChoice busy={busy} onApprove={(mode, password, drawn) => run(() => api.undangan.approve(id, mode, password, drawn), mode === 'basah' ? 'Disetujui. Cetak lalu tanda tangani basah. Agenda dibuat.' : 'Disetujui dan ditandatangani. Nomor terbit; agenda dibuat.')} />
       </div>}
       {review && <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
         <Input className="h-8 max-w-xs text-xs" placeholder="Catatan bila dikembalikan" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Catatan pengembalian" />

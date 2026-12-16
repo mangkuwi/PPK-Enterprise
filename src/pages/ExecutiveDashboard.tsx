@@ -42,7 +42,7 @@ export function ExecutiveDashboard({ d, onStaffView }: { d: ExecData; onStaffVie
     try { const r = await fn(); toast(r.warning ?? msg, r.warning ? 'error' : 'success'); setSheet(false); setReason(''); list.reload(); }
     catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
-  const approve = (mode: ApproveMode, drawn?: { data_url: string; simpan: boolean }) => sel && act(() => api.undangan.approve(sel.id, mode, drawn),
+  const approve = (mode: ApproveMode, password: string, drawn?: { data_url: string; simpan: boolean }) => sel && act(() => api.undangan.approve(sel.id, mode, password, drawn),
     mode === 'basah' ? 'Disetujui. Cetak lalu tanda tangani basah. Agenda dibuat.' : 'Ditandatangani. Nomor terbit, surat Final, agenda dibuat.');
   const giveBack = async () => {
     if (!sel || !(await confirm({ title: 'Kembalikan ke staf?', message: 'Surat kembali menjadi draf dan semua paraf gugur. Staf perlu memperbaiki lalu mengajukan ulang.', confirmLabel: 'Kembalikan' }))) return;

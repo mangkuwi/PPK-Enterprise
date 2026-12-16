@@ -18,6 +18,7 @@ import * as sig from '../main/invitation/specimens';
 import { agendasFromInvitation, cancelInvitationAgendas } from '../main/invitation/agenda';
 import { ppkStore } from '../main/ppk/server';
 import { ppkAccess, ppkAudit } from '../main/ppk/access';
+import { confirmOwnPassword } from '../main/ppk/accounts';
 import { log } from '../main/logger';
 import type { Actor } from '@shared/numbering';
 import { groupsFromRows } from '@shared/invitation';
@@ -37,9 +38,10 @@ const form = z.object({
 });
 
 /** Paraf/tanda tangan hanya dari akun yang sudah berkata sandi (tanpa kata sandi siapa pun di depan komputer bisa memakainya). */
-async function signer(a: Actor) {
+async function signer(a: Actor, password?: string) {
   const acc = await ppkAccess(ppkStore(getDb()), a);
   if (!acc.has_pin) throw new Error('Akun Anda belum punya kata sandi. Atur kata sandi dulu sebelum memakai paraf/tanda tangan.');
+  if (password !== undefined) await confirmOwnPassword(ppkStore(getDb()), a, password);
   return acc;
 }
 /** Agenda di modul PPK (bisa server PostgreSQL): kegagalan tidak membatalkan surat, dilaporkan sebagai peringatan. */
@@ -74,8 +76,8 @@ export function registerInvitationHandlers() {
     return true;
   });
   // gambar: TTD digambar dengan mouse/jari (PNG dari kanvas, batas ukuran sama dengan unggah spesimen).
-  handle('undangan:approve', z.object({ id: S.id, mode: z.enum(['tersimpan', 'gambar', 'basah']), data_url: z.string().max(1_500_000).optional(), simpan: z.boolean().default(false) }), async ({ id, mode, data_url, simpan }) => {
-    const a = actor(); const acc = await signer(a);
+  handle('undangan:approve', z.object({ id: S.id, mode: z.enum(['tersimpan', 'gambar', 'basah']), data_url: z.string().max(1_500_000).optional(), simpan: z.boolean().default(false), password: z.string().max(128) }), async ({ id, mode, data_url, simpan, password }) => {
+    const a = actor(); const acc = await signer(a, password);
     const d = inv.approveInvitation(db(), a, id, mode, acc.role === 'ppk', data_url ? { data_url, simpan } : null);
     const warning = await agendaStep(() => agendasFromInvitation(ppkStore(db()), a, d), 'dibuat');
     return { ...d, warning };
