@@ -71,3 +71,39 @@ describe('Edit seperti Word: pemeriksaan hasil', () => {
     expect(removalSafe(['A', 'A'], ['A', 'B'], ['A'], ['B'])).toBe(true);
   });
 });
+
+describe('Edit paragraf seperti Word', () => {
+  const runsOf = async (bytes: Uint8Array) => {
+    const lib: any = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const d = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+    const page = await d.getPage(1); const v = page.getViewport({ scale: 1 }); const tc = await page.getTextContent();
+    return tc.items.map((it: any) => textRun(it.str, it.transform, it.width, v.transform, v.width, v.height, 'Times')).filter(Boolean) as TextRun[];
+  };
+  it('isi di bawah garis bergeser: teks lewat Ts, garis/kotak ditulis ulang (termasuk jalur pemotong), gambar dibungkus q cm Q', () => {
+    const c = 'BT 50 700 Td (Atas) Tj ET BT 50 600 Td (Bawah) Tj ET 50 500 m 200 500 l S 10 10 100 100 re W n q 100 0 0 50 50 400 cm /Im1 Do Q';
+    const out = dec(removeTextOps(enc(c), [], { below: 650, dy: 20 }).content);
+    expect(out).toContain('(Atas) Tj ET'); expect(out).toContain('-20 Ts (Bawah) Tj 0 Ts');
+    expect(out).toContain('50 480 m 200 480 l S'); expect(out).toContain('10 -10 100 100 re W n');
+    expect(out).toContain('q 1 0 0 1 0 -0.4 cm /Im1 Do Q');
+  });
+  it('dua baris bersambung = satu paragraf; teks lebih panjang membuat baris bertambah dan isi bawah turun', async () => {
+    const { paragraphAt, replaceParagraph } = await import('@shared/pdfStamp');
+    const src = await PDFDocument.create(); const pg = src.addPage([595, 842]); const f = await src.embedFont(StandardFonts.TimesRoman);
+    const l1 = 'Sehubungan dengan pelaksanaan pekerjaan pada tahun anggaran ini, maka kami'; const x = 60;
+    pg.drawText(l1, { x, y: 700, size: 12, font: f }); pg.drawText('mengundang Bapak/Ibu.', { x, y: 686, size: 12, font: f });
+    pg.drawText('Kamis', { x, y: 640, size: 12, font: f }); pg.drawText('Paragraf penutup.', { x, y: 600, size: 12, font: f });
+    const right = x + f.widthOfTextAtSize(l1, 12);
+    pg.drawText('|', { x: right - 3, y: 760, size: 12, font: f }); // batas kanan halaman = ujung baris pertama
+    const bytes = await src.save(); const runs = await runsOf(bytes);
+    const p = paragraphAt(runs, runs.findIndex((r) => r.str.startsWith('mengundang')), 595, 842);
+    expect(p.lines).toBe(2); expect(p.text).toBe(`${l1} mengundang Bapak/Ibu.`);
+    expect(paragraphAt(runs, runs.findIndex((r) => r.str === 'Kamis'), 595, 842).lines).toBe(1); // baris pendek = paragraf sendiri
+    const doc = await PDFDocument.load(bytes);
+    const r = await replaceParagraph(doc, 0, p, { text: `${p.text} Mohon hadir tepat waktu dan membawa bahan paparan yang diperlukan.`, size: 12, font: 'times', bold: false });
+    expect(r.hit).toBe(true); expect(r.lines.length).toBe(3);
+    const after = await runsOf(await doc.save());
+    expect(after.find((a) => a.str === 'Kamis')!.pdf.y).toBeCloseTo(640 - 14, 0);
+    expect(after.find((a) => a.str === 'Paragraf penutup.')!.pdf.y).toBeCloseTo(600 - 14, 0);
+    expect(after.filter((a) => a.str.includes('mengundang')).length).toBe(1);
+  });
+});
