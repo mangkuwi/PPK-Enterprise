@@ -110,11 +110,11 @@ describe('hitung otomatis SBM 2026 (PMK 32/2025)', () => {
     expect(hitungSbm({ provinsi: 'DKI Jakarta', hari: 2, jenis: 'dalam_kota', hotel: 'e4', lokasi: 'Jakarta Barat' }))
       .toMatchObject({ uang_harian: 420000, uang_penginapan: 0, uang_transport: 0, uang_lain: 0 });
   });
-  it('rapat fullboard: ≤ 3 hari 1 hari harian, 4–5 hari 2 hari harian, sisanya uang rapat; hotel masuk paket', () => {
+  it('rapat fullboard: 1–2 hari 1 hari harian, 3 hari ke atas 2 hari harian (check-in + check-out), sisanya uang rapat; hotel masuk paket', () => {
     expect(tebakJenis('Jawa Barat', 'Rapat Konsinyering Rekonsiliasi')).toBe('rapat');
     const rapat = (hari: number) => hitungSbm({ provinsi: 'Jawa Barat', hari, jenis: 'rapat', hotel: 'e4', lokasi: 'Kota Bandung' });
     expect(tebakJenis('Jawa Barat', 'Persiapan Rencana Kerja 2027 di Novotel Karawang')).toBe('rapat');
-    expect(rapat(3)).toMatchObject({ uang_harian: 430000, uang_rapat: 2 * 130000, uang_penginapan: 0 });
+    expect(rapat(3)).toMatchObject({ uang_harian: 2 * 430000, uang_rapat: 130000, uang_penginapan: 0 });
     expect(rapat(2)).toMatchObject({ uang_harian: 430000, uang_rapat: 130000 });
     expect(rapat(4)).toMatchObject({ uang_harian: 2 * 430000, uang_rapat: 2 * 130000 });
     expect(rapat(5)).toMatchObject({ uang_harian: 2 * 430000, uang_rapat: 3 * 130000 });
@@ -129,7 +129,7 @@ describe('hitung otomatis SBM 2026 (PMK 32/2025)', () => {
   });
   it('diklat: hari check-in/out uang harian luar kota, sisanya uang harian diklat; tombol hari mengubah jumlah', () => {
     const b = { provinsi: 'Jawa Barat', hari: 3, hotel: 'e4' as const, lokasi: 'Kota Bandung' };
-    expect(hitungSbm({ ...b, jenis: 'diklat' })).toMatchObject({ uang_harian: 430000, uang_rapat: 2 * 130000, hari_harian: 1, hari_khusus: 2, malam: 2 });
+    expect(hitungSbm({ ...b, jenis: 'diklat' })).toMatchObject({ uang_harian: 2 * 430000, uang_rapat: 130000, hari_harian: 2, hari_khusus: 1, malam: 2 });
     // Staf menambah 1 hari uang harian (mis. datang sehari lebih awal): 2 → 3 hari, uang dihitung ulang.
     expect(hitungSbm({ ...b, hari: 2, jenis: 'luar_kota', hari_harian: 3 })).toMatchObject({ uang_harian: 3 * 430000, malam: 1 });
     expect(hitungSbm({ ...b, jenis: 'rapat', hari_khusus: 3, malam: 1 })).toMatchObject({ uang_rapat: 3 * 130000, uang_penginapan: 735000 });
