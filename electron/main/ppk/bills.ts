@@ -228,10 +228,13 @@ export async function addPayment(s: PpkStore, actor: Actor, billFundingId: strin
  * perBill = referensi + tanggal per tagihan tanpa SPP (mis. beberapa tagihan dibayar bersama saat anggaran baru tersedia); menang atas cadangan.
  * Kanal mengikuti sumber dana. commit=false hanya pratinjau. Pembayaran tetap bisa dibatalkan satu per satu.
  */
+export const NO_REF = 'Tanpa referensi';
+
 export async function payVerifiedBills(s: PpkStore, actor: Actor, fiscal_year_id: string, fallback: { reference_number: string; payment_date: string } | null, commit: boolean,
   perBill: Record<string, { reference_number: string; payment_date: string }> = {}): Promise<{ rows: BulkPayRow[]; paid: number; skipped: number }> {
-  const pay = (v: { reference_number: string; payment_date: string } | null | undefined, what: string) => v && v.reference_number.trim() && v.payment_date ? {
-    reference_number: text(v.reference_number, `Referensi ${what}`, { required: true, max: 100 }), payment_date: date(v.payment_date, `Tanggal ${what}`)! } : null;
+  // Tanggal saja sudah cukup (keputusan pemilik 2026-12-16): referensi kosong dicatat sebagai NO_REF, bisa dilengkapi lewat batal + catat ulang.
+  const pay = (v: { reference_number: string; payment_date: string } | null | undefined, what: string) => v && v.payment_date ? {
+    reference_number: text(v.reference_number.trim() || NO_REF, `Referensi ${what}`, { required: true, max: 100 }), payment_date: date(v.payment_date, `Tanggal ${what}`)! } : null;
   const fb = pay(fallback, 'cadangan');
   const result = { rows: [] as BulkPayRow[], paid: 0, skipped: 0 };
   await s.tx(async (t) => {
