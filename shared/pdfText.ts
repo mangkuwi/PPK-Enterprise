@@ -14,8 +14,8 @@ const WS = new Set([0, 9, 10, 12, 13, 32]);
 const DELIM = new Set([...'()<>[]{}/%'].map((c) => c.charCodeAt(0)));
 
 /** Pecah isi halaman menjadi operator + angka operannya, dengan rentang byte (operan pertama s.d. akhir operator). */
-function* ops(b: Uint8Array): Generator<{ op: string; nums: (number | null)[]; start: number; end: number }> {
-  let i = 0; let nums: (number | null)[] = []; let start = -1;
+function* ops(b: Uint8Array): Generator<{ op: string; nums: (number | null)[]; name: string; start: number; end: number }> {
+  let i = 0; let nums: (number | null)[] = []; let start = -1; let name = '';
   const mark = () => { if (start < 0) start = i; };
   while (i < b.length) {
     const c = b[i];
@@ -29,7 +29,7 @@ function* ops(b: Uint8Array): Generator<{ op: string; nums: (number | null)[]; s
     if (c === 60 && b[i + 1] !== 60) { mark(); while (i < b.length && b[i] !== 62) i++; i++; nums.push(null); continue; } // <hex>
     if (c === 60 || c === 62) { mark(); i += 2; nums.push(null); continue; } // << >>
     if (c === 91 || c === 93 || c === 123 || c === 125) { mark(); i++; nums.push(null); continue; }
-    if (c === 47) { mark(); i++; while (i < b.length && !WS.has(b[i]) && !DELIM.has(b[i])) i++; nums.push(null); continue; } // /nama
+    if (c === 47) { mark(); const s = ++i; while (i < b.length && !WS.has(b[i]) && !DELIM.has(b[i])) i++; name = String.fromCharCode(...b.subarray(s, i)); nums.push(null); continue; } // /nama
     mark(); const s = i;
     while (i < b.length && !WS.has(b[i]) && !DELIM.has(b[i])) i++;
     if (i === s) { i++; continue; } // pembatas nyasar, mis. kurung tutup tanpa pasangan
@@ -40,8 +40,8 @@ function* ops(b: Uint8Array): Generator<{ op: string; nums: (number | null)[]; s
       while (i < b.length && !(WS.has(b[i - 1]) && b[i] === 69 && b[i + 1] === 73 && (i + 2 >= b.length || WS.has(b[i + 2])))) i++;
       i += 2;
     }
-    yield { op: word, nums, start, end: i };
-    nums = []; start = -1;
+    yield { op: word, nums, name, start, end: i };
+    nums = []; start = -1; name = '';
   }
 }
 
@@ -57,8 +57,8 @@ const PAINT = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'n']);
  * teks lewat text rise (Ts), gambar dan garis/kotak lewat `q cm … Q`. Mengembalikan isi baru + sasaran mana yang kena.
  * shortcut: teks di dalam Form XObject (mis. kop surat sebagai stempel) tidak dijangkau; pemanggil memakai kotak putih bila tidak kena.
  */
-export function removeTextOps(content: Uint8Array, targets: TextTarget[], shift?: Shift): { content: Uint8Array; hit: boolean[] } {
-  const hit = targets.map(() => false); const ed: [number, number, string][] = [];
+export function removeTextOps(content: Uint8Array, targets: TextTarget[], shift?: Shift): { content: Uint8Array; hit: boolean[]; font: string[] } {
+  const hit = targets.map(() => false); const font = targets.map(() => ''); let tf = ''; const fstack: string[] = []; const ed: [number, number, string][] = [];
   let ctm = I; const stack: [M, number][] = []; let tm = I; let tlm = I; let tl = 0; let ts = 0;
   let fresh = true; let prevIn = -1; let prevDown = false;
   let path: { start: number; end: number; op: string; n: number[] }[] = []; let pathTop = -Infinity;
@@ -73,7 +73,7 @@ export function removeTextOps(content: Uint8Array, targets: TextTarget[], shift?
       inT = targets.findIndex((t) => Math.abs(y - t.y) <= t.size * 0.35 && x >= t.x - t.size * 0.35 && x <= t.x + t.w - t.size * 0.2);
       dn = !!shift && y < shift.below && Math.abs(m[2]) < 1e-6 && Math.abs(m[3]) > 1e-6;
     }
-    if (inT >= 0) { hit[inT] = true; ed.push([start, end, ' ']); }
+    if (inT >= 0) { hit[inT] = true; font[inT] ||= tf; ed.push([start, end, ' ']); }
     else if (dn && shift!.dy) { ed.push([start, start, `${f(ts - shift!.dy / m[3])} Ts `], [end, end, ` ${f(ts)} Ts`]); }
     prevIn = inT; prevDown = dn; fresh = false;
   };
@@ -103,8 +103,9 @@ export function removeTextOps(content: Uint8Array, targets: TextTarget[], shift?
       path = []; continue;
     }
     switch (o.op) {
-      case 'q': stack.push([ctm, ts]); break;
-      case 'Q': [ctm, ts] = stack.pop() ?? [I, 0]; break;
+      case 'q': stack.push([ctm, ts]); fstack.push(tf); break;
+      case 'Q': [ctm, ts] = stack.pop() ?? [I, 0]; tf = fstack.pop() ?? ''; break;
+      case 'Tf': tf = o.name; break;
       case 'cm': if (n.length === 6 && n.every((v) => v !== null)) ctm = mul(n, ctm); break;
       case 'BT': tm = tlm = I; fresh = true; prevIn = -1; prevDown = false; break;
       case 'Tm': if (n.length === 6) { tm = tlm = n.slice(); fresh = true; } break;
@@ -119,18 +120,18 @@ export function removeTextOps(content: Uint8Array, targets: TextTarget[], shift?
       case 'Do': case 'BI': image(o.start, o.end); break;
     }
   }
-  if (!ed.length) return { content, hit };
+  if (!ed.length) return { content, hit, font };
   ed.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const enc = new TextEncoder(); const parts: Uint8Array[] = []; let at = 0;
   for (const [s, e, txt] of ed) { parts.push(content.subarray(at, s), enc.encode(txt)); at = e; }
   parts.push(content.subarray(at));
   const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let k = 0;
   for (const p of parts) { out.set(p, k); k += p.length; }
-  return { content: out, hit };
+  return { content: out, hit, font };
 }
 
-/** Terapkan removeTextOps ke satu halaman pdf-lib. Isi yang tidak bisa dibaca (filter tak dikenal) = tidak ada yang dibuang. */
-export function removePageText(pdf: PDFDocument, pageIndex: number, targets: TextTarget[], shift?: Shift): boolean[] {
+/** Terapkan removeTextOps ke satu halaman pdf-lib (`dry` = hanya cari, halaman tidak diubah). Isi yang tidak bisa dibaca (filter tak dikenal) = tidak ada yang dibuang. */
+export function removePageText(pdf: PDFDocument, pageIndex: number, targets: TextTarget[], shift?: Shift, dry = false): { hit: boolean[]; font: string[] } {
   const page = pdf.getPage(pageIndex); const c = page.node.Contents();
   const streams = c instanceof PDFArray ? c.asArray().map((r) => pdf.context.lookup(r)) : [c];
   let joined: Uint8Array;
@@ -138,8 +139,8 @@ export function removePageText(pdf: PDFDocument, pageIndex: number, targets: Tex
     const parts = streams.map((s) => { if (!(s instanceof PDFRawStream)) throw new Error('isi halaman tidak dikenal'); return decodePDFRawStream(s).decode(); });
     joined = new Uint8Array(parts.reduce((a, p) => a + p.length + 1, 0)); let k = 0;
     for (const p of parts) { joined.set(p, k); k += p.length; joined[k++] = 10; }
-  } catch { return targets.map(() => false); }
+  } catch { return { hit: targets.map(() => false), font: targets.map(() => '') }; }
   const r = removeTextOps(joined, targets, shift);
-  if (r.hit.some(Boolean) || r.content !== joined) page.node.set(PDFName.of('Contents'), pdf.context.register(pdf.context.flateStream(r.content)));
-  return r.hit;
+  if (!dry && (r.hit.some(Boolean) || r.content !== joined)) page.node.set(PDFName.of('Contents'), pdf.context.register(pdf.context.flateStream(r.content)));
+  return { hit: r.hit, font: r.font };
 }

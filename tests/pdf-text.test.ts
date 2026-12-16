@@ -107,3 +107,13 @@ describe('Edit paragraf seperti Word', () => {
     expect(after.filter((a) => a.str.includes('mengundang')).length).toBe(1);
   });
 });
+
+describe('Huruf asli PDF', () => {
+  it('ToUnicode (bfchar + bfrange) dibaca; font tulisan yang dibuang dicatat', async () => {
+    const { parseToUnicode } = await import('@shared/pdfFont');
+    const m = parseToUnicode('2 beginbfchar <21> <004E> <22> <006F> endbfchar 1 beginbfrange <30> <32> <0061> <40> <41> [<0020> <0049>] endbfrange');
+    expect([m.get(0x21), m.get(0x22), m.get(0x30), m.get(0x32), m.get(0x40), m.get(0x41)]).toEqual(['N', 'o', 'a', 'c', ' ', 'I']);
+    const r = removeTextOps(enc('BT /TT4 12 Tf 50 700 Td <2122> Tj ET'), [{ x: 50, y: 700, w: 20, size: 12 }]);
+    expect(r.font).toEqual(['TT4']);
+  });
+});

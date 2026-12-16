@@ -42,6 +42,7 @@ export default function StampPdfPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [tool, setTool] = useState<Tool>('ttd');
   const [active, setActive] = useState<number | null>(null);
+  const [drag, setDrag] = useState(false);
   const [undo, setUndo] = useState<{ bytes: Uint8Array; items: Item[] }[]>([]); // langkah sebelum paragraf diterapkan
   const used = useRef(new Map<string, Img>()); // gambar yang ditempel, tetap ada walau tampungan dimuat ulang
 
@@ -162,9 +163,10 @@ export default function StampPdfPage() {
     const apply = async (fallback: boolean) => { const pdf = await openLib(bytes); const r = await replaceParagraph(pdf, it.page, it.para!, it, fallback); return { ...r, out: await pdf.save() }; };
     let r = await apply(false); let fallback = !r.hit;
     if (r.hit && !removalSafe(before, (await pageStrings(r.out, [it.page])).get(it.page) ?? [], it.para!.strs, r.lines)) { r = await apply(true); fallback = true; }
-    return { out: r.out, fallback, overflow: r.overflow };
+    return { out: r.out, fallback, overflow: r.overflow, missing: fallback ? 0 : Math.max(0, r.native) };
   };
-  const tell = (fallback: boolean, overflow: boolean) => {
+  const tell = (fallback: boolean, overflow: boolean, missing = 0) => {
+    if (missing) toast(`${missing} huruf tidak ada di huruf asli PDF ini, jadi ditulis dengan huruf standar yang mirip.`, 'info');
     if (fallback) toast('Paragraf ini tidak dapat diubah langsung di file, jadi ditutup kotak putih dan isi di bawahnya tidak digeser. Periksa hasilnya.', 'info');
     else if (overflow) toast('Isi di bawah paragraf terdorong melewati batas bawah halaman. Perpendek teks atau periksa hasilnya.', 'info');
   };
@@ -179,7 +181,7 @@ export default function StampPdfPage() {
     try {
       const r = await bake(doc.bytes, it);
       setUndo((u) => [...u, { bytes: doc.bytes, items }]);
-      await load(doc.name, r.out, true); setItems(rest); tell(r.fallback, r.overflow);
+      await load(doc.name, r.out, true); setItems(rest); tell(r.fallback, r.overflow, r.missing);
     } catch (e) { toast(errMsg(e), 'error'); }
     finally { setBusy(''); }
   };
@@ -197,7 +199,7 @@ export default function StampPdfPage() {
     try {
       // paragraf yang belum diterapkan (belum menekan Selesai) diterapkan dulu
       let bytes = doc.bytes;
-      for (const it of items) if (it.kind === 'text' && it.para && !unchanged(it)) { const r = await bake(bytes, it); bytes = r.out; tell(r.fallback, r.overflow); }
+      for (const it of items) if (it.kind === 'text' && it.para && !unchanged(it)) { const r = await bake(bytes, it); bytes = r.out; tell(r.fallback, r.overflow, r.missing); }
       const build = async (keep: Set<number>) => {
         const pdf = await openLib(bytes);
         const embedded = new Map<string, Awaited<ReturnType<typeof pdf.embedPng>>>();
@@ -230,6 +232,19 @@ export default function StampPdfPage() {
     } catch (e) { toast(errMsg(e), 'error'); }
     finally { setBusy(''); }
   };
+  // seret file ke halaman: PDF = dibuka, gambar PNG/JPG = dipakai sebagai tanda tangan sekali pakai
+  const drop = (e: React.DragEvent) => {
+    e.preventDefault(); setDrag(false);
+    for (const f of Array.from(e.dataTransfer.files)) {
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) void openPdf(f);
+      else if (/^image\/(png|jpeg)$/.test(f.type)) { void addOther(f); setTool('ttd'); }
+      else toast(`${f.name}: hanya PDF atau gambar PNG/JPG.`, 'error');
+    }
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && active === null && undo.length && !busy) { e.preventDefault(); void undoLast(); } };
+    window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
+  });
   const canSave = !!doc && (items.length > 0 || doc.changed) && !busy;
   const TOOLS: [Tool, string, typeof Type][] = [['ttd', 'Tanda tangan', PenLine], ['teks', 'Edit teks', Type], ['tutup', 'Kotak putih', Square]];
   const HINT: Record<Tool, string> = {
@@ -241,7 +256,10 @@ export default function StampPdfPage() {
   return (
     <Page>
       <PageHeader title="Custom PDF" subtitle="Tempel tanda tangan, ubah tulisan, dan atur halaman PDF, lalu simpan. PDF hanya diproses di perangkat ini dan tidak disimpan di aplikasi." />
-      <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
+      <div className="relative grid gap-4 lg:grid-cols-[260px_1fr]" onDrop={drop}
+        onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrag(true); } }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false); }}>
+        {drag && <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center rounded-lg border-2 border-dashed border-navy-500 bg-navy-50/80 text-sm font-medium text-navy-900">Lepas PDF untuk dibuka, atau gambar PNG/JPG untuk ditempel sebagai tanda tangan</div>}
         <div className="space-y-4 lg:sticky lg:top-0 lg:self-start">
           <Card className="space-y-3 p-4 text-sm">
             <div className="font-medium">1. Dokumen PDF</div>
@@ -252,7 +270,7 @@ export default function StampPdfPage() {
             {doc && <div className="break-all text-xs text-muted-foreground">{doc.name} · {doc.pages.length} halaman · {items.length} isian</div>}
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => void save()} disabled={!canSave}><Download size={14} /> Simpan PDF</Button>
-              {!!undo.length && <Button variant="outline" disabled={!!busy} onClick={() => void undoLast()}><Undo2 size={14} /> Urungkan</Button>}
+              {!!undo.length && <Button variant="outline" disabled={!!busy} title="Ctrl+Z" onClick={() => void undoLast()}><Undo2 size={14} /> Urungkan</Button>}
               {!!items.length && <Button variant="outline" onClick={() => setItems([])}><Trash2 size={14} /> Hapus semua isian</Button>}
             </div>
             {busy && <p className="text-xs text-muted-foreground" role="status">{busy}</p>}
@@ -302,7 +320,7 @@ export default function StampPdfPage() {
           </Card>}
         </div>
         <div className="min-w-0 space-y-4">
-          {!doc ? <Empty>Pilih PDF untuk mulai.</Empty> : doc.pages.map((p, i) => (
+          {!doc ? <Empty>Pilih PDF atau seret file PDF ke sini untuk mulai.</Empty> : doc.pages.map((p, i) => (
             <div key={i}>
               <div className="mx-auto mb-1 flex max-w-[900px] items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>Halaman {i + 1} dari {doc.pages.length}</span>

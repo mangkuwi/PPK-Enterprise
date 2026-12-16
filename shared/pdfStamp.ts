@@ -1,5 +1,6 @@
 import { degrees, rgb, setWordSpacing, StandardFonts, type PDFDocument, type PDFFont, type PDFImage } from 'pdf-lib';
 import { removePageText, type TextTarget } from './pdfText';
+import { drawNative, measureNative, missing, nativeFamily } from './pdfFont';
 /** Modul Tempel TTD: posisi gambar di layar (pecahan 0–1 dari halaman yang tampil) → koordinat PDF. Murni agar bisa diuji. */
 export interface Frac { x: number; y: number; w: number; h: number } // kiri-atas, lebar, tinggi; relatif terhadap halaman yang tampil
 export interface Box { x: number; y: number; width: number; height: number } // CropBox halaman (satuan PDF)
@@ -63,7 +64,7 @@ export async function drawItems(pdf: PDFDocument, all: Item[], image: (key: stri
     covered += edits.filter((e) => keepOriginal.has(e.id)).length;
     edits.splice(0, edits.length, ...edits.filter((e) => !keepOriginal.has(e.id)));
     if (!edits.length) continue;
-    const hit = removePageText(pdf, pg, edits.map((e) => e.src!));
+    const { hit } = removePageText(pdf, pg, edits.map((e) => e.src!));
     edits.forEach((e, k) => { if (hit[k]) removed.add(e.id); else covered++; });
   }
   const fonts = {
@@ -169,24 +170,29 @@ export async function replaceParagraph(pdf: PDFDocument, page: number, p: Para, 
   const pg = pdf.getPage(page);
   const font: PDFFont = await pdf.embedFont(it.font === 'times' ? (it.bold ? StandardFonts.TimesRomanBold : StandardFonts.TimesRoman) : (it.bold ? StandardFonts.HelveticaBold : StandardFonts.Helvetica));
   const lead = p.lead * (it.size / p.size);
-  const measure = (s: string) => font.widthOfTextAtSize(s, it.size);
+  // huruf asli PDF bila gaya tidak diubah; huruf yang tidak ada di file memakai huruf standar
+  const res = removePageText(pdf, page, p.targets, undefined, true).font.find(Boolean) ?? '';
+  const fam = !fallback && it.font === p.font && it.bold === p.bold ? nativeFamily(pdf, page, res) : [];
+  const native = fam.length > 0 && missing(fam, it.text) < [...it.text].length;
+  const measure = (s: string) => (native ? measureNative(fam, font, s, it.size) : font.widthOfTextAtSize(s, it.size));
   const lines: string[] = []; const ends = new Set<number>(); // Enter = paragraf baru; baris terakhirnya tidak dirata kanan-kiri
   for (const part of it.text.split('\n')) { lines.push(...wrapText(part, p.width, lines.length ? p.width : p.width - p.indent, measure)); ends.add(lines.length - 1); }
-  for (const l of lines) { try { font.encodeText(l); } catch { throw new Error(`Ada huruf yang tidak didukung di teks "${l.slice(0, 40)}". Gunakan huruf Latin biasa.`); } }
+  for (const l of lines) { try { font.encodeText(l.split('').filter((ch) => !native || missing(fam, ch)).join('')); } catch { throw new Error(`Ada huruf yang tidak didukung di teks "${l.slice(0, 40)}". Gunakan huruf Latin biasa.`); } }
   const dy = lines.length * lead - p.lines * p.lead;
   let hit = false;
-  if (!fallback) hit = removePageText(pdf, page, p.targets, { below: p.top - (p.lines - 1) * p.lead - 0.3 * p.size, dy }).some(Boolean);
+  if (!fallback) hit = removePageText(pdf, page, p.targets, { below: p.top - (p.lines - 1) * p.lead - 0.3 * p.size, dy }).hit.some(Boolean);
   if (!hit) pg.drawRectangle({ x: p.left - TEXT_PAD, y: p.top - (p.lines - 1) * p.lead - 0.3 * p.size, width: p.width + 2 * TEXT_PAD, height: (p.lines - 1) * p.lead + 1.3 * p.size, color: rgb(1, 1, 1) });
   lines.forEach((l, k) => {
     if (!l) return;
     const x = p.left + (k ? 0 : p.indent); const room = p.width - (k ? 0 : p.indent);
     const spaces = l.split(' ').length - 1;
     const tw = p.justify && !ends.has(k) && spaces ? Math.min(it.size, (room - measure(l)) / spaces) : 0;
+    if (native && hit) return drawNative(pdf, page, fam, font, l, x, p.top - k * lead, it.size, Math.max(0, tw));
     if (tw > 0) pg.pushOperators(setWordSpacing(tw));
     pg.drawText(l, { x, y: p.top - k * lead, size: it.size, font, color: rgb(0, 0, 0) });
     if (tw > 0) pg.pushOperators(setWordSpacing(0));
   });
-  return { hit, lines: lines.filter(Boolean), overflow: hit && p.floor - dy < pg.getCropBox().y + 10 };
+  return { hit, native: native && hit ? missing(fam, it.text) : -1, lines: lines.filter(Boolean), overflow: hit && p.floor - dy < pg.getCropBox().y + 10 };
 }
 
 export type PageOp = { op: 'rotate'; page: number } | { op: 'remove'; page: number } | { op: 'move'; page: number; to: number };
