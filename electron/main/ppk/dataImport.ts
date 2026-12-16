@@ -83,7 +83,7 @@ export async function runDataImport(s: PpkStore, actor: Actor, sheets: ImportShe
                   const where = `${base.lokasi} ${base.kegiatan}`;
                   const prov = PROVINSI.find((p) => p.toLowerCase() === str(v.provinsi).toLowerCase()) ?? tebakProvinsi(`${str(v.provinsi)} ${where}`);
                   if (prov && isDate(base.tgl_berangkat) && isDate(base.tgl_kembali) && base.tgl_kembali >= base.tgl_berangkat) {
-                    const { rincian: _r, ...h } = hitungSbm({ provinsi: prov, hari: sptDays(base), jenis: tebakJenis(prov, base.kegiatan), hotel: 'e4', lokasi: where });
+                    const { rincian: _r, hari_harian: _a, hari_khusus: _b, malam: _c, ...h } = hitungSbm({ provinsi: prov, hari: sptDays(base), jenis: tebakJenis(prov, base.kegiatan), hotel: 'e4', lokasi: where });
                     uang = h; notes.push(`Uang dihitung otomatis SBM ${SBM_TAHUN} (${prov})`);
                   } else note('info', `Provinsi tujuan tidak dikenali; uang dibiarkan 0 untuk ${base.pegawai}.`);
                 }

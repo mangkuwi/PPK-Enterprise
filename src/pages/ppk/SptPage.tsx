@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, Calculator, Check, Clock, FileSpreadsheet, FileUp, MapPin, Plane, Plus, Search, Trash2, Users, Wallet, X } from 'lucide-react';
+import { BadgeCheck, Calculator, Check, Minus, Clock, FileSpreadsheet, FileUp, MapPin, Plane, Plus, Search, Trash2, Users, Wallet, X } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,9 @@ import { PpkGate } from '@/features/ppk/PpkGate';
 import { RupiahInput, rp } from '@/features/ppk/inputs';
 import { api } from '@/services/api';
 import { jakartaToday } from '@shared/date';
-import { hitungSbm, PROVINSI, SBM_HOTEL, SBM_JENIS, SBM_TAHUN, tebakJenis, tebakProvinsi, type SbmHotel, type SbmJenis } from '@shared/ppk/sbm';
+import { hitungSbm, PROVINSI, SBM_HOTEL, SBM_JENIS, SBM_TAHUN, tebakJenis, tebakProvinsi, type SbmHasil, type SbmHotel, type SbmJenis } from '@shared/ppk/sbm';
+
+type Hari = Partial<Pick<SbmHasil, 'hari_harian' | 'hari_khusus' | 'malam'>>;
 import { SPT_UANG, sptDays, sptRecap, sptTotal, type Spt, type SptInput, type SuratTugasDraft } from '@shared/ppk/spt';
 
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -315,8 +317,21 @@ function SbmPanel({ v, auto, onApply }: { v: SptInput; auto: boolean; onApply: (
   const [hotel, setHotel] = useState<SbmHotel>('e4');
   const [done, setDone] = useState(false);
   const hari = v.tgl_berangkat && v.tgl_kembali && v.tgl_kembali >= v.tgl_berangkat ? sptDays(v) : 0;
-  const hasil = prov && hari ? hitungSbm({ provinsi: prov, hari, jenis, hotel, lokasi: `${v.lokasi} ${v.kegiatan}` }) : null;
-  const apply = () => { if (hasil) { const { rincian: _r, ...uang } = hasil; onApply(uang); setDone(true); } };
+  // Tambah/kurang hari = isian manual; berganti tujuan, jenis, golongan, atau tanggal kembali ke aturan bawaan.
+  const [adj, setAdj] = useState<Hari>({});
+  useEffect(() => setAdj({}), [prov, jenis, hari]);
+  const base = { provinsi: prov, hari, jenis, hotel, lokasi: `${v.lokasi} ${v.kegiatan}` };
+  const hasil = prov && hari ? hitungSbm({ ...base, ...adj }) : null;
+  const uangOf = (h: SbmHasil) => { const { rincian: _r, hari_harian: _a, hari_khusus: _b, malam: _c, ...uang } = h; return uang; };
+  const apply = () => { if (hasil) { onApply(uangOf(hasil)); setDone(true); } };
+  const step = (k: keyof Hari, d: number) => {
+    if (!hasil) return;
+    const next = { ...adj, [k]: Math.max(0, hasil[k] + d) };
+    setAdj(next); onApply(uangOf(hitungSbm({ ...base, ...next }))); setDone(true);
+  };
+  const khusus = jenis === 'rapat' || jenis === 'diklat';
+  const steppers: Array<[keyof Hari, string, boolean]> = [['hari_harian', 'Hari uang harian', true], ['hari_khusus', jenis === 'diklat' ? 'Hari diklat' : 'Hari uang rapat', khusus],
+    ['malam', 'Malam penginapan', jenis !== 'dalam_kota']];
   useEffect(() => { if (auto && !done && hasil && !sptTotal(v)) apply(); }, [auto, done, hasil, v]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 sm:col-span-6">
@@ -327,6 +342,13 @@ function SbmPanel({ v, auto, onApply }: { v: SptInput; auto: boolean; onApply: (
         <Field label="Golongan (tarif hotel)"><Select value={hotel} onChange={(e) => setHotel(e.target.value as SbmHotel)}>{SBM_HOTEL.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
         <Button type="button" variant="outline" disabled={!hasil} onClick={apply}><Calculator size={15} />Hitung</Button>
       </div>
+      {hasil && <div className="mt-2 flex flex-wrap gap-2">{steppers.filter(([, , on]) => on).map(([k, l]) => (
+        <div key={k} className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-2 py-1 text-xs text-slate-700">
+          <span>{l}</span>
+          <Button type="button" size="sm" variant="ghost" className="h-6 w-6 p-0" aria-label={`Kurangi ${l.toLowerCase()}`} disabled={!hasil[k]} onClick={() => step(k, -1)}><Minus size={13} /></Button>
+          <span className="w-5 text-center font-semibold tabular-nums text-navy-900" aria-live="polite">{hasil[k]}</span>
+          <Button type="button" size="sm" variant="ghost" className="h-6 w-6 p-0" aria-label={`Tambah ${l.toLowerCase()}`} onClick={() => step(k, 1)}><Plus size={13} /></Button>
+        </div>))}</div>}
       {hasil && <ul className="mt-2 grid gap-x-4 text-xs text-slate-600 sm:grid-cols-2">{hasil.rincian.map((r) => <li key={r}>• {r}</li>)}</ul>}
       {!hari && <p className="mt-2 text-xs text-slate-500">Isi tanggal berangkat dan kembali dulu.</p>}
     </div>
