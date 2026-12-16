@@ -30,8 +30,8 @@ export interface ParsedWorkbook { budgetLines: ParsedBudgetLine[]; chains: Parse
 export interface ImportChainResult { sheet: string; row: number; vendor: string; contract_number: string; status: 'baru' | 'sudah ada' | 'galat'; bills: number; billed: number }
 export interface PpkImportReport {
   committed: boolean;
-  counts: { units: number; activities: number; accounts: number; budget_lines: number; budget_lines_existing: number; vendors: number; vendors_existing: number;
-    contracts: number; contracts_existing: number; addendums: number; bills_verified: number; bills_draft: number; bills_failed: number; billed: number };
+  counts: { units: number; activities: number; accounts: number; budget_lines: number; budget_lines_existing: number; budget_lines_revised: number; vendors: number; vendors_existing: number;
+    contracts: number; contracts_existing: number; addendums: number; bills_verified: number; bills_draft: number; bills_failed: number; bills_existing: number; billed: number };
   chains: ImportChainResult[];
   issues: ImportIssue[];
   sheets: ParsedWorkbook['sheets'];
@@ -103,20 +103,23 @@ function headerRow(rows: Cell[][], must: string[]): { at: number; col: Map<strin
   return null;
 }
 
+/** "BLU (DIPA 8)" → "BLU", "PNBP Sektor" → "PNBP": label tambahan di kolom mata anggaran bukan sumber dana tersendiri. */
+export const sourceCode = (v: Cell) => up(v).replace(/\s*\(.*\)\s*$/, '').replace(/^PNBP\b.*/, 'PNBP');
+
 interface SummaryRow { unit: string; source: string; mak: string; detail: string; pagu: number | null; saldo: number | null; row: number; sheet: string; hasSaldo: boolean }
 
 function readSummary(sh: ImportSheet): SummaryRow[] {
   const out: SummaryRow[] = [];
   for (let r = 0; r < sh.rows.length; r++) {
     const names = (sh.rows[r] ?? []).map(up);
-    const iMak = names.indexOf('MAK'); const iDet = names.indexOf('DETAIL RKA-KL'); const iPagu = names.indexOf('PAGU AWAL');
+    const iMak = names.indexOf('MAK'); const iDet = names.indexOf('DETAIL RKA-KL'); const iPagu = names.findIndex((n) => n.startsWith('PAGU AWAL'));
     if (iMak < 0 || iDet < 0 || iPagu < 0) continue;
     const iSaldo = names.findIndex((n) => n.startsWith('SALDO KAS'));
     const iSrc = names.indexOf('MATA ANGGARAN');
     for (let k = r + 1; k < sh.rows.length; k++) {
       const row = sh.rows[k] ?? [];
       if (up(row[0]).startsWith('TOTAL') || !norm(row[iMak])) break;
-      out.push({ unit: norm(row[0]), source: up(row[iSrc]), mak: norm(row[iMak]).replace(/\s/g, ''), detail: norm(row[iDet]).slice(0, 300),
+      out.push({ unit: norm(row[0]), source: sourceCode(row[iSrc]), mak: norm(row[iMak]).replace(/\s/g, ''), detail: norm(row[iDet]).slice(0, 300),
         pagu: num(row[iPagu]), saldo: iSaldo >= 0 ? num(row[iSaldo]) : null, row: k + 1, sheet: sh.name, hasSaldo: iSaldo >= 0 });
       r = k;
     }
@@ -138,15 +141,17 @@ export function parsePpkWorkbook(sheets: ImportSheet[], year: number): ParsedWor
   // Baris anggaran: tabel ringkasan yang punya kolom saldo kas memuat pagu DIPA dan saldo kas terpisah; bila tidak ada, pakai tabel pagu awal.
   const base = summary.some((r) => r.hasSaldo) ? summary.filter((r) => r.hasSaldo) : summary;
   const budgetLines: ParsedBudgetLine[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, ParsedBudgetLine>();
   for (const r of base) {
     const kind = r.pagu !== null && r.pagu > 0 ? 'dipa' : 'saldo_kas';
     const amount = Math.round((kind === 'dipa' ? r.pagu : r.saldo) ?? 0);
     if (!amount) continue;
     const key = [r.mak, r.detail, r.source, kind].join('|');
-    if (seen.has(key)) { issues.push({ sheet: r.sheet, row: r.row, level: 'peringatan', message: `Baris anggaran ganda (${r.mak}, ${r.source}); hanya yang pertama dipakai.` }); continue; }
-    seen.add(key);
-    budgetLines.push({ sheet: r.sheet, row: r.row, unit: r.unit, source: r.source, mak: r.mak, output_detail: r.detail, kind, amount });
+    // Baris dengan kunci sama (mis. tambahan "BLU (DIPA 8)") dijumlahkan ke satu baris anggaran.
+    const prev = seen.get(key);
+    if (prev) { prev.amount += amount; issues.push({ sheet: r.sheet, row: r.row, level: 'info', message: `Pagu ${r.mak} (${r.source}) dijumlahkan ke baris ${prev.row}.` }); continue; }
+    const line: ParsedBudgetLine = { sheet: r.sheet, row: r.row, unit: r.unit, source: r.source, mak: r.mak, output_detail: r.detail, kind, amount };
+    seen.set(key, line); budgetLines.push(line);
   }
 
   const chains: ParsedChain[] = [];
@@ -225,7 +230,7 @@ export function parsePpkWorkbook(sheets: ImportSheet[], year: number): ParsedWor
         ba_number: ba.number, ba_date: ba.date, spp: norm(get(row, 'NOMOR SPP')), faktur_number_date: fakturDate,
         amount, pass_through, deduction: Math.round(num(get(row, 'DENDA')) ?? 0), faktur,
         ppn: faktur === '02' ? Math.round(num(get(row, 'PPN')) ?? 0) : 0, pph23: faktur ? Math.round(num(get(row, 'PPH 23')) ?? 0) : 0,
-        source: up(get(row, 'SUMBER DANA')), mak: norm(get(row, 'MAK')).replace(/\s/g, ''), pass_row: passRow, complete
+        source: sourceCode(get(row, 'SUMBER DANA')), mak: norm(get(row, 'MAK')).replace(/\s/g, ''), pass_row: passRow, complete
       });
     }
   }

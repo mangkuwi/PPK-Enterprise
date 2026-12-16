@@ -7,7 +7,8 @@ import type { PpkStore } from './store';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import { saveMaster } from './master';
 import { createVendor } from './vendors';
-import { createBudgetLine, getBudgetLine } from './budget';
+import { addBudgetRevision, createBudgetLine, getBudgetLine } from './budget';
+import { jakartaToday } from '@shared/date';
 import { addAddendum, createContract, setContractStatus } from './contracts';
 import { saveBill, setBillStatus } from './bills';
 
@@ -28,8 +29,8 @@ export async function runPpkImport(s: PpkStore, actor: Actor, sheets: ImportShee
   const p = parsePpkWorkbook(sheets, fy.year);
   const r: PpkImportReport = {
     committed: commit, chains: [], issues: [...p.issues], sheets: p.sheets,
-    counts: { units: 0, activities: 0, accounts: 0, budget_lines: 0, budget_lines_existing: 0, vendors: 0, vendors_existing: 0, contracts: 0, contracts_existing: 0,
-      addendums: 0, bills_verified: 0, bills_draft: 0, bills_failed: 0, billed: 0 }
+    counts: { units: 0, activities: 0, accounts: 0, budget_lines: 0, budget_lines_existing: 0, budget_lines_revised: 0, vendors: 0, vendors_existing: 0, contracts: 0, contracts_existing: 0,
+      addendums: 0, bills_verified: 0, bills_draft: 0, bills_failed: 0, bills_existing: 0, billed: 0 }
   };
   const doc = `Impor ${o.file_name}`;
   try {
@@ -71,9 +72,17 @@ export async function runPpkImport(s: PpkStore, actor: Actor, sheets: ImportShee
             if (id) {
               r.counts.budget_lines_existing++;
               const cur = await getBudgetLine(t, actor, id);
-              if (cur.pagu_terakhir !== b.amount) issue('peringatan', `Baris anggaran ${b.mak} (${b.source}) sudah ada dengan pagu ${formatRupiah(cur.pagu_terakhir)}; nilai di berkas ${formatRupiah(b.amount)} tidak diterapkan. Catat revisi bila perlu.`);
+              // Pagu berbeda = revisi (riwayat pagu lama tetap ada).
+              if (cur.pagu_terakhir !== b.amount) {
+                await addBudgetRevision(t, actor, id, { amount: b.amount, effective_date: jakartaToday(), source_document: `${doc} · ${b.sheet} baris ${b.row}`, notes: '' });
+                r.counts.budget_lines_revised++;
+                issue('info', `Pagu ${b.mak} (${b.source}, ${b.kind === 'dipa' ? 'DIPA' : 'Saldo Kas'}) direvisi ${formatRupiah(cur.pagu_terakhir)} → ${formatRupiah(b.amount)}.`);
+              }
             } else {
-              id = (await createBudgetLine(t, actor, { fiscal_year_id: o.fiscal_year_id, unit_id: unit, program_id: o.program_id, activity_id: act, budget_account_id: acc,
+              // Baris baru ikut program baris lain dengan MAK sama (mis. PNBP SATRIA ikut SATRIA 1).
+              const same = await t.get<{ program_id: string; activity_id: string }>('SELECT program_id, activity_id FROM ppk_budget_lines WHERE fiscal_year_id = ? AND budget_account_id = ? AND is_active = 1',
+                [o.fiscal_year_id, acc]);
+              id = (await createBudgetLine(t, actor, { fiscal_year_id: o.fiscal_year_id, unit_id: unit, program_id: same?.program_id ?? o.program_id, activity_id: same?.activity_id ?? act, budget_account_id: acc,
                 output_detail: b.output_detail, funding_source_id: src, kind: b.kind, description: doc },
                 { amount: b.amount, effective_date: `${fy.year}-01-01`, source_document: `${doc} · ${b.sheet} baris ${b.row}`, notes: '' })).id;
               r.counts.budget_lines++;
@@ -87,13 +96,12 @@ export async function runPpkImport(s: PpkStore, actor: Actor, sheets: ImportShee
       for (const ch of p.chains) {
         const res: ImportChainResult = { sheet: ch.sheet, row: ch.row, vendor: ch.vendor, contract_number: ch.contract.number, status: 'baru', bills: 0, billed: 0 };
         r.chains.push(res);
-        if (await t.get('SELECT 1 FROM ppk_contracts WHERE contract_number = ?', [ch.contract.number])) {
+        const existing = await t.get<{ id: string }>('SELECT id FROM ppk_contracts WHERE contract_number = ?', [ch.contract.number]);
+        let contractId = existing?.id ?? '';
+        if (existing) {
+          // Kontrak lama tidak ditimpa; hanya tagihan yang belum ada (nomor tagihan baru) yang ditambahkan.
           res.status = 'sudah ada'; r.counts.contracts_existing++;
-          r.issues.push({ sheet: ch.sheet, row: ch.row, level: 'info', message: `Kontrak ${ch.contract.number} sudah ada; kelompok ini dilewati (data lama tidak ditimpa).` });
-          continue;
-        }
-        let contractId = '';
-        try {
+        } else try {
           await t.tx(async () => {
             const vendor = await once(`v:${vendorNameKey(ch.vendor)}`,
               async () => { const v = (await t.get<{ id: string }>('SELECT id FROM ppk_vendors WHERE name_key = ?', [vendorNameKey(ch.vendor)]))?.id; if (v) r.counts.vendors_existing++; return v; },
@@ -122,6 +130,9 @@ export async function runPpkImport(s: PpkStore, actor: Actor, sheets: ImportShee
           continue;
         }
         for (const b of ch.bills) {
+          // Sudah ada = nomor sama, atau bulan layanan + nilai sama (draf lama yang dulu bernomor BA lalu kini punya nomor invoice).
+          if (existing && await t.get(`SELECT 1 FROM ppk_bills WHERE contract_id = ? AND status <> 'dibatalkan' AND (bill_number = ? OR (service_month = ? AND amount = ?))`,
+            [contractId, b.bill_number.slice(0, 200), b.service_month, b.amount])) { r.counts.bills_existing++; continue; }
           try {
             await t.tx(async () => {
               const funding = await fundingFor(t, actor, lines, ch, b);
