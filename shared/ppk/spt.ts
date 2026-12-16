@@ -64,11 +64,14 @@ export function stDateRange(t: string): [string, string] | null {
 export function parseSuratTugas(lines: string[], filename: string): SuratTugasDraft {
   const all = lines.map((l) => l.replace(/\s+/g, ' ').trim());
   const nomor = all.map((l) => /^Nomor\s*:\s*(.+)$/i.exec(l)?.[1]).find(Boolean) ?? '';
-  const signed = all.map((l) => /^[A-Za-z .]+,\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})$/.exec(l)?.[1]).find(Boolean);
-  const untuk = all.find((l) => /^Untuk\s*:/i.test(l)) ?? '';
-  const first = /^Untuk\s*:\s*(?:1\.\s*)?(.+?)(?=\s+2\.\s|$)/i.exec(untuk)?.[1] ?? '';
+  // Tanggal surat: "Jakarta, 2 Desember 2026" (kolektif) atau "Tanggal: 27 Oktober 2026" (perorangan/daftar nama).
+  const signed = all.map((l) => /^[A-Za-z .]+,\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})$/.exec(l)?.[1] ?? /^Tanggal\s*:\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i.exec(l)?.[1]).find(Boolean);
+  // "Untuk : 1. …" satu baris, atau judul "Untuk" (kadang menempel di ujung baris sebelumnya) dengan butir 1 terpotong ke beberapa baris.
+  const ui = all.findIndex((l) => /^Untuk\b|\sUntuk$/i.test(l));
+  const untuk = ui < 0 ? '' : all.slice(ui).join(' ').replace(/^.*?\bUntuk\b/i, 'Untuk');
+  const first = /^Untuk\s*:?\s*(?:1\.\s*)?(.+?)(?=\s+2\.\s|$)/i.exec(untuk)?.[1] ?? '';
   const kegiatan = first.split(/\s+pada tanggal\s+|\s+tanggal\s+/i)[0]!
-    .replace(/^(menghadiri|melaksanakan|mengikuti)(\s+dan\s+(menghadiri|melaksanakan|mengikuti))?\s+/i, '').replace(/[.;]$/, '').trim();
+    .replace(/^(menghadiri|melaksanakan|mengikuti)(\s+dan\s+(menghadiri|melaksanakan|mengikuti))?\s+/i, '').replace(/[.,;]\s*$/, '').trim();
   const range = stDateRange(/tanggal\s+(.+)/i.exec(first)?.[1] ?? '');
   const lokasi = /^.*\d{4}\s+di\s+(.+?)\.?$/i.exec(first)?.[1]?.trim() ?? '';
   const pegawai: string[] = [];
@@ -84,7 +87,8 @@ export function parseSuratTugas(lines: string[], filename: string): SuratTugasDr
       afterRow = false;
     }
   } else {
-    for (const l of all) { const n = /^Nama\s*:\s*(.+)$/i.exec(l)?.[1]; if (n) pegawai.push(n.trim()); }
+    // ST dengan daftar "1. Nama : …" (tanpa lampiran); keterangan dalam kurung, mis. "(Peserta Eksternal)", dibuang.
+    for (const l of all) { const n = /^(?:\d{1,3}\.\s*)?Nama\s*:\s*(.+)$/i.exec(l)?.[1]; if (n) pegawai.push(n.replace(/\s*\(.*\)\s*$/, '').trim()); }
   }
   const seen = new Set<string>();
   return {

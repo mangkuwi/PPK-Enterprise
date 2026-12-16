@@ -126,7 +126,7 @@ export function hitungSbm(i: SbmInput): SbmHasil {
 
 // Aturan pemilik 2026-12-16: selain monitoring/evaluasi atau kunjungan lapangan (termasuk pendampingan), kegiatan di luar kota kemungkinan besar rapat.
 // shortcut: tebakan dari judul, staf tetap bisa mengganti Jenis; tambah kata bila ada jenis dinas lapangan lain.
-const LAPANGAN = /monitoring|evaluasi|\bmonev\b|lapangan/i;
+const LAPANGAN = /monitoring|evaluasi|\bmonev\b|lapangan|\bkunjungan\b/i;
 /** Jenis bawaan dari tujuan dan judul kegiatan. */
 export const tebakJenis = (provinsi: string | null, kegiatan: string): SbmJenis =>
   provinsi === 'DKI Jakarta' ? 'dalam_kota' : /pelatihan|diklat|bimtek|bimbingan teknis/i.test(kegiatan) ? 'diklat' : LAPANGAN.test(kegiatan) ? 'luar_kota' : 'rapat';
