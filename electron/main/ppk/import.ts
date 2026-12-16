@@ -72,12 +72,11 @@ export async function runPpkImport(s: PpkStore, actor: Actor, sheets: ImportShee
             if (id) {
               r.counts.budget_lines_existing++;
               const cur = await getBudgetLine(t, actor, id);
-              // Hanya penambahan DIPA yang diterapkan (revisi naik, riwayat lama tetap); pagu tidak pernah diturunkan dari impor (keputusan pemilik 2026-12-16).
-              if (b.amount < cur.pagu_terakhir) issue('peringatan', `Pagu ${b.mak} (${b.source}, ${b.kind === 'dipa' ? 'DIPA' : 'Saldo Kas'}) di berkas ${formatRupiah(b.amount)} lebih kecil dari pagu aplikasi ${formatRupiah(cur.pagu_terakhir)}; tidak diubah.`);
-              else if (b.amount > cur.pagu_terakhir) {
+              // Pagu mengikuti berkas (naik atau turun) lewat revisi, riwayat lama tetap (keputusan pemilik 2026-12-16: berkas realisasi = pagu paling benar).
+              if (b.amount !== cur.pagu_terakhir) {
                 await addBudgetRevision(t, actor, id, { amount: b.amount, effective_date: jakartaToday(), source_document: `${doc} · ${b.sheet} baris ${b.row}`, notes: '' });
                 r.counts.budget_lines_revised++;
-                issue('info', `Pagu ${b.mak} (${b.source}, ${b.kind === 'dipa' ? 'DIPA' : 'Saldo Kas'}) ditambah ${formatRupiah(cur.pagu_terakhir)} → ${formatRupiah(b.amount)}.`);
+                issue(b.amount < cur.pagu_terakhir ? 'peringatan' : 'info', `Pagu ${b.mak} (${b.source}, ${b.kind === 'dipa' ? 'DIPA' : 'Saldo Kas'}) ${b.amount < cur.pagu_terakhir ? 'dikurangi' : 'ditambah'} ${formatRupiah(cur.pagu_terakhir)} → ${formatRupiah(b.amount)}.`);
               }
             } else {
               // Baris baru ikut program baris lain dengan MAK sama (mis. PNBP SATRIA ikut SATRIA 1).
