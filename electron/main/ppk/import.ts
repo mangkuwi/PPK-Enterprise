@@ -65,24 +65,26 @@ export async function runPpkImport(s: PpkStore, actor: Actor, sheets: ImportShee
         if (!src) { issue('galat', `Sumber dana "${b.source}" tidak ada di master. Tambahkan di Pengaturan PPK.`); continue; }
         try {
           await t.tx(async () => {
-            const acc = await accountId(b.mak, b.output_detail); const act = await activityId(b.mak); const unit = await unitId(b.unit);
+            const acc = await accountId(b.mak, b.output_detail);
             const ex = await t.get<{ id: string }>('SELECT id FROM ppk_budget_lines WHERE fiscal_year_id = ? AND budget_account_id = ? AND output_detail = ? AND funding_source_id = ? AND kind = ?',
               [o.fiscal_year_id, acc, b.output_detail, src, b.kind]);
             let id = ex?.id;
             if (id) {
               r.counts.budget_lines_existing++;
               const cur = await getBudgetLine(t, actor, id);
-              // Pagu berbeda = revisi (riwayat pagu lama tetap ada).
-              if (cur.pagu_terakhir !== b.amount) {
+              // Hanya penambahan DIPA yang diterapkan (revisi naik, riwayat lama tetap); pagu tidak pernah diturunkan dari impor (keputusan pemilik 2026-12-16).
+              if (b.amount < cur.pagu_terakhir) issue('peringatan', `Pagu ${b.mak} (${b.source}, ${b.kind === 'dipa' ? 'DIPA' : 'Saldo Kas'}) di berkas ${formatRupiah(b.amount)} lebih kecil dari pagu aplikasi ${formatRupiah(cur.pagu_terakhir)}; tidak diubah.`);
+              else if (b.amount > cur.pagu_terakhir) {
                 await addBudgetRevision(t, actor, id, { amount: b.amount, effective_date: jakartaToday(), source_document: `${doc} · ${b.sheet} baris ${b.row}`, notes: '' });
                 r.counts.budget_lines_revised++;
-                issue('info', `Pagu ${b.mak} (${b.source}, ${b.kind === 'dipa' ? 'DIPA' : 'Saldo Kas'}) direvisi ${formatRupiah(cur.pagu_terakhir)} → ${formatRupiah(b.amount)}.`);
+                issue('info', `Pagu ${b.mak} (${b.source}, ${b.kind === 'dipa' ? 'DIPA' : 'Saldo Kas'}) ditambah ${formatRupiah(cur.pagu_terakhir)} → ${formatRupiah(b.amount)}.`);
               }
             } else {
               // Baris baru ikut program baris lain dengan MAK sama (mis. PNBP SATRIA ikut SATRIA 1).
-              const same = await t.get<{ program_id: string; activity_id: string }>('SELECT program_id, activity_id FROM ppk_budget_lines WHERE fiscal_year_id = ? AND budget_account_id = ? AND is_active = 1',
+              const same = await t.get<{ program_id: string; activity_id: string; unit_id: string }>('SELECT program_id, activity_id, unit_id FROM ppk_budget_lines WHERE fiscal_year_id = ? AND budget_account_id = ? AND is_active = 1',
                 [o.fiscal_year_id, acc]);
-              id = (await createBudgetLine(t, actor, { fiscal_year_id: o.fiscal_year_id, unit_id: unit, program_id: same?.program_id ?? o.program_id, activity_id: same?.activity_id ?? act, budget_account_id: acc,
+              id = (await createBudgetLine(t, actor, { fiscal_year_id: o.fiscal_year_id, unit_id: same?.unit_id ?? await unitId(b.unit), program_id: same?.program_id ?? o.program_id,
+                activity_id: same?.activity_id ?? await activityId(b.mak), budget_account_id: acc,
                 output_detail: b.output_detail, funding_source_id: src, kind: b.kind, description: doc },
                 { amount: b.amount, effective_date: `${fy.year}-01-01`, source_document: `${doc} · ${b.sheet} baris ${b.row}`, notes: '' })).id;
               r.counts.budget_lines++;

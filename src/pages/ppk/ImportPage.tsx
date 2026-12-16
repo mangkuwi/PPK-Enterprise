@@ -20,7 +20,7 @@ const modeLabel = (m: Mode) => (m === 'rekap' ? 'Rekap PPK lama' : IMPORT_MODUL[
 
 const LEVEL_TONE = { galat: 'red', peringatan: 'amber', info: 'slate' } as const;
 const COUNTS: Array<[keyof PpkImportReport['counts'], string]> = [
-  ['budget_lines', 'Baris anggaran baru'], ['budget_lines_existing', 'Baris anggaran sudah ada'], ['budget_lines_revised', 'Pagu direvisi'], ['vendors', 'Penyedia baru'], ['vendors_existing', 'Penyedia sudah ada'],
+  ['budget_lines', 'Baris anggaran baru'], ['budget_lines_existing', 'Baris anggaran sudah ada'], ['budget_lines_revised', 'Pagu ditambah (DIPA)'], ['vendors', 'Penyedia baru'], ['vendors_existing', 'Penyedia sudah ada'],
   ['contracts', 'Kontrak baru'], ['contracts_existing', 'Kontrak sudah ada'], ['addendums', 'Addendum / PKS lanjutan'],
   ['bills_verified', 'Tagihan terverifikasi'], ['bills_draft', 'Tagihan draf (data belum lengkap)'], ['bills_failed', 'Tagihan gagal'], ['bills_existing', 'Tagihan sudah ada'],
   ['units', 'Unit baru'], ['activities', 'Kegiatan baru'], ['accounts', 'Akun MAK baru']

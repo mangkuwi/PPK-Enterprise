@@ -89,12 +89,12 @@ describe('impor ke database', () => {
     expect([n('ppk_bills'), n('ppk_vendors'), n('ppk_budget_lines')]).toEqual([bills, 2, 3]);
   });
 
-  it('rekap baru: pagu berubah = revisi, tambahan "(DIPA 8)" dijumlah, sumber "PNBP Sektor" = PNBP, tagihan baru di kontrak lama ditambah', async () => {
+  it('rekap baru: hanya penambahan pagu, pagu turun diabaikan, tambahan "(DIPA 8)" dijumlah, sumber "PNBP Sektor" = PNBP, tagihan baru di kontrak lama ditambah', async () => {
     await run(true);
     const bills = n('ppk_bills');
     const sum2: typeof summary = { name: 'SUMMARY', rows: [
       ['UNIT', 'MATA ANGGARAN', 'MAK', 'DETAIL RKA-KL', 'PAGU AWAL (DIPA 8)', 'SALDO KAS TAHAP 1'],
-      ['PPK 6', 'RM', MAK, DETAIL, 2_100_000_000, null],
+      ['PPK 6', 'RM', MAK, DETAIL, 1_900_000_000, null],
       ['PPK 6', 'BLU', MAK, DETAIL, 500_000_000, null],
       ['PPK 6', 'BLU (DIPA 8)', MAK, DETAIL, 40_000_000, null],
       ['PPK 6', 'BLU (DIPA 8)', MAK, DETAIL, 60_000_000, null],
@@ -105,10 +105,10 @@ describe('impor ke database', () => {
     const extra = row({ 'PERIODE TAGIHAN': 'JUNI', 'NILAI TAGIHAN': 70_000_000, 'NOMOR & TANGGAL INVOICE': 'INV-10 tanggal 1 Juli 2026', 'SUMBER DANA': 'PNBP Sektor', MAK });
     const sheet = detail(); sheet.rows.splice(7, 0, extra); // di bawah KTR-001 (masih ada sisa kontrak)
     const r = await run(true, [sum2, sheet]);
-    expect(r.counts).toMatchObject({ budget_lines: 1, budget_lines_existing: 3, budget_lines_revised: 2, contracts: 0, contracts_existing: 2, bills_existing: 5, bills_failed: 0 });
+    expect(r.counts).toMatchObject({ budget_lines: 1, budget_lines_existing: 3, budget_lines_revised: 1, contracts: 0, contracts_existing: 2, bills_existing: 5, bills_failed: 0 });
     expect(n('ppk_bills')).toBe(bills + 1);
     const lines = (await ppkReport(s, admin, fy, '2026-06')).lines;
-    expect(lines.map((l) => [l.source_code, l.kind, l.pagu]).sort()).toEqual([['BLU', 'dipa', 600_000_000], ['BLU', 'saldo_kas', 300_000_000], ['PNBP', 'dipa', 700_000_000], ['RM', 'dipa', 2_100_000_000]]);
+    expect(lines.map((l) => [l.source_code, l.kind, l.pagu]).sort()).toEqual([['BLU', 'dipa', 600_000_000], ['BLU', 'saldo_kas', 300_000_000], ['PNBP', 'dipa', 700_000_000], ['RM', 'dipa', 2_000_000_000]]);
     expect(lines.find((l) => l.source_code === 'PNBP')!.billed).toBe(70_000_000);
     expect((await run(true, [sum2, sheet])).counts).toMatchObject({ budget_lines: 0, budget_lines_revised: 0, bills_existing: 6, bills_verified: 0, bills_draft: 0 });
   });
