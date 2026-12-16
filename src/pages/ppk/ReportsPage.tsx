@@ -28,24 +28,55 @@ const progName = (p: string) => p || 'Belum terbebankan';
 /** Sisa (+) hijau, kurang (−) merah. */
 const Akhir = ({ n }: { n: number }) => <Num n={n} unit={1} className={n < 0 ? 'font-semibold text-red-700' : 'text-emerald-700'} />;
 
-const TONE = {
-  pagu: 'border-l-indigo-500 bg-indigo-50/60 text-indigo-700',
-  paid: 'border-l-sky-500 bg-sky-50/60 text-sky-700',
-  proses: 'border-l-orange-500 bg-orange-50/60 text-orange-700',
-  sisa: 'border-l-emerald-500 bg-emerald-50/60 text-emerald-700',
-  estimate: 'border-l-amber-500 bg-amber-50/60 text-amber-700',
-  prognosis: 'border-l-violet-500 bg-violet-50/60 text-violet-700',
-  short: 'border-l-red-500 bg-red-50/60 text-red-700',
-  muted: 'border-l-slate-400 bg-slate-50 text-slate-600'
-} as const;
 const SOURCE_TONE: Record<string, string> = { RM: 'bg-blue-100 text-blue-900', PNBP: 'bg-teal-100 text-teal-900', BLU: 'bg-fuchsia-100 text-fuchsia-900' };
+const PROGRAM_COLOR = ['#1d4ed8', '#0891b2', '#7c3aed', '#059669', '#d97706', '#db2777'];
 
-function Tile({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone: keyof typeof TONE }) {
-  return <Card className={cn('border-l-4 p-4', TONE[tone])}>
-    <div className="text-xs font-semibold uppercase tracking-wide">{label}</div>
-    <div className="mt-1 text-xl font-bold tabular-nums text-navy-900">{value}</div>
-    {hint && <div className="mt-1 text-xs text-slate-600">{hint}</div>}
+function Kpi({ label, value, hint, className }: { label: string; value: number; hint: React.ReactNode; className?: string }) {
+  return <Card className="p-4 xl:px-3.5">
+    <div className="text-xs uppercase tracking-wide text-slate-500">{label}</div>
+    <div className={cn('mt-1 text-lg font-semibold tabular-nums text-navy-900 [overflow-wrap:anywhere] xl:text-[15px] 2xl:text-lg', className)}>{rp(value)}</div>
+    <div className="mt-1 text-xs text-slate-500">{hint}</div>
   </Card>;
+}
+
+/** Bar penyerapan: realisasi (penuh), proses (pudar), estimasi (arsir), sisa (abu). */
+function UseBar({ p, color, tall }: { p: ReportTotal; color: string; tall?: boolean }) {
+  const max = Math.max(p.pagu, p.prognosis) || 1;
+  const w = (n: number) => `${(Math.max(n, 0) / max) * 100}%`;
+  return <div className={cn('flex overflow-hidden rounded-full bg-slate-100', tall ? 'h-3' : 'h-2.5')} aria-hidden>
+    <div style={{ width: w(p.paid), background: color }} />
+    <div style={{ width: w(p.proses), background: color, opacity: 0.45 }} />
+    <div style={{ width: w(p.estimate), background: `repeating-linear-gradient(45deg, ${color}66 0 4px, transparent 4px 8px)` }} />
+  </div>;
+}
+
+function ProgramCard({ p, color, until }: { p: ReportTotal; color: string; until: string }) {
+  const short = p.akhir < 0;
+  return <Card className="p-5">
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2 text-base font-semibold text-navy-900"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />{progName(p.program)}</div>
+      <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-semibold', short ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700')}>{short ? 'Kurang' : 'Aman'}</span>
+    </div>
+    <div className="my-3 flex flex-wrap items-baseline gap-x-3">
+      <span className="text-2xl font-semibold tabular-nums text-navy-900">{pct(p.prognosis, p.pagu)}</span>
+      <span className="text-sm text-slate-500">prognosis s.d. {until} dari pagu {rp(p.pagu)}</span>
+    </div>
+    <UseBar p={p} color={color} tall />
+    <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+      {([['Realisasi', p.paid, ''], ['Proses', p.proses, ''], ['Estimasi', p.estimate, ''], [short ? 'Kurang' : 'Sisa', p.akhir, short ? 'text-red-700' : 'text-emerald-700']] as const).map(([l, v, c]) =>
+        <div key={l}><div className="text-slate-500">{l}</div><div className={cn('text-sm font-semibold tabular-nums text-navy-900', c)}>{rp(v)}</div></div>)}
+    </div>
+  </Card>;
+}
+
+function Legend() {
+  const c = '#1d4ed8';
+  return <div className="flex flex-wrap gap-4 text-xs text-slate-600">
+    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: c }} />Realisasi</span>
+    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: c, opacity: 0.45 }} />Proses (belum dibayar)</span>
+    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm border border-blue-200" style={{ background: `repeating-linear-gradient(45deg, ${c}66 0 3px, transparent 3px 6px)` }} />Estimasi</span>
+    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm border border-slate-200 bg-slate-100" />Sisa</span>
+  </div>;
 }
 
 export default function ReportsPage() {
@@ -55,6 +86,7 @@ export default function ReportsPage() {
   const [picked, setCutoff] = useState('');
   const cutoff = picked.startsWith(String(year)) ? picked : year ? defaultCutoff(year) : '';
   const [showPlan, setShowPlan] = useState(false);
+  const [view, setView] = useState<'ringkas' | 'rincian'>('ringkas');
   const [ppt, setPpt] = useState(false);
   // Periode prognosis Januari s.d. bulan ini (keputusan pemilik 2026-12-08: Jan–Mar, Jan–Jun, Jan–Des, dll.).
   const [pickedUntil, setUntil] = useState('');
@@ -84,22 +116,29 @@ export default function ReportsPage() {
           <Select className="w-64" value={until} onChange={(e) => setUntil(e.target.value)} aria-label="Periode prognosis">
             {MONTH_LABEL.map((m, i) => { const v = `${year}-${String(i + 1).padStart(2, '0')}`; return <option key={v} value={v}>Prognosis Jan – {m} {year}</option>; })}
           </Select>
-          <Switch checked={showPlan} onChange={setShowPlan} label="Tampilkan RPD vs realisasi" />
+          <div className="flex rounded-md border border-slate-200 p-0.5" role="tablist" aria-label="Tampilan">
+            {([['ringkas', 'Ringkasan'], ['rincian', 'Rincian']] as const).map(([v, l]) => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}
+              className={cn('rounded px-3 py-1 text-sm', view === v ? 'bg-navy-800 text-white' : 'text-slate-600 hover:bg-slate-100')}>{l}</button>)}
+          </div>
+          {view === 'rincian' && <Switch checked={showPlan} onChange={setShowPlan} label="Tampilkan RPD vs realisasi" />}
         </div>
         {rep.error && <Empty>{rep.error}</Empty>}
         {r && !r.lines.length && <Empty>Belum ada baris anggaran untuk tahun ini.</Empty>}
         {r && t && !!r.lines.length && <>
-          <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <Tile tone="pagu" label="Pagu terakhir" value={rp(t.pagu)} hint={`${r.programs.filter((p) => p.program).length} program · ${r.lines.length} baris anggaran`} />
-            <Tile tone="paid" label="Realisasi (dibayar)" value={rp(t.paid)} hint={`Serapan ${pct(t.paid, t.pagu)} dari pagu`} />
-            <Tile tone="proses" label="Tagihan dalam proses" value={rp(t.proses)} hint={`${r.bills.draft} draf · ${r.bills.unpaid} terverifikasi belum dibayar`} />
-            <Tile tone="sisa" label="Sisa pagu saat ini" value={<span className={cn(t.sisa < 0 && 'text-red-700')}>{rp(t.sisa)}</span>} hint="Pagu − realisasi − tagihan dalam proses" />
-            <Tile tone="estimate" label={`Estimasi s.d. ${untilLabel}`} value={rp(t.estimate)} hint={t.lanjutan ? `Termasuk rencana lanjutan ${rp(t.lanjutan)}` : 'Dari kontrak aktif'} />
-            <Tile tone="prognosis" label={`Prognosis Jan – ${untilLabel}`} value={rp(t.prognosis)} hint="Realisasi + proses + estimasi" />
-            <Tile tone={t.akhir < 0 ? 'short' : 'sisa'} label={t.akhir < 0 ? `Kurang s.d. ${untilLabel}` : `Sisa s.d. ${untilLabel}`} value={<span className={cn(t.akhir < 0 && 'text-red-700')}>{rp(t.akhir)}</span>} hint="Pagu − prognosis" />
-            <Tile tone="muted" label="Belum dicatat dibayar" value={`${r.bills.unpaid} tagihan`} hint={`${rp(r.bills.unpaid_amount)} terverifikasi; catat di menu Tagihan`} />
+          <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <Kpi label="Pagu" value={t.pagu} className="text-slate-600" hint={`${r.programs.filter((p) => p.program).length} program · ${r.lines.length} baris anggaran`} />
+            <Kpi label="Realisasi" value={t.paid} hint={`${pct(t.paid, t.pagu)} dari pagu (dibayar)`} />
+            <Kpi label="Proses" value={t.proses} hint={`${r.bills.draft} draf · ${r.bills.unpaid} belum dicatat dibayar`} />
+            <Kpi label={`Prognosis s.d. ${untilLabel}`} value={t.prognosis} hint={`${pct(t.prognosis, t.pagu)} dari pagu${t.lanjutan ? ` · rencana lanjutan ${rp(t.lanjutan)}` : ''}`} />
+            <Kpi label={t.akhir < 0 ? `Kurang s.d. ${untilLabel}` : `Sisa s.d. ${untilLabel}`} value={t.akhir} className={t.akhir < 0 ? 'text-red-700' : 'text-emerald-700'} hint="Pagu − prognosis" />
           </div>
-
+          {view === 'ringkas' ? <>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold text-navy-900">Per program</h2><Legend /></div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              {r.programs.map((p, i) => <ProgramCard key={p.program || '-'} p={p} color={PROGRAM_COLOR[i % PROGRAM_COLOR.length]} until={untilLabel} />)}
+            </div>
+            {r.bills.unpaid > 0 && <p className="mt-4 text-xs text-slate-500">{r.bills.unpaid} tagihan terverifikasi ({rp(r.bills.unpaid_amount)}) belum dicatat dibayar; catat di menu Tagihan agar masuk realisasi.</p>}
+          </> : <>
           <Availability r={r} />
           {!!r.partial.length && <Partial r={r} />}
           <Summary r={r} />
@@ -107,6 +146,7 @@ export default function ReportsPage() {
           {showPlan && <Rpd r={r} />}
           {!!r.lanjutan.length && <Lanjutan r={r} />}
           {!!r.ending.length && <Ending r={r} />}
+          </>}
         </>}
       </PpkGate>
     </Page>
