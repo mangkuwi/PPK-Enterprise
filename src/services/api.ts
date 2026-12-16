@@ -335,8 +335,8 @@ export const api = {
       save: (id: string | null, version: number | null, values: BillInput) => call<Warned<Bill>>('ppk:bills:save', { id, version, values }),
       setStatus: (id: string, status: 'diverifikasi' | 'dibatalkan', reason = '') => call<Bill>('ppk:bills:setStatus', { id, status, reason }),
       addPayment: (bill_funding_id: string, payment: PaymentInput) => call<Warned<Bill>>('ppk:bills:addPayment', { bill_funding_id, payment }),
-      payVerified: (fiscal_year_id: string, fallback: { reference_number: string; payment_date: string } | null, commit: boolean) =>
-        call<{ rows: BulkPayRow[]; paid: number; skipped: number }>('ppk:bills:payVerified', { fiscal_year_id, fallback, commit }),
+      payVerified: (fiscal_year_id: string, fallback: { reference_number: string; payment_date: string } | null, commit: boolean, per_bill?: Record<string, { reference_number: string; payment_date: string }>) =>
+        call<{ rows: BulkPayRow[]; paid: number; skipped: number }>('ppk:bills:payVerified', { fiscal_year_id, fallback, commit, per_bill }),
       voidPayment: (id: string, reason: string) => call<Bill>('ppk:bills:voidPayment', { id, reason }),
       payments: (fiscal_year_id: string) => call<PaymentRow[]>('ppk:bills:payments', { fiscal_year_id }),
       /** Pilih ZIP/PDF paket tagihan lalu baca isinya (tanpa AI/OCR); null bila batal. */

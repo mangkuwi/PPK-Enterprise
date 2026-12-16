@@ -139,6 +139,16 @@ describe('impor ke database', () => {
     expect((await payVerifiedBills(s, admin, fy, null, true)).rows).toEqual([]);
   });
 
+  it('catat dibayar massal: referensi + tanggal per tagihan menang atas cadangan', async () => {
+    await run(true);
+    const pre = await payVerifiedBills(s, admin, fy, null, false);
+    const [a, b] = pre.rows.filter((r) => !r.from_spp);
+    const per = { [a.bill_id]: { reference_number: 'SP2D-9', payment_date: '2026-09-15' }, [b.bill_id]: { reference_number: '', payment_date: '2026-09-15' } };
+    const done = await payVerifiedBills(s, admin, fy, { reference_number: 'FO-1', payment_date: '2026-06-30' }, true, per);
+    expect(done.rows.find((r) => r.bill_id === a.bill_id)).toMatchObject({ reference_number: 'SP2D-9', payment_date: '2026-09-15' });
+    expect(done.rows.find((r) => r.bill_id === b.bill_id)).toMatchObject({ reference_number: 'FO-1', payment_date: '2026-06-30' });
+  });
+
   it('tagihan yang gagal tidak membatalkan sisa impor', async () => {
     const bad = row({ 'PERIODE TAGIHAN': 'JUNI', 'NILAI TAGIHAN': 10_000_000, 'NOMOR & TANGGAL INVOICE': 'INV-X tanggal 1 Juli 2026', 'SUMBER DANA': 'PNBP', MAK });
     const r = await run(true, [summary, detail([bad])]);
