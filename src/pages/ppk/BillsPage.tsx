@@ -452,7 +452,7 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
 function BulkPayDialog({ fiscalYearId, onClose, onDone }: { fiscalYearId: string; onClose: () => void; onDone: () => void }) {
   const { toast, confirm } = useFeedback();
   const [ref, setRef] = useState(''); const [day, setDay] = useState('');
-  const fb = ref.trim() && day ? { reference_number: ref, payment_date: day } : null;
+  const fb = day ? { reference_number: ref.trim() || 'Tanpa referensi', payment_date: day } : null;
   // Per tagihan tanpa SPP: beberapa tagihan bisa dibayar bersama (satu referensi/tanggal) saat anggaran baru tersedia.
   const [own, setOwn] = useState<Record<string, { reference_number: string; payment_date: string }>>({});
   const setRow = (id: string, k: 'reference_number' | 'payment_date', v: string) =>
@@ -460,7 +460,7 @@ function BulkPayDialog({ fiscalYearId, onClose, onDone }: { fiscalYearId: string
   const pre = useAsync(() => api.ppk.bills.payVerified(fiscalYearId, null, false), [fiscalYearId]);
   const p = pre.data;
   const eff = (r: BulkPayRow) => r.from_spp ? { reference_number: r.reference_number, payment_date: r.payment_date }
-    : own[r.bill_id]?.reference_number.trim() && own[r.bill_id]?.payment_date ? own[r.bill_id] : fb;
+    : own[r.bill_id]?.payment_date ? { ...own[r.bill_id], reference_number: own[r.bill_id].reference_number.trim() || 'Tanpa referensi' } : fb;
   const paid = p?.rows.filter((r) => eff(r)?.reference_number && eff(r)?.payment_date).length ?? 0;
   const [busy, setBusy] = useState(false);
   const commit = async () => {
@@ -479,7 +479,7 @@ function BulkPayDialog({ fiscalYearId, onClose, onDone }: { fiscalYearId: string
           <p className="mb-3 text-sm text-slate-700">{p.rows.length} tagihan terverifikasi belum dibayar, total {rp(p.rows.reduce((a, r) => a + r.amount, 0))}.
             {' '}{p.rows.length - noSpp} punya nomor SPP di catatan: referensi = nomor SPP (nomor SP2D menyusul), tanggal = tanggal SPP.</p>
           {noSpp > 0 && <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm">
-            <div className="mb-2 text-amber-900">{noSpp} tagihan tanpa SPP. Isi referensi dan tanggal bayar per tagihan di tabel (boleh sama untuk tagihan yang dibayar bersama), atau isi di sini untuk semua yang masih kosong. Yang tetap kosong dilewati.</div>
+            <div className="mb-2 text-amber-900">{noSpp} tagihan tanpa SPP. Isi tanggal bayar per tagihan di tabel (referensi boleh kosong; boleh sama untuk tagihan yang dibayar bersama), atau isi di sini untuk semua yang masih kosong. Yang tetap kosong dilewati.</div>
             <div className="flex flex-wrap gap-3">
               <Field label="Referensi untuk semua yang kosong"><Input className="w-72" value={ref} onChange={(e) => setRef(e.target.value)} maxLength={100} /></Field>
               <Field label="Tanggal bayar untuk semua yang kosong"><Input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
@@ -495,7 +495,7 @@ function BulkPayDialog({ fiscalYearId, onClose, onDone }: { fiscalYearId: string
                 <td className="px-2 py-1">{r.bill_number}</td><td className="px-2 py-1">{r.service_month}</td><td className="px-2 py-1">{r.contract_number}<div className="text-xs text-slate-500">{r.vendor_name}</div></td>
                 <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums">{rp(r.amount)}</td>
                 {r.from_spp ? <><td className="px-2 py-1">{r.reference_number}</td><td className="whitespace-nowrap px-2 py-1">{r.payment_date}</td></>
-                  : <><td className="px-2 py-1"><Input className="h-8 w-48" value={own[r.bill_id]?.reference_number ?? ''} placeholder={fb?.reference_number ?? 'dilewati'} maxLength={100}
+                  : <><td className="px-2 py-1"><Input className="h-8 w-48" value={own[r.bill_id]?.reference_number ?? ''} placeholder={own[r.bill_id]?.payment_date ? 'Tanpa referensi' : fb?.reference_number ?? 'dilewati'} maxLength={100}
                       aria-label={`Referensi ${r.bill_number}`} onChange={(ev) => setRow(r.bill_id, 'reference_number', ev.target.value)} /></td>
                     <td className="px-2 py-1"><Input className="h-8" type="date" value={own[r.bill_id]?.payment_date ?? ''} aria-label={`Tanggal bayar ${r.bill_number}`}
                       onChange={(ev) => setRow(r.bill_id, 'payment_date', ev.target.value)} />{!own[r.bill_id]?.payment_date && fb && <div className="text-xs text-slate-500">{fb.payment_date}</div>}</td></>}
