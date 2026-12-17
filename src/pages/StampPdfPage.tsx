@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Archive, Bold, Check, Undo2, Download, FileUp, ImagePlus, Minus, Move, PenLine, Plus, RotateCw, Square, Trash2, Type, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Archive, Bold, Check, Sparkles, Undo2, Download, FileUp, ImagePlus, Minus, Move, PenLine, Plus, RotateCw, Square, Trash2, Type, Upload, X } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Button } from '@/components/ui/button';
 import { Card, Empty, PageHeader } from '@/components/ui/card';
@@ -11,14 +11,18 @@ import { useActor } from '@/features/numbering/NumberingContext';
 import { useAsync } from '@/hooks/useAsync';
 import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
-import { applyPageOp, drawItems, LINE, paragraphAt, removalSafe, replaceParagraph, unchanged, stampedName, TEXT_PAD, type Item, type PageOp, type Frac, type TextRun } from '@shared/pdfStamp';
+import { newNumbers } from '@shared/pdfAi';
+import { applyPageOp, drawItems, LINE, paragraphAt, paragraphsOf, removalSafe, replaceParagraph, unchanged, stampedName, TEXT_PAD, type Item, type PageOp, type Frac, type TextRun } from '@shared/pdfStamp';
 
 /** Gambar di tampungan: spesimen pribadi (specimen_id), tampungan bersama (bank_id), atau gambar lain yang hanya ada di halaman ini. */
 interface Img { key: string; label: string; sub?: string; data_url: string; ratio: number; specimen_id?: string; bank_id?: string }
 type TextItem = Extract<Item, { kind: 'text' }>;
 /** PDF yang sedang dikerjakan (hanya di memori). wPt = lebar halaman tampil dalam poin; runs = tulisan asli yang bisa diklik. */
 interface Doc { name: string; bytes: Uint8Array; pages: { url: string; ratio: number; wPt: number; rot: number }[]; runs: TextRun[][]; changed: boolean }
-type Tool = 'ttd' | 'teks' | 'tutup';
+type Tool = 'ttd' | 'teks' | 'tutup' | 'ai';
+/** Usulan AI untuk satu paragraf; posisinya dicari ulang dari teks lama setiap PDF berubah. */
+interface Usulan { page: number; lama: string; baru: string; alasan: string; cek: string[] }
+const CHIPS = ['Ganti tanggal dan jam rapat menjadi ', 'Perbaiki ejaan dan tanda baca (PUEBI)', 'Rapikan bahasa agar sesuai naskah dinas', 'Periksa apakah hari dan tanggal sudah cocok'];
 const FONT_CSS = { times: '"Times New Roman", Times, "Liberation Serif", serif', helvetica: 'Arial, Helvetica, "Liberation Sans", sans-serif' };
 const SCALE = 1.5;
 
@@ -43,6 +47,10 @@ export default function StampPdfPage() {
   const [tool, setTool] = useState<Tool>('ttd');
   const [active, setActive] = useState<number | null>(null);
   const [drag, setDrag] = useState(false);
+  const [aiPage, setAiPage] = useState(0);
+  const [cmd, setCmd] = useState('');
+  const [usulan, setUsulan] = useState<Usulan[]>([]);
+  const agreed = useRef(false);
   const [undo, setUndo] = useState<{ bytes: Uint8Array; items: Item[] }[]>([]); // langkah sebelum paragraf diterapkan
   const used = useRef(new Map<string, Img>()); // gambar yang ditempel, tetap ada walau tampungan dimuat ulang
 
@@ -99,7 +107,7 @@ export default function StampPdfPage() {
   const openPdf = async (f?: File) => {
     if (!f) return;
     setBusy('Membuka PDF…');
-    try { await load(f.name, new Uint8Array(await readAs(f, 'readAsArrayBuffer')), false); setItems([]); setUndo([]); }
+    try { await load(f.name, new Uint8Array(await readAs(f, 'readAsArrayBuffer')), false); setItems([]); setUndo([]); setUsulan([]); setAiPage(0); }
     catch (e) { toast(`PDF tidak dapat dibuka: ${errMsg(e)}`, 'error'); }
     finally { setBusy(''); }
   };
@@ -130,6 +138,7 @@ export default function StampPdfPage() {
     // teks yang sudah ada (tidak aktif = tembus klik): ketuk untuk mengedit lagi
     const own = items.find((t) => t.kind === 'text' && t.page === page && fx >= t.x && fx <= t.x + t.w && fy >= t.y && fy <= t.y + t.h);
     if (own && tool === 'teks') return setActive(own.id);
+    if (tool === 'ai') return;
     const id = ++seq;
     if (tool === 'ttd') {
       if (!chosen) return toast('Pilih dulu tanda tangan dari tampungan.', 'info');
@@ -232,6 +241,42 @@ export default function StampPdfPage() {
     } catch (e) { toast(errMsg(e), 'error'); }
     finally { setBusy(''); }
   };
+  const paras = (p: number) => (doc ? paragraphsOf(doc.runs[p], doc.pages[p].wPt, doc.pages[p].wPt * doc.pages[p].ratio) : []);
+  const live = usulan.flatMap((u) => { const para = paras(u.page).find((p) => p.text === u.lama); return para ? [{ ...u, para }] : []; });
+  const askAi = async () => {
+    if (!doc || !cmd.trim()) return;
+    if (doc.pages[aiPage].rot) return toast('Halaman yang diputar belum bisa diedit dengan AI.', 'info');
+    const list = paras(aiPage).map((p, id) => ({ id, text: p.text }));
+    if (!list.length) return toast('Halaman ini tidak punya tulisan yang bisa dibaca (mungkin hasil scan).', 'info');
+    if (!agreed.current && !(await confirm({ title: 'Kirim teks ke layanan AI?', confirmLabel: 'Kirim',
+      message: `Teks halaman ${aiPage + 1} (bukan berkas PDF-nya) dikirim ke layanan AI di Pengaturan. Pada Gemini versi gratis, Google boleh memakai isinya untuk meningkatkan layanannya, jadi jangan kirim dokumen rahasia.` }))) return;
+    agreed.current = true;
+    setBusy('AI sedang membaca halaman…');
+    try {
+      const r = await api.ai.pdfEdit(cmd, list);
+      setUsulan(r.map((u) => ({ page: aiPage, lama: list[u.id].text, baru: u.baru, alasan: u.alasan, cek: newNumbers(list[u.id].text, cmd, u.baru) })));
+      if (!r.length) toast('AI tidak menemukan bagian yang perlu diubah.', 'info');
+    } catch (e) { toast(errMsg(e), 'error'); }
+    finally { setBusy(''); }
+  };
+  /** Terapkan usulan lewat mesin edit paragraf, dari bawah ke atas agar paragraf yang memanjang tidak menggeser paragraf berikutnya yang belum diterapkan. */
+  const applyAi = async (list: typeof live) => {
+    if (!doc || !list.length) return;
+    setBusy('Menerapkan usulan…');
+    try {
+      let bytes = doc.bytes; let fb = false; let of = false; let miss = 0;
+      for (const u of [...list].sort((a, b) => a.page - b.page || b.para.top - a.para.top)) {
+        const p = u.para;
+        const r = await bake(bytes, { id: 0, kind: 'text', page: u.page, ...p.box, text: u.baru, size: p.size, font: p.font, bold: p.bold, bg: true, para: p });
+        bytes = r.out; fb ||= r.fallback; of ||= r.overflow; miss += r.missing;
+      }
+      setUndo((x) => [...x, { bytes: doc.bytes, items }]);
+      await load(doc.name, bytes, true);
+      setUsulan((x) => x.filter((u) => !list.some((l) => l.page === u.page && l.lama === u.lama)));
+      tell(fb, of, miss);
+    } catch (e) { toast(errMsg(e), 'error'); }
+    finally { setBusy(''); }
+  };
   // seret file ke halaman: PDF = dibuka, gambar PNG/JPG = dipakai sebagai tanda tangan sekali pakai
   const drop = (e: React.DragEvent) => {
     e.preventDefault(); setDrag(false);
@@ -246,11 +291,12 @@ export default function StampPdfPage() {
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   });
   const canSave = !!doc && (items.length > 0 || doc.changed) && !busy;
-  const TOOLS: [Tool, string, typeof Type][] = [['ttd', 'Tanda tangan', PenLine], ['teks', 'Edit teks', Type], ['tutup', 'Kotak putih', Square]];
+  const TOOLS: [Tool, string, typeof Type][] = [['ttd', 'Tanda tangan', PenLine], ['teks', 'Edit teks', Type], ['tutup', 'Kotak putih', Square], ['ai', 'Asisten AI', Sparkles]];
   const HINT: Record<Tool, string> = {
     ttd: 'Ketuk lokasi di halaman untuk menempel tanda tangan yang dipilih.',
     teks: 'Ketuk tulisan di PDF untuk mengedit paragrafnya seperti di Word, lalu tekan Selesai. Ketuk area kosong untuk menambah teks baru.',
-    tutup: 'Ketuk untuk menaruh kotak putih yang menutup bagian PDF; tarik pojoknya untuk mengubah ukuran.'
+    tutup: 'Ketuk untuk menaruh kotak putih yang menutup bagian PDF; tarik pojoknya untuk mengubah ukuran.',
+    ai: 'Tulis perintah dengan bahasa biasa. AI hanya mengusulkan perubahan; Anda yang memilih mana yang diterapkan.'
   };
 
   return (
@@ -277,7 +323,7 @@ export default function StampPdfPage() {
           </Card>
           <Card className="space-y-3 p-4 text-sm">
             <div className="font-medium">2. Alat</div>
-            <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Alat">
+            <div className="grid grid-cols-4 gap-1" role="radiogroup" aria-label="Alat">
               {TOOLS.map(([k, label, Icon]) => (
                 <button key={k} type="button" role="radio" aria-checked={tool === k} onClick={() => setTool(k)}
                   className={cn('flex flex-col items-center gap-1 rounded-md border px-1 py-2 text-xs', tool === k ? 'border-navy-600 bg-navy-50 text-navy-900 ring-2 ring-navy-200' : 'hover:bg-muted')}>
@@ -288,6 +334,33 @@ export default function StampPdfPage() {
             <p className="text-xs text-muted-foreground">{HINT[tool]}</p>
             {tool === 'teks' && <p className="text-xs text-amber-700">Tulisan lama dihapus dari file. Paragraf disusun ulang selebar aslinya dan isi di bawahnya ikut bergeser bila barisnya bertambah atau berkurang. Huruf pengganti: Times/Arial standar. PDF hasil scan tidak punya tulisan yang bisa diklik.</p>}
           </Card>
+          {tool === 'ai' && <Card className="space-y-3 p-4 text-sm">
+            <div className="font-medium">3. Asisten AI</div>
+            {doc && doc.pages.length > 1 && <label className="flex items-center gap-2 text-xs">Halaman
+              <select className="h-8 rounded border px-1" value={aiPage} onChange={(e) => setAiPage(Number(e.target.value))}>{doc.pages.map((_, k) => <option key={k} value={k}>{k + 1}</option>)}</select></label>}
+            <label className="block text-xs font-medium" htmlFor="ai-cmd">Perintah</label>
+            <textarea id="ai-cmd" rows={3} value={cmd} onChange={(e) => setCmd(e.target.value)} maxLength={1000} placeholder="Mis. undur rapat ke Jumat, 19 Desember 2026 pukul 13.30 WIB"
+              className="w-full resize-none rounded-md border px-2 py-1.5 text-sm" />
+            <div className="flex flex-wrap gap-1">{CHIPS.map((c) => <button key={c} type="button" onClick={() => setCmd(c)} className="rounded-full border bg-muted/40 px-2 py-1 text-xs hover:bg-muted">{c.replace(/ menjadi $/, '')}</button>)}</div>
+            <Button onClick={() => void askAi()} disabled={!doc || !cmd.trim() || !!busy}><Sparkles size={14} /> Kirim ke AI</Button>
+            {!!live.length && <div className="space-y-2">
+              <div className="flex items-center justify-between"><span className="font-medium">{live.length} usulan</span>
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void applyAi(live)}>Terapkan semua</Button></div>
+              {live.map((u, k) => (
+                <div key={`${u.page}-${u.lama}`} className="space-y-1 rounded-md border bg-white p-2 text-xs">
+                  <div className="flex justify-between text-muted-foreground"><span>{k + 1}. {u.alasan || 'Usulan'}</span><span>Hal. {u.page + 1}</span></div>
+                  <p className="text-red-800 line-through decoration-red-700">{u.lama}</p>
+                  <p className="bg-green-50 text-green-900">{u.baru}</p>
+                  {!!u.cek.length && <p className="text-amber-700">Periksa angka baru: {u.cek.join(', ')}</p>}
+                  <div className="flex gap-1 pt-1">
+                    <Button size="sm" disabled={!!busy} onClick={() => void applyAi([u])}>Terapkan</Button>
+                    <Button size="sm" variant="outline" onClick={() => setUsulan((x) => x.filter((w) => !(w.page === u.page && w.lama === u.lama)))}>Lewati</Button>
+                  </div>
+                </div>
+              ))}
+            </div>}
+            <p className="text-xs text-muted-foreground">Hanya teks halaman yang dikirim, setelah Anda menekan Kirim. Atur layanan AI (Gemini gratis) di <Link className="underline" to="/settings">Pengaturan</Link>.</p>
+          </Card>}
           {tool === 'ttd' && <Card className="space-y-3 p-4 text-sm">
             <div className="font-medium">3. Tampungan tanda tangan</div>
             <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
@@ -335,6 +408,8 @@ export default function StampPdfPage() {
                 <img src={p.url} alt={`Halaman ${i + 1}`} className="pointer-events-none block h-auto w-full" draggable={false} />
                 {tool === 'teks' && doc.runs[i].map((t, k) => <span key={k} aria-hidden className="pointer-events-none absolute rounded-sm bg-sky-300/15 outline outline-1 outline-sky-400/40"
                   style={{ left: `${t.x * 100}%`, top: `${t.y * 100}%`, width: `${t.w * 100}%`, height: `${t.h * 100}%` }} />)}
+                {tool === 'ai' && live.filter((u) => u.page === i).map((u) => <span key={u.lama} aria-hidden className="pointer-events-none absolute rounded-sm bg-amber-200/30 outline outline-2 outline-amber-500"
+                  style={{ left: `${u.para.box.x * 100}%`, top: `${u.para.box.y * 100}%`, width: `${u.para.box.w * 100}%`, height: `${u.para.box.h * 100}%` }}><span className="absolute -left-6 top-0 grid h-5 w-5 place-items-center rounded-full bg-amber-500 text-[10px] font-bold text-white">{live.indexOf(u) + 1}</span></span>)}
                 {items.filter((s) => s.page === i).map((s) => s.kind === 'text'
                   ? <TextBox key={s.id} t={s} wPt={p.wPt} active={active === s.id} onFocus={() => setActive(s.id)} onDone={() => void finish(s.id)} onChange={(patch) => update(s.id, patch)} onRemove={() => remove(s.id)} />
                   : <Placed key={s.id} s={s} lock={s.kind === 'img'} onChange={(patch) => update(s.id, patch)} onRemove={() => remove(s.id)}>

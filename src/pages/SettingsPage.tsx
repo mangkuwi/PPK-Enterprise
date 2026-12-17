@@ -150,6 +150,10 @@ export default function SettingsPage() {
           <h2 className="font-semibold text-navy-900">Asisten AI (opsional)</h2>
           <p className="text-xs text-slate-500">Nonaktif secara bawaan. Seluruh fitur inti berjalan tanpa AI dan tanpa internet. Bila diaktifkan, teks <b>hanya</b> dikirim ke endpoint yang Anda isi di bawah, dan setiap pengiriman meminta persetujuan eksplisit. AI dilarang mengarang nomor surat, dasar hukum, nama/jabatan pejabat, tanggal, anggaran, atau informasi kontraktual.</p>
           <Switch checked={form.ai_enabled === 'true'} onChange={(v) => set('ai_enabled', String(v))} label="Aktifkan asisten AI" />
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+            <Button size="sm" variant="outline" onClick={() => { set('ai_endpoint', 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'); set('ai_model', 'gemini-3.8-flash'); }}>Isi untuk Gemini (gratis)</Button>
+            <span>Buat kunci API gratis di aistudio.google.com, tempel di bawah, lalu Simpan. Pada versi gratis Google boleh memakai teks yang dikirim untuk meningkatkan layanannya; jangan kirim dokumen rahasia.</span>
+          </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <Field label="Endpoint (chat completions, kompatibel OpenAI)" hint="Harus HTTPS (HTTP hanya untuk localhost)"><Input placeholder="https://…/v1/chat/completions" value={form.ai_endpoint ?? ''} onChange={(e) => set('ai_endpoint', e.target.value)} /></Field>
             <Field label="Model"><Input value={form.ai_model ?? ''} onChange={(e) => set('ai_model', e.target.value)} /></Field>

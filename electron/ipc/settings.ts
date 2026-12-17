@@ -7,6 +7,7 @@ import { getDb } from '../main/database';
 import { deleteSetting, getRawSetting, getSettings, setSettings } from '../main/repo';
 import { getMainWindow } from '../main/window';
 import { AI_ACTIONS, AI_SYSTEM_PROMPT, checkAiOutput } from '@shared/ai-guard';
+import { buildPdfAiPrompt, parsePdfAi, PDF_AI_SYSTEM } from '@shared/pdfAi';
 import { requireLocalAdmin } from '../main/ppk/server';
 import { BACKUP_PW_KEY } from '../main/backupKey';
 
@@ -88,4 +89,7 @@ export function registerSettingsHandlers() {
     const out = await aiComplete(AI_SYSTEM_PROMPT, `${AI_ACTIONS[action]}\n\n${text}`);
     return { text: out, warnings: checkAiOutput(text, out) };
   });
+  // Custom PDF: hanya teks paragraf + perintah yang dikirim; PDF tidak dikirim dan tidak disimpan.
+  handle('ai:pdfEdit', S.aiPdfEdit, async ({ instruction, paragraphs }) =>
+    parsePdfAi(await aiComplete(PDF_AI_SYSTEM, buildPdfAiPrompt(instruction, paragraphs)), paragraphs));
 }

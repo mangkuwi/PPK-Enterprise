@@ -100,6 +100,12 @@ export const settingsInput = z.record(z.string().max(3_000_000)).superRefine((v,
   }
 });
 
+export const aiPdfEdit = z.object({
+  instruction: z.string().trim().min(1, 'Tulis perintah untuk AI').max(1000),
+  paragraphs: z.array(z.object({ id: z.number().int().min(0), text: z.string().max(4000) })).min(1).max(300),
+  consent: z.literal(true, { errorMap: () => ({ message: 'Persetujuan pengiriman ke layanan AI diperlukan' }) })
+});
+
 export const aiRun = z.object({
   action: z.enum(Object.keys(AI_ACTIONS) as [keyof typeof AI_ACTIONS, ...Array<keyof typeof AI_ACTIONS>]),
   text: z.string().min(1).max(20000),

@@ -151,6 +151,13 @@ export function paragraphAt(runs: TextRun[], i: number, dw: number, dh: number):
   };
 }
 
+/** Semua paragraf halaman, urut dari atas (untuk Asisten AI). */
+export function paragraphsOf(runs: TextRun[], dw: number, dh: number): Para[] {
+  const seen = new Set<TextTarget>(); const out: Para[] = [];
+  runs.forEach((r, i) => { if (seen.has(r.pdf)) return; const p = paragraphAt(runs, i, dw, dh); p.targets.forEach((t) => seen.add(t)); out.push(p); });
+  return out.sort((a, b) => b.top - a.top || a.left - b.left);
+}
+
 /** Potong satu paragraf menjadi baris selebar `width` (baris pertama `first`), per kata seperti Word. */
 export function wrapText(text: string, width: number, first: number, measure: (s: string) => number): string[] {
   const out: string[] = []; let cur = '';

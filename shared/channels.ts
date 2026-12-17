@@ -39,6 +39,6 @@ export const CHANNELS = [
   'undangan:paraf', 'undangan:approve', 'undangan:ppkContacts', 'undangan:savePpkPhone', 'tandatangan:mine', 'tandatangan:upload', 'tandatangan:revoke', 'tandatangan:all', 'tandatangan:stamped', 'tandatangan:bank', 'tandatangan:bankAdd', 'tandatangan:bankArchive',
   'ba:list', 'ba:get', 'ba:save', 'ba:setStatus', 'ba:approve', 'ba:cancel', 'ba:duplicate', 'ba:preview', 'ba:importExcel',
   'zoom:status', 'zoom:configure', 'zoom:forget', 'zoom:test', 'zoom:create', 'sid:status', 'sid:configure', 'sid:forget', 'sid:test', 'sid:shorten',
-  'ai:run', 'web:status', 'web:set'
+  'ai:run', 'ai:pdfEdit', 'web:status', 'web:set'
 ] as const;
 export type Channel = (typeof CHANNELS)[number];

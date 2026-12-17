@@ -6,6 +6,7 @@ import type {
 import type { ValidationReport, VisualCompareResult } from '@shared/importer';
 import type { CompareView, DocxTemplateInfo, ImportReview, ImportSaveInput, ImportSummary } from '@shared/importer';
 import type { AiAction } from '@shared/ai-guard';
+import type { AiParagraph, AiProposal } from '@shared/pdfAi';
 import type { PpkAccess, PpkRole, PpkUserRow } from '@shared/ppk/access';
 import type { MasterKey, MasterRow } from '@shared/ppk/master';
 import type { PpkImportReport } from '@shared/ppk/import';
@@ -474,6 +475,7 @@ export const api = {
     shorten: (long_url: string, alias?: string) => call<{ short_url: string; alias_applied: boolean }>('sid:shorten', { long_url, alias })
   },
   ai: {
-    run: (action: AiAction, text: string) => call<{ text: string; warnings: string[] }>('ai:run', { action, text, consent: true })
+    run: (action: AiAction, text: string) => call<{ text: string; warnings: string[] }>('ai:run', { action, text, consent: true }),
+    pdfEdit: (instruction: string, paragraphs: AiParagraph[]) => call<AiProposal[]>('ai:pdfEdit', { instruction, paragraphs, consent: true })
   }
 };

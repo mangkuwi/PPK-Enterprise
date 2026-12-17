@@ -117,3 +117,15 @@ describe('Huruf asli PDF', () => {
     expect(r.font).toEqual(['TT4']);
   });
 });
+
+describe('Asisten AI Custom PDF', () => {
+  it('jawaban AI dibaca aman: pagar ```json, id asing/duplikat/tidak berubah dibuang; angka baru ditandai', async () => {
+    const { parsePdfAi, newNumbers, buildPdfAiPrompt } = await import('@shared/pdfAi');
+    const paras = [{ id: 0, text: 'Kamis, 12 November 2026' }, { id: 1, text: 'Agenda rapat' }];
+    expect(buildPdfAiPrompt('ganti', paras)).toContain('[1] Agenda rapat');
+    const out = '```json\n[{"id":0,"baru":"Jumat, 19 Desember 2026","alasan":"tanggal"},{"id":0,"baru":"x"},{"id":9,"baru":"y"},{"id":1,"baru":"Agenda rapat"}]\n```';
+    expect(parsePdfAi(out, paras)).toEqual([{ id: 0, baru: 'Jumat, 19 Desember 2026', alasan: 'tanggal' }]);
+    expect(() => parsePdfAi('maaf', paras)).toThrow(/tidak berisi/);
+    expect(newNumbers('Kamis, 12 November 2026', 'undur ke 19 Desember', 'Jumat, 19 Desember 2027')).toEqual(['2027']);
+  });
+});
