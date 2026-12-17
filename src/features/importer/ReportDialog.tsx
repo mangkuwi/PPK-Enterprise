@@ -26,6 +26,7 @@ export async function renderPages(data: string | Uint8Array, scale: number, runs
     const c = document.createElement('canvas');
     c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
     await page.render({ canvasContext: c.getContext('2d') as CanvasRenderingContext2D, viewport: vp, canvas: c }).promise;
+    c.dataset.rot = String(page.rotate); // dipakai Edit PDF: paragraf hanya pada halaman tanpa putaran
     out.push(c);
     if (runs) {
       const v1 = page.getViewport({ scale: 1 }); const tc = await page.getTextContent();
