@@ -5,7 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { PpkStore } from './store';
 import { ppkAudit } from './access';
-import { autoAgendaFromPdf, autoAgendaFromText, fileKind, MAX_FILE } from './inbox';
+import { autoAgendaFromPdf, autoAgendaFromText, fileKind, MAX_FILE, READABLE_INVITATION } from './inbox';
 import { SYSTEM_ACTOR } from '../numbering/audit';
 
 type GwFile = { id: string; filename: string; mime_type: string; size_bytes: number; sha256: string };
@@ -72,7 +72,7 @@ export async function saveIncoming(s: PpkStore, m: IncomingWa, ok: { content: Bu
     added = true;
   });
   if (!added) return null;
-  if (ok?.mime === 'application/pdf' && await autoAgendaFromPdf(s, SYSTEM_ACTOR, id)) return id;
+  if (ok && READABLE_INVITATION.includes(ok.mime) && await autoAgendaFromPdf(s, SYSTEM_ACTOR, id)) return id;
   await autoAgendaFromText(s, SYSTEM_ACTOR, id, m.text);
   return id;
 }

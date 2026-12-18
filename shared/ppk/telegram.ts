@@ -37,7 +37,9 @@ export function tgMessage(update: unknown): TgIncoming | null {
   const chat = (m.chat ?? {}) as Record<string, unknown>; const from = (m.from ?? {}) as Record<string, unknown>;
   const type = str(chat.type);
   if (!['private', 'group', 'supergroup'].includes(type) || from.is_bot === true) return null;
-  const d = m.document as Record<string, unknown> | undefined;
+  // Foto (bukan file) dikirim Telegram dalam beberapa ukuran; ambil yang terbesar untuk dibaca OCR.
+  const photo = Array.isArray(m.photo) ? m.photo[m.photo.length - 1] as Record<string, unknown> : undefined;
+  const d = (m.document as Record<string, unknown> | undefined) ?? (photo ? { ...photo, file_name: 'foto-undangan.jpg', mime_type: 'image/jpeg' } : undefined);
   const text = str(m.text) || str(m.caption);
   const start = type === 'private' ? /^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]{1,64}))?\s*$/.exec(str(m.text))?.[1] ?? (/^\/start\b/.test(str(m.text)) ? '' : null) : null;
   return {
