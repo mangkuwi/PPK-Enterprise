@@ -34,7 +34,7 @@ export function wahaMessage(ev: unknown): WahaIncoming | null {
   };
 }
 
-const DOC_TYPES = /^(application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|image\/jpeg|image\/png)$/;
+export const DOC_TYPES = /^(application\/pdf|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|image\/jpeg|image\/png)$/;
 /** Lampiran yang disimpan: PDF, DOC/DOCX, JPG, PNG (sama dengan unggah manual). Video/suara/stiker tidak diunduh. */
 export const isDocMedia = (m: WahaIncoming) => !!m.media && (DOC_TYPES.test(m.media.mimetype) || /\.pdf$/i.test(m.media.filename));
 /** Chat pribadi: semua pesan masuk Kotak Masuk. Grup: hanya PDF atau pesan berformat AGENDA PPK, agar obrolan grup tidak ikut. */

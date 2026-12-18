@@ -62,7 +62,7 @@ export async function fileContent(s: PpkStore, actor: Actor, fileId: string): Pr
 /** Detail satu pesan: teks asli, lampiran, agenda hasil, dan riwayat. */
 export async function getInvitation(s: PpkStore, actor: Actor, id: string): Promise<InvitationDetail> {
   await requirePpk(s, actor, 'read');
-  const i = await s.get<Omit<InvitationDetail, 'files' | 'agenda' | 'history' | 'file_count'>>(`SELECT id, source, sender_phone, sender_name, received_at, message_text, status, error_message,
+  const i = await s.get<Omit<InvitationDetail, 'files' | 'agenda' | 'history' | 'file_count'>>(`SELECT id, source, wa_message_id, sender_phone, sender_name, received_at, message_text, status, error_message,
     reject_reason, verified_by, verified_at, duplicate_of FROM ppk_invitations WHERE id = ?`, [id]);
   if (!i) throw new PpkError('NOT_FOUND', 'Pesan tidak ditemukan.');
   const files = await invitationFiles(s, actor, id);

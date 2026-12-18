@@ -14,7 +14,7 @@ const n = async (s: PpkStore, sql: string, p: Array<string | number> = []) => Nu
 export async function listInvitations(s: PpkStore, actor: Actor, f: { status?: InvitationStatus; category?: InboxCategory; limit?: number } = {}): Promise<InvitationRow[]> {
   await requirePpk(s, actor, 'read');
   const st = f.category ? INBOX_CATEGORY[f.category].statuses : f.status ? [f.status] : [];
-  return s.all<InvitationRow>(`SELECT i.id, i.source, i.sender_phone, i.sender_name, i.received_at, i.message_text, i.status, i.error_message,
+  return s.all<InvitationRow>(`SELECT i.id, i.source, i.wa_message_id, i.sender_phone, i.sender_name, i.received_at, i.message_text, i.status, i.error_message,
       (SELECT COUNT(*) FROM ppk_files f WHERE f.owner_type = 'undangan' AND f.owner_id = i.id) AS file_count
     FROM ppk_invitations i ${st.length ? `WHERE i.status IN (${st.map(() => '?').join(',')})` : ''} ORDER BY i.received_at DESC LIMIT ?`, [...st, f.limit ?? 200]);
 }

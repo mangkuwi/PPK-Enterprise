@@ -44,6 +44,8 @@ export type WebStatus = { enabled: boolean; running: boolean; port: number; urls
 export type GatewaySync = { at: string; ok: boolean; added: number; error: string };
 export type GatewayState = { url: string; has_key: boolean; last: GatewaySync | null };
 export type WaKantor = { available: boolean; status: string; me: { id: string; name: string } | null; error: string };
+export type TgStatus = { available: boolean; connected: boolean; username: string; since: string; groups: number; linked: number; last_message_at: string | null; webhook_error: string };
+export type TgTargets = { people: Array<{ id: string; name: string; role: string; linked: boolean }>; groups: Array<{ id: string; name: string }>; pdf: string | null };
 export type WaTargets = { people: Array<{ id: string; name: string; role: string; phone: string | null }>; groups: Array<{ id: string; name: string }>; pdf: string | null };
 
 declare global {
@@ -398,6 +400,16 @@ export const api = {
       logout: () => call<boolean>('ppk:wa:logout', {}),
       targets: (agenda_id: string) => call<WaTargets>('ppk:wa:targets', { agenda_id }),
       sendAgenda: (i: { agenda_id: string; text: string; user_ids: string[]; group_ids: string[]; attach_pdf: boolean }) => call<{ sent: number; failed: Array<{ label: string; error: string }> }>('ppk:wa:sendAgenda', i)
+    },
+    tg: {
+      status: () => call<TgStatus>('ppk:tg:status', {}),
+      configure: (token: string) => call<{ username: string }>('ppk:tg:configure', { token }),
+      disconnect: () => call<boolean>('ppk:tg:disconnect', {}),
+      linkCode: (user_id: string) => call<{ url: string; days: number }>('ppk:tg:linkCode', { user_id }),
+      links: () => call<Record<string, string>>('ppk:tg:links', {}),
+      unlink: (user_id: string) => call<boolean>('ppk:tg:unlink', { user_id }),
+      targets: (agenda_id: string) => call<TgTargets>('ppk:tg:targets', { agenda_id }),
+      sendAgenda: (i: { agenda_id: string; text: string; user_ids: string[]; group_ids: string[]; attach_pdf: boolean }) => call<{ sent: number; failed: Array<{ label: string; error: string }> }>('ppk:tg:sendAgenda', i)
     },
     tasks: {
       list: (include_old = false) => call<Task[]>('ppk:tasks:list', { include_old }),

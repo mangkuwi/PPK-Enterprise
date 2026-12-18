@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Archive, ArrowLeft, CalendarPlus, CheckCheck, ExternalLink, FileText, MessageCircle, Upload } from 'lucide-react';
+import { Archive, ArrowLeft, CalendarPlus, CheckCheck, ExternalLink, FileText, MessageCircle, Send, Upload } from 'lucide-react';
+import { isTelegramInbox } from '@shared/ppk/telegram';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -67,12 +68,12 @@ function Detail({ m, reload }: { m: InvitationDetail; reload: () => void }) {
       <Link to="/ppk/kotak-masuk" className="mb-3 inline-flex items-center gap-1 text-sm text-navy-600 hover:underline"><ArrowLeft size={14} /> Kotak Masuk</Link>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-navy-100 text-navy-800">{m.source === 'whatsapp' ? <MessageCircle size={18} /> : <Upload size={18} />}</div>
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-navy-100 text-navy-800">{isTelegramInbox(m.wa_message_id) ? <Send size={18} /> : m.source === 'whatsapp' ? <MessageCircle size={18} /> : <Upload size={18} />}</div>
           <div className="min-w-0">
             <h1 className="text-2xl font-bold text-navy-900">{m.sender_name || m.sender_phone || 'Unggah manual'}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
               <Badge tone={INVITATION_TONE[m.status]}>{INVITATION_STATUS_LABEL[m.status]}</Badge>
-              {m.source === 'whatsapp' ? <>WhatsApp{m.sender_phone && ` · +${m.sender_phone}`}</> : 'Unggah manual'} · diterima {formatDateTime(m.received_at)}
+              {isTelegramInbox(m.wa_message_id) ? 'Telegram' : m.source === 'whatsapp' ? <>WhatsApp{m.sender_phone && ` · +${m.sender_phone}`}</> : 'Unggah manual'} · diterima {formatDateTime(m.received_at)}
             </div>
           </div>
         </div>

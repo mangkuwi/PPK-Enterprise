@@ -60,7 +60,7 @@ export const INVITATION_STATUS_LABEL: Record<InvitationStatus, string> = {
   gagal: 'Gagal diproses', ditolak: 'Selesai tanpa agenda', diarsipkan: 'Diarsipkan'
 };
 export interface InvitationRow {
-  id: string; source: 'whatsapp' | 'unggah'; sender_phone: string; sender_name: string; received_at: string;
+  id: string; source: 'whatsapp' | 'unggah'; wa_message_id?: string | null; sender_phone: string; sender_name: string; received_at: string;
   message_text: string; status: InvitationStatus; error_message: string; file_count: number;
 }
 

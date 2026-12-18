@@ -161,6 +161,10 @@ Kontainer `waha` ikut menyala bersama aplikasi. Port-nya tidak terbuka ke intern
 nomor dan memakainya: [WHATSAPP.md](WHATSAPP.md). Sesi login WhatsApp tersimpan di volume `waha-sessions`. Untuk
 mengganti nomor, tekan **Putuskan** di Kotak Masuk WhatsApp, lalu hubungkan nomor baru.
 
+## Bot Telegram (gratis, tanpa nomor HP)
+Tidak butuh kontainer tambahan. Telegram mengirim pesan ke `https://<DOMAIN>/api/tg/masuk` (alamat diambil dari
+`DOMAIN` lewat `PPK_PUBLIC_URL`). Token bot disimpan terenkripsi di database aplikasi. Cara memakai: [WHATSAPP.md](WHATSAPP.md).
+
 ## Gateway WhatsApp (opsional)
 
 1. Isi bagian Gateway di `.env` (`GATEWAY_DB_PASSWORD` dan `GATEWAY_API_KEY` buat dengan `openssl rand -hex 32`;

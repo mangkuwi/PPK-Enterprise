@@ -160,6 +160,12 @@ function AccountsTab({ canAdmin }: { canAdmin: boolean }) {
   const [name, setName] = useState(''); const [pw, setPw] = useState(''); const [role, setRole] = useState<PpkRole>('staf');
   const [resetFor, setResetFor] = useState<string | null>(null); const [newPw, setNewPw] = useState('');
   const [phoneFor, setPhoneFor] = useState<string | null>(null); const [phone, setPhone] = useState('');
+  const tg = useAsync(() => api.ppk.tg.status().then((st) => st.connected ? api.ppk.tg.links() : null).catch(() => null), []);
+  const [tgLink, setTgLink] = useState<{ user_id: string; url: string } | null>(null);
+  const linkTg = async (id: string) => {
+    try { const r = await api.ppk.tg.linkCode(id); setTgLink({ user_id: id, url: r.url }); await navigator.clipboard?.writeText(r.url).catch(() => undefined); toast(`Tautan disalin (berlaku ${r.days} hari, sekali pakai). Kirim ke staf; staf membukanya lalu menekan Start.`, 'success'); }
+    catch (e) { toast(errMsg(e), 'error'); }
+  };
   const roles = PPK_ROLES.filter((r) => canAdmin || r !== 'admin');
   const act = async (f: () => Promise<unknown>, ok: string) => { try { await f(); toast(ok, 'success'); users.reload(); return true; } catch (e) { toast(errMsg(e), 'error'); return false; } };
   const create = async (e: React.FormEvent) => {
@@ -185,7 +191,7 @@ function AccountsTab({ canAdmin }: { canAdmin: boolean }) {
       {!!users.data?.length && (
         <Card className="overflow-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Pengguna</th><th className="px-3 py-2 text-left">Peran PPK</th><th className="px-3 py-2 text-left">WhatsApp</th><th className="px-3 py-2 text-left">Kata sandi</th><th className="px-3 py-2 text-left">Status</th><th className="px-3 py-2 text-right">Tindakan</th></tr></thead>
+            <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Pengguna</th><th className="px-3 py-2 text-left">Peran PPK</th><th className="px-3 py-2 text-left">WhatsApp</th>{tg.data && <th className="px-3 py-2 text-left">Telegram</th>}<th className="px-3 py-2 text-left">Kata sandi</th><th className="px-3 py-2 text-left">Status</th><th className="px-3 py-2 text-right">Tindakan</th></tr></thead>
             <tbody>{users.data.map((u) => {
               const self = u.id === access?.user_id;
               const locked = !canAdmin && (u.app_role === 'admin' || u.ppk_role === 'admin');
@@ -201,6 +207,10 @@ function AccountsTab({ canAdmin }: { canAdmin: boolean }) {
                       <Button size="sm" variant="ghost" onClick={() => setPhoneFor(null)}>Batal</Button></div>
                     : <button type="button" className="text-left underline decoration-dotted disabled:no-underline" disabled={locked} title={locked ? undefined : 'Ubah nomor WhatsApp'} onClick={() => { setPhoneFor(u.id); setPhone(u.phone ? formatWaPhone(u.phone) : ''); }}>
                       {u.phone ? formatWaPhone(u.phone) : <span className="text-slate-400">{locked ? '–' : 'Isi nomor'}</span>}</button>}</td>
+                  {tg.data && <td className="px-3 py-2">{tg.data[u.id] ? <span className="flex items-center gap-1"><Badge tone="green">Terhubung</Badge>{!locked && <Button size="sm" variant="ghost" onClick={() => void act(() => api.ppk.tg.unlink(u.id).then(() => tg.reload()), 'Tautan Telegram dilepas.')}>Lepas</Button>}</span>
+                    : locked || !u.is_active ? <span className="text-slate-400">–</span>
+                    : tgLink?.user_id === u.id ? <Input readOnly className="w-56 text-xs" aria-label={`Tautan Telegram ${u.name}`} value={tgLink.url} onFocus={(e) => e.currentTarget.select()} />
+                    : <Button size="sm" variant="outline" onClick={() => void linkTg(u.id)}>Tautkan Telegram</Button>}</td>}
                   <td className="px-3 py-2">{u.has_pin ? <Badge tone="green">Ada</Badge> : <Badge tone="amber">Belum, tidak bisa masuk</Badge>}</td>
                   <td className="px-3 py-2">{u.is_active ? 'Aktif' : <Badge>Nonaktif</Badge>}</td>
                   <td className="px-3 py-2 text-right">{!locked && !self && <div className="flex flex-wrap items-center justify-end gap-2">

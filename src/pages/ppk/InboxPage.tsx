@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarPlus, ClipboardPaste, Eye, FileUp, MessageCircle, Paperclip, QrCode, RefreshCw, Settings2, Unplug, Upload } from 'lucide-react';
+import { CalendarPlus, ClipboardPaste, Eye, FileUp, MessageCircle, Paperclip, QrCode, RefreshCw, Send, Settings2, Unplug, Upload } from 'lucide-react';
 import { Input, Textarea } from '@/components/ui/form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -12,7 +12,8 @@ import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
 import { useAsync } from '@/hooks/useAsync';
 import { PpkGate } from '@/features/ppk/PpkGate';
-import { api, type WaKantor } from '@/services/api';
+import { api, type TgStatus, type WaKantor } from '@/services/api';
+import { isTelegramInbox } from '@shared/ppk/telegram';
 import { cn, formatDateTime } from '@/lib/utils';
 import { INBOX_CATEGORY, INVITATION_STATUS_LABEL, type InboxCategory, type InvitationStatus } from '@shared/ppk/agenda';
 
@@ -91,6 +92,53 @@ function WaKantorPanel({ st, admin, reload }: { st: WaKantor; admin: boolean; re
   );
 }
 
+/**
+ * Bot Telegram kantor (resmi, gratis, tanpa nomor HP). Administrator membuat bot di @BotFather lalu menempel tokennya;
+ * server memasang webhook sendiri. Hanya tersedia di server VPS (butuh alamat HTTPS publik).
+ */
+function TelegramPanel({ st, admin, reload }: { st: TgStatus; admin: boolean; reload: () => void }) {
+  const { toast, confirm } = useFeedback();
+  const [edit, setEdit] = useState(false); const [token, setToken] = useState(''); const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { const r = await api.ppk.tg.configure(token); toast(`Bot @${r.username} terhubung.`, 'success'); setToken(''); setEdit(false); reload(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+  };
+  const disconnect = async () => {
+    if (!await confirm({ title: 'Putuskan bot Telegram?', destructive: true, confirmLabel: 'Putuskan', message: 'Pesan ke bot tidak akan masuk lagi sampai token disimpan ulang. Pesan yang sudah masuk dan tautan akun staf tetap tersimpan.' })) return;
+    setBusy(true); try { await api.ppk.tg.disconnect(); toast('Bot Telegram diputuskan.', 'success'); reload(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+  };
+  if (!st.connected && !admin) return null;
+  return (
+    <div className={cn('mb-3 rounded-md border p-3 text-sm', st.connected && !st.webhook_error ? 'border-sky-300 bg-sky-50 text-sky-900' : 'border-amber-300 bg-amber-50 text-amber-900')} role="status">
+      <div className="flex flex-wrap items-center gap-2">
+        <Send size={16} className="shrink-0" aria-hidden />
+        <div className="min-w-0 flex-1">
+          {st.connected ? <>Telegram kantor terhubung: <b>@{st.username}</b>{st.since && ` · aktif sejak ${formatDateTime(st.since)}`}. Teruskan PDF undangan atau pesan AGENDA PPK ke bot; di grup yang berisi bot, hanya PDF dan pesan AGENDA PPK yang diambil.
+            {' '}Grup terdaftar: {st.groups} · staf tertaut: {st.linked}{st.last_message_at && ` · pesan terakhir ${formatDateTime(st.last_message_at)}`}.
+            {st.webhook_error && <div className="mt-1 text-red-700">Telegram melaporkan: {st.webhook_error}</div>}</>
+            : <>Telegram kantor belum terhubung. Bot Telegram resmi gratis dan tidak butuh nomor HP baru.</>}
+        </div>
+        {admin && !edit && st.available && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEdit(true)}><Settings2 size={14} /> {st.connected ? 'Ganti token' : 'Hubungkan bot'}</Button>}
+        {admin && st.connected && <Button size="sm" variant="ghost" disabled={busy} onClick={disconnect}><Unplug size={14} /> Putuskan</Button>}
+      </div>
+      {admin && !st.available && !st.connected && <p className="mt-1 text-xs">Bot hanya bisa dihubungkan dari aplikasi di server VPS (alamat HTTPS publik).</p>}
+      {edit && <div className="mt-3 space-y-2">
+        <ol className="list-decimal space-y-0.5 pl-5 text-xs">
+          <li>Buka Telegram, cari <b>@BotFather</b>, ketik <code>/newbot</code>.</li>
+          <li>Beri nama, mis. <i>PPK Bakti Satelit</i>, dan username yang berakhiran <code>_bot</code>.</li>
+          <li>Salin token dari BotFather dan tempel di bawah. Agar bot bisa membaca PDF di grup, ketik <code>/setprivacy</code> di BotFather → pilih bot → <b>Disable</b>.</li>
+        </ol>
+        <div className="flex flex-wrap gap-2">
+          <Input className="min-w-0 flex-1 font-mono" type="password" autoComplete="off" aria-label="Token bot Telegram" placeholder="7412345678:AAH…" value={token} onChange={(e) => setToken(e.target.value)} />
+          <Button size="sm" disabled={busy || !token.trim()} onClick={save}>Uji dan simpan</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setEdit(false); setToken(''); }}>Batal</Button>
+        </div>
+        <p className="text-xs">Token disimpan terenkripsi di server dan tidak pernah ditampilkan lagi.</p>
+      </div>}
+    </div>
+  );
+}
+
 /** Tempel pesan yang disalin dari WhatsApp: format AGENDA PPK langsung mengisi formulir agenda (tanpa nomor kantor). */
 function PasteDialog({ onDraft }: { onDraft: (d: ReturnType<typeof agendaFromMessage>) => void }) {
   const [text, setText] = useState('');
@@ -117,15 +165,17 @@ export default function InboxPage() {
   const [form, setForm] = useState<ReturnType<typeof agendaFromMessage> | null>(null);
   const upload = useUploadInvitation(setForm, list.reload);
   const wa = useAsync(() => api.ppk.wa.status(), []);
+  const tg = useAsync(() => api.ppk.tg.status(), []);
   const [paste, setPaste] = useState(false);
   const waOn = wa.data?.status === 'WORKING';
-  useEffect(() => { if (!waOn) return; const t = setInterval(list.reload, 30_000); return () => clearInterval(t); }, [waOn, list.reload]); // pesan WhatsApp baru tampil sendiri
+  useEffect(() => { if (!waOn && !tg.data?.connected) return; const t = setInterval(list.reload, 30_000); return () => clearInterval(t); }, [waOn, tg.data?.connected, list.reload]); // pesan WhatsApp/Telegram baru tampil sendiri
   return (
     <Page>
       <PpkGate>
-        <PageHeader title="Kotak Masuk WhatsApp" subtitle="Undangan yang diteruskan staf ke nomor WhatsApp kantor, pesan yang ditempel, dan undangan yang diunggah manual."
+        <PageHeader title="Kotak Masuk WhatsApp" subtitle="Undangan yang diteruskan staf ke nomor WhatsApp kantor atau bot Telegram, pesan yang ditempel, dan undangan yang diunggah manual."
           actions={can('write') && <><Button variant="outline" onClick={() => setPaste(true)}><ClipboardPaste size={16} /> Tempel pesan WhatsApp</Button><Button variant="outline" onClick={upload}><FileUp size={16} /> Unggah surat undangan</Button></>} />
         {wa.data && (wa.data.available || wa.data.error) ? <WaKantorPanel st={wa.data} admin={can('roles')} reload={() => { wa.reload(); list.reload(); }} /> : (wa.data || wa.error) && <GatewayPanel admin={can('roles')} onSynced={list.reload} />}
+        {tg.data && <TelegramPanel st={tg.data} admin={can('roles')} reload={() => { tg.reload(); list.reload(); }} />}
         <div className="mb-4 flex flex-wrap gap-1" role="tablist" aria-label="Kategori pesan">
           {([['', 'Semua', undefined], ...CATEGORIES.map(([k, c]) => [k, c.label, c.statuses])] as Array<[InboxCategory | '', string, InvitationStatus[] | undefined]>).map(([v, l, st]) => (
             <button key={v || 'semua'} role="tab" aria-selected={cat === v} onClick={() => setQ(v ? { kategori: v } : {})}
@@ -136,9 +186,9 @@ export default function InboxPage() {
         {list.data && !list.data.length && <Empty>Tidak ada pesan{cat ? ` di "${INBOX_CATEGORY[cat].label}"` : ''}.</Empty>}
         <div className="space-y-2">{list.data?.map((i) => (
           <Card key={i.id} className="flex flex-wrap items-start gap-3 p-3 text-sm">
-            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy-100 text-navy-800">{i.source === 'whatsapp' ? <MessageCircle size={16} /> : <Upload size={16} />}</div>
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy-100 text-navy-800">{isTelegramInbox(i.wa_message_id) ? <Send size={16} aria-label="Telegram" /> : i.source === 'whatsapp' ? <MessageCircle size={16} aria-label="WhatsApp" /> : <Upload size={16} aria-label="Unggah manual" />}</div>
             <div className="min-w-0 flex-1">
-              <Link to={`/ppk/kotak-masuk/${i.id}`} className="font-medium text-navy-900 hover:underline">{i.sender_name || i.sender_phone || 'Unggah manual'}</Link>
+              <Link to={`/ppk/kotak-masuk/${i.id}`} className="font-medium text-navy-900 hover:underline">{i.sender_name || i.sender_phone || 'Unggah manual'}</Link>{isTelegramInbox(i.wa_message_id) && <Badge tone="navy" className="ml-2">Telegram</Badge>}
               <div className="text-xs text-slate-500">Diterima {formatDateTime(i.received_at)}{i.file_count > 0 && <> · <Paperclip size={11} className="inline" /> {i.file_count} lampiran</>}</div>
               {i.message_text && <div className="mt-1 line-clamp-2 whitespace-pre-line text-slate-700">{i.message_text}</div>}
               {parseAgendaMessage(i.message_text) && <Badge tone="green" className="mt-1">Format AGENDA PPK</Badge>}
