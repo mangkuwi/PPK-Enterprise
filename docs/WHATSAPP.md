@@ -33,6 +33,9 @@ Bot Telegram resmi (Bot API) tidak butuh nomor HP baru dan tidak berisiko diblok
 5. Tambahkan bot ke grup kantor: di grup, bot hanya mengambil PDF dan pesan AGENDA PPK.
 6. Di halaman agenda, **Kirim ke Telegram** mengirim pesan (dan PDF undangan) ke PIC, staf ikut yang sudah menautkan Telegram, dan grup yang berisi bot.
 
+PDF hasil scan (tanpa teks) dibaca dengan OCR Tesseract yang berjalan di server VPS sendiri (gratis, tanpa AI); hasilnya tetap
+agenda "Perlu verifikasi". Di aplikasi desktop tanpa Tesseract, PDF scan tetap diisi manual.
+
 Batas: unduhan lampiran dari bot maksimal 20 MB (aturan Bot API). Tautan staf, kode, dan daftar grup disimpan di tabel
 pengaturan (tanpa migrasi).
 

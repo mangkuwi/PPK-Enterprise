@@ -114,7 +114,9 @@ export function textLines(boxes: Array<{ str: string; x: number; y: number; w: n
 }
 
 const DATE_WORD = /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/; const DATE_NUM = /\b\d{1,2}[-/.]\d{1,2}[-/.]\d{4}\b/;
-const dateIn = (v: string) => { const m = DATE_WORD.exec(v) ?? DATE_NUM.exec(v); return m ? strictDate(m[0]) : null; };
+// Rentang "17 s.d. 19 Desember 2026" / "17-19 Desember 2026": agenda dimulai di tanggal pertama.
+const firstOfRange = (v: string) => v.replace(/\b(\d{1,2})\s*(?:s\.?\s*d\.?|sampai(?:\s+dengan)?|[-–])\s*\d{1,2}(\s+[A-Za-z]+\s+\d{4})/i, '$1$2');
+const dateIn = (v: string) => { const t = firstOfRange(v); const m = DATE_WORD.exec(t) ?? DATE_NUM.exec(t); return m ? strictDate(m[0]) : null; };
 const URL_IN = /https?:\/\/[^\s]*(zoom\.us|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com)[^\s]*/i;
 // Nilai label Tautan boleh tanpa https:// (mis. "s.kemenkeu.go.id/Rapat"); hanya bentuk domain/jalur yang diterima.
 const linkOf = (v: string) => /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S+$/i.test(v) ? (/^https?:\/\//i.test(v) ? v : `https://${v}`) : URL_IN.exec(v)?.[0] ?? '';

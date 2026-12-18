@@ -6,6 +6,7 @@ import { PpkError, ppkAudit, requirePpk } from './access';
 import { text } from './validate';
 import { createDraftAgenda } from './agenda';
 import { extractMetrics } from '../pdf-metrics';
+import { ocrPdfLines } from './ocr';
 import { parseAgendaMessage, parseInvitationText, textLines, type AgendaMessage } from '@shared/ppk/agendaMessage';
 
 export const MAX_FILE = 20 * 1024 * 1024;
@@ -129,7 +130,10 @@ async function readPdf(s: PpkStore, invitationId: string): Promise<AgendaMessage
   if (!f) return null;
   try {
     const pages = await extractMetrics(new Uint8Array(f.content));
-    return parseInvitationText(textLines(pages.flatMap((p) => p.text.map((t) => ({ ...t, page: p.page })))), f.filename);
+    const lines = textLines(pages.flatMap((p) => p.text.map((t) => ({ ...t, page: p.page }))));
+    if (lines.length) return parseInvitationText(lines, f.filename);
+    const ocr = await ocrPdfLines(Buffer.from(f.content)); // PDF hasil scan (tanpa teks): OCR lokal bila terpasang di server
+    return ocr ? parseInvitationText(ocr, f.filename) : null;
   } catch (e) { console.warn('PDF undangan tidak terbaca:', e); return null; } // PDF rusak/terkunci: staf mengisi manual
 }
 
