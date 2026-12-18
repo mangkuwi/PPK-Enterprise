@@ -110,6 +110,6 @@ export async function receiveWaha(s: PpkStore, c: WahaConf, ev: unknown): Promis
     } catch (e) { error = `Lampiran tidak tersimpan: ${e instanceof Error ? e.message : String(e)}`; }
   }
   const phone = chatDigits(m.sender);
-  return saveIncoming(s, { wa_message_id: m.wa_message_id, from_phone: phone || m.sender.split('@')[0], sender_name: (m.sender_name || (phone ? `+${phone}` : 'WhatsApp')) + (m.is_group ? ' (grup)' : ''),
+  return !!await saveIncoming(s, { wa_message_id: m.wa_message_id, from_phone: phone || m.sender.split('@')[0], sender_name: (m.sender_name || (phone ? `+${phone}` : 'WhatsApp')) + (m.is_group ? ' (grup)' : ''),
     text: m.text, received_at: m.received_at, file_name: doc ? (doc.filename || 'lampiran').slice(0, 255) : null }, file, error);
 }

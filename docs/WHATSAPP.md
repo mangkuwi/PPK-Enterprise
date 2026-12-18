@@ -20,6 +20,22 @@ dan grup, lalu ubah pesan bila perlu. PDF undangan bisa ikut dilampirkan.
 **Risiko:** jalur ini tidak resmi, seperti WhatsApp Web. WhatsApp bisa memblokir nomor yang mengirim ke banyak orang
 yang belum pernah chat dengannya. Kirim hanya ke staf dan grup kantor.
 
+## Bot Telegram kantor (gratis, resmi, hanya di VPS)
+Bot Telegram resmi (Bot API) tidak butuh nomor HP baru dan tidak berisiko diblokir.
+
+1. Administrator: di Telegram cari **@BotFather**, ketik `/newbot`, beri nama dan username berakhiran `_bot`.
+   Agar bot bisa membaca PDF di grup, ketik `/setprivacy` → pilih bot → **Disable**.
+2. Di Kotak Masuk WhatsApp → **Hubungkan bot** → tempel token → **Uji dan simpan**. Aplikasi memasang webhook sendiri.
+3. Setiap staf: di *Pengaturan PPK → Akun Staf* tekan **Tautkan Telegram**. Tautan (sekali pakai, 7 hari) tersalin;
+   kirim ke staf, staf membukanya lalu menekan **Start**. Aturan Telegram: bot hanya bisa mengirim ke orang yang sudah menekan Start.
+4. Staf meneruskan PDF undangan atau pesan AGENDA PPK ke bot. Pesan masuk Kotak Masuk (berlabel Telegram); yang terbaca
+   jadi agenda "Perlu verifikasi", dan bot membalas dengan ringkasan agenda serta tautannya.
+5. Tambahkan bot ke grup kantor: di grup, bot hanya mengambil PDF dan pesan AGENDA PPK.
+6. Di halaman agenda, **Kirim ke Telegram** mengirim pesan (dan PDF undangan) ke PIC, staf ikut yang sudah menautkan Telegram, dan grup yang berisi bot.
+
+Batas: unduhan lampiran dari bot maksimal 20 MB (aturan Bot API). Tautan staf, kode, dan daftar grup disimpan di tabel
+pengaturan (tanpa migrasi).
+
 
 ## Mode bawaan: WhatsApp Desktop / Web
 1. Simpan surat, lalu tekan **Kirim via WhatsApp**. PDF dibuat di `<data aplikasi>/kirim-whatsapp/` (dihapus otomatis setelah 30 hari).

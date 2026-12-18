@@ -26,6 +26,7 @@ services:
       PPK_BACKUP_PASSWORD: ${PPK_BACKUP_PASSWORD:-}
       PPK_SECRET_KEY: ${PPK_SECRET_KEY:-}
       WAHA_URL: http://127.0.0.1:3000
+      PPK_PUBLIC_URL: https://${DOMAIN}
       WAHA_API_KEY: ${WAHA_API_KEY:-${PPK_SECRET_KEY:-}}
     volumes:
       - ppk-data:/data

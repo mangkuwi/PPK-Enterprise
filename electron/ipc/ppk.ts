@@ -37,6 +37,7 @@ import { peekPpkActor, ppkActor, ppkStore } from '../main/ppk/server';
 import { registerPpkServerHandlers } from './ppkServer';
 import { registerPpkGatewayHandlers } from './ppkGateway';
 import { registerWahaHandlers } from './waha';
+import { registerTelegramHandlers } from './telegram';
 import { listPpkUsers, ppkAccess, requirePpk, setPpkRole } from '../main/ppk/access';
 import { listMaster, listTaxRates, saveMaster } from '../main/ppk/master';
 import { VENDOR_EXPORT_HEADER, createVendor, getVendor, listVendors, setVendorStatus, similarVendors, updateVendor, vendorExportRow } from '../main/ppk/vendors';
@@ -90,6 +91,7 @@ export function registerPpkHandlers() {
   registerPpkServerHandlers();
   registerPpkGatewayHandlers();
   registerWahaHandlers();
+  registerTelegramHandlers();
 
   handle('ppk:access', S.empty, async () => { const a = peekPpkActor(getDb()); return a ? ppkAccess(st(), a) : null; });
   handle('ppk:users', S.empty, () => listPpkUsers(st(), actor()));

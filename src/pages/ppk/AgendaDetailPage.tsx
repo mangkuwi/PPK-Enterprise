@@ -22,7 +22,7 @@ import { agendaWaText } from '@shared/ppk/waha';
 const ACTION: Record<string, string> = {
   'agenda.create': 'Agenda dibuat', 'agenda.update': 'Agenda diubah', 'agenda.selesai': 'Ditandai selesai', 'agenda.dibatalkan': 'Dibatalkan',
   'agenda.archive': 'Diarsipkan', 'agenda.unarchive': 'Dikembalikan dari arsip', 'agenda.delete': 'Dihapus', 'agenda.restore': 'Dikembalikan dari hapus',
-  'agenda.auto': 'Dibuat otomatis dari PDF undangan', 'agenda.verify': 'Diverifikasi staf', 'agenda.assignment': 'Penugasan diubah', 'agenda.report': 'Laporan rapat diunggah', 'agenda.whatsapp': 'Dikirim ke WhatsApp'
+  'agenda.auto': 'Dibuat otomatis dari PDF undangan', 'agenda.verify': 'Diverifikasi staf', 'agenda.assignment': 'Penugasan diubah', 'agenda.report': 'Laporan rapat diunggah', 'agenda.whatsapp': 'Dikirim ke WhatsApp', 'agenda.telegram': 'Dikirim ke Telegram'
 };
 
 /** Penugasan per orang: tugas (staf PPK) dan status Ditugaskan/Diterima/Selesai (orang itu sendiri atau staf PPK). */
@@ -79,37 +79,44 @@ function Reports({ a }: { a: Agenda }) {
   );
 }
 
-/** Kirim agenda (dan PDF undangannya) lewat nomor WhatsApp kantor ke PIC, staf ikut, dan/atau grup. */
-function SendWaDialog({ a, onDone }: { a: Agenda; onDone: () => void }) {
+/** Kirim agenda (dan PDF undangannya) lewat nomor WhatsApp kantor atau bot Telegram ke PIC, staf ikut, dan/atau grup. */
+function SendAgendaDialog({ a, via, onDone }: { a: Agenda; via: 'wa' | 'tg'; onDone: () => void }) {
   const { toast } = useFeedback();
-  const t = useAsync(() => api.ppk.wa.targets(a.id), [a.id]);
-  const [text, setText] = useState(() => agendaWaText(a));
+  const t = useAsync(async () => {
+    if (via === 'wa') { const r = await api.ppk.wa.targets(a.id); return { ...r, people: r.people.map((p) => ({ ...p, ok: !!p.phone, note: p.phone ? `+${p.phone}` : 'nomor WhatsApp belum diisi di Akun Staf' })) }; }
+    const r = await api.ppk.tg.targets(a.id); return { ...r, people: r.people.map((p) => ({ ...p, ok: p.linked, note: p.linked ? 'Telegram terhubung' : 'belum menautkan Telegram (Akun Staf)' })) };
+  }, [a.id, via]);
+  const [text, setText] = useState(() => (via === 'tg' ? agendaWaText(a).replace(/\*/g, '') : agendaWaText(a)));
   const [users, setUsers] = useState<string[] | null>(null); const [groups, setGroups] = useState<string[]>([]);
   const [pdf, setPdf] = useState(true); const [busy, setBusy] = useState(false);
-  const picked = users ?? t.data?.people.filter((p) => p.phone).map((p) => p.id) ?? [];
+  const picked = users ?? t.data?.people.filter((p) => p.ok).map((p) => p.id) ?? [];
   const flip = (xs: string[], x: string) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x]);
+  const name = via === 'wa' ? 'WhatsApp kantor' : 'Telegram';
   const send = async () => {
     setBusy(true);
     try {
-      const r = await api.ppk.wa.sendAgenda({ agenda_id: a.id, text, user_ids: picked, group_ids: groups, attach_pdf: pdf && !!t.data?.pdf });
+      const i = { agenda_id: a.id, text, user_ids: picked, group_ids: groups, attach_pdf: pdf && !!t.data?.pdf };
+      const r = await (via === 'wa' ? api.ppk.wa.sendAgenda(i) : api.ppk.tg.sendAgenda(i));
       if (r.failed.length) toast(`${r.sent} terkirim. Gagal: ${r.failed.map((f) => `${f.label} (${f.error})`).join('; ')}`, 'error');
-      else toast(`Agenda dikirim ke ${r.sent} penerima lewat WhatsApp kantor.`, 'success');
+      else toast(`Agenda dikirim ke ${r.sent} penerima lewat ${name}.`, 'success');
       onDone();
     } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   return (
-    <DialogContent wide title="Kirim agenda ke WhatsApp" description="Dikirim dari nomor WhatsApp kantor. Kirim hanya ke staf dan grup kantor; pesan ke nomor yang belum pernah chat dengan nomor kantor bisa membuat nomor diblokir WhatsApp."
+    <DialogContent wide title={`Kirim agenda ke ${via === 'wa' ? 'WhatsApp' : 'Telegram'}`}
+      description={via === 'wa' ? 'Dikirim dari nomor WhatsApp kantor. Kirim hanya ke staf dan grup kantor; pesan ke nomor yang belum pernah chat dengan nomor kantor bisa membuat nomor diblokir WhatsApp.'
+        : 'Dikirim oleh bot Telegram kantor (gratis). Bot hanya bisa mengirim ke staf yang sudah menautkan Telegram dan ke grup yang berisi bot.'}
       footer={<Button disabled={busy || !t.data || !text.trim() || (!picked.length && !groups.length)} onClick={send}><Send size={14} /> {busy ? 'Mengirim…' : 'Kirim'}</Button>}>
       {t.error ? <Empty>{t.error}</Empty> : !t.data ? <Empty>Memuat…</Empty> : <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-3 text-sm">
           <fieldset><legend className="mb-1 font-semibold text-navy-900">Orang</legend>
             {!t.data.people.length && <p className="text-slate-500">Belum ada PIC atau staf yang ikut.</p>}
             {t.data.people.map((p) => <label key={p.id} className="flex items-center gap-2 py-0.5">
-              <input type="checkbox" disabled={!p.phone} checked={picked.includes(p.id)} onChange={() => setUsers(flip(picked, p.id))} />
-              <span>{p.name} <span className="text-xs text-slate-500">· {p.role}{p.phone ? ` · +${p.phone}` : ' · nomor WhatsApp belum diisi di Akun Staf'}</span></span></label>)}
+              <input type="checkbox" disabled={!p.ok} checked={picked.includes(p.id)} onChange={() => setUsers(flip(picked, p.id))} />
+              <span>{p.name} <span className="text-xs text-slate-500">· {p.role} · {p.note}</span></span></label>)}
           </fieldset>
           <fieldset><legend className="mb-1 font-semibold text-navy-900">Grup</legend>
-            {!t.data.groups.length && <p className="text-slate-500">Nomor kantor belum ikut grup mana pun.</p>}
+            {!t.data.groups.length && <p className="text-slate-500">{via === 'wa' ? 'Nomor kantor belum ikut grup mana pun.' : 'Bot belum ada di grup mana pun. Tambahkan bot ke grup Telegram kantor.'}</p>}
             {t.data.groups.map((g) => <label key={g.id} className="flex items-center gap-2 py-0.5"><input type="checkbox" checked={groups.includes(g.id)} onChange={() => setGroups(flip(groups, g.id))} />{g.name}</label>)}
           </fieldset>
           {t.data.pdf && <label className="flex items-center gap-2"><input type="checkbox" checked={pdf} onChange={(e) => setPdf(e.target.checked)} />Lampirkan PDF undangan <span className="text-xs text-slate-500">({t.data.pdf})</span></label>}
@@ -124,8 +131,9 @@ function SendWaDialog({ a, onDone }: { a: Agenda; onDone: () => void }) {
 function Detail({ a, reload }: { a: Agenda; reload: () => void }) {
   const { toast, confirm } = useFeedback();
   const { can } = usePpkAccess();
-  const [edit, setEdit] = useState(false); const [wa, setWa] = useState(false);
+  const [edit, setEdit] = useState(false); const [wa, setWa] = useState<'wa' | 'tg' | null>(null);
   const waOn = useAsync(() => api.ppk.wa.status().then((x) => x.status === 'WORKING').catch(() => false), []);
+  const tgOn = useAsync(() => api.ppk.tg.status().then((x) => x.connected).catch(() => false), []);
   const reason = useRef('');
   const files = useAsync(() => (a.invitation_id ? api.ppk.invitations.files(a.invitation_id) : Promise.resolve([])), [a.invitation_id]);
   const history = useAsync(() => api.ppk.agendas.history(a.id), [a.id, a.version]);
@@ -165,7 +173,8 @@ function Detail({ a, reload }: { a: Agenda; reload: () => void }) {
           {a.deleted_at && can('master') && <Button onClick={() => run(() => api.ppk.agendas.restore(a.id), 'Agenda dikembalikan.')}><RotateCcw size={14} /> Kembalikan agenda</Button>}
           {needsVerification(a) && !a.deleted_at && a.status === 'terjadwal' && can('write') && <Button onClick={() => run(() => api.ppk.agendas.verify(a.id), 'Agenda diverifikasi.')}><ShieldCheck size={14} /> Verifikasi</Button>}
           {can('write') && a.status !== 'dibatalkan' && !a.deleted_at && <Button onClick={() => setEdit(true)}><Pencil size={14} /> Ubah agenda</Button>}
-          {can('write') && open && waOn.data && <Button variant="outline" onClick={() => setWa(true)}><MessageCircle size={14} /> Kirim ke WhatsApp</Button>}
+          {can('write') && open && waOn.data && <Button variant="outline" onClick={() => setWa('wa')}><MessageCircle size={14} /> Kirim ke WhatsApp</Button>}
+          {can('write') && open && tgOn.data && <Button variant="outline" onClick={() => setWa('tg')}><Send size={14} /> Kirim ke Telegram</Button>}
           {can('write') && open && <>
             <Button variant="outline" onClick={() => run(() => api.ppk.agendas.setStatus(a.id, 'selesai'), 'Agenda ditandai selesai.')}><CheckCircle2 size={14} /> Selesai</Button>
             <Button variant="outline" onClick={cancel}><XCircle size={14} /> Batalkan</Button>
@@ -211,7 +220,7 @@ function Detail({ a, reload }: { a: Agenda; reload: () => void }) {
           </Card>
         </div>
       </div>
-      <Dialog open={wa} onOpenChange={setWa}>{wa && <SendWaDialog a={a} onDone={() => { setWa(false); reload(); }} />}</Dialog>
+      <Dialog open={!!wa} onOpenChange={(o) => { if (!o) setWa(null); }}>{wa && <SendAgendaDialog a={a} via={wa} onDone={() => { setWa(null); reload(); }} />}</Dialog>
       <Dialog open={edit} onOpenChange={setEdit}>
         {edit && <AgendaForm initial={agendaToInput(a)} existing={a} onSaved={() => { setEdit(false); reload(); }} />}
       </Dialog>

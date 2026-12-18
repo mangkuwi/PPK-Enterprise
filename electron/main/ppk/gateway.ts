@@ -48,16 +48,16 @@ async function saveOne(s: PpkStore, c: PullConf, m: GwMessage): Promise<boolean>
   if (await s.get('SELECT id FROM ppk_invitations WHERE wa_message_id = ?', [m.wa_message_id])) return false;
   const file = m.file ? await fetchFile(c, m.file) : null;
   const error = m.media_status === 'gagal' ? `Lampiran gagal diunduh dari WhatsApp: ${m.media_error}` : file && 'error' in file ? file.error : '';
-  return saveIncoming(s, { ...m, file_name: m.file?.filename ?? null }, file && 'content' in file ? file : null, error);
+  return !!await saveIncoming(s, { ...m, file_name: m.file?.filename ?? null }, file && 'content' in file ? file : null, error);
 }
 
 export type IncomingWa = { wa_message_id: string; from_phone: string; sender_name: string; text: string; received_at: string; file_name: string | null };
 
 /**
- * Simpan satu pesan WhatsApp masuk ke Kotak Masuk (dipakai Gateway Meta dan WAHA). Pesan yang sama tidak masuk dua kali.
- * PDF yang terbaca atau pesan berformat AGENDA PPK langsung menjadi agenda "Perlu verifikasi".
+ * Simpan satu pesan WhatsApp masuk ke Kotak Masuk (Gateway Meta, WAHA, dan bot Telegram). Pesan yang sama tidak masuk dua kali.
+ * PDF yang terbaca atau pesan berformat AGENDA PPK langsung menjadi agenda "Perlu verifikasi". Kembalikan ID undangan baru (null = sudah ada).
  */
-export async function saveIncoming(s: PpkStore, m: IncomingWa, ok: { content: Buffer; mime: string; sha: string } | null, error: string): Promise<boolean> {
+export async function saveIncoming(s: PpkStore, m: IncomingWa, ok: { content: Buffer; mime: string; sha: string } | null, error: string): Promise<string | null> {
   const id = randomUUID(); const ts = new Date().toISOString(); const who = SYSTEM_ACTOR.name;
   let added = false;
   await s.tx(async (t) => {
@@ -71,10 +71,10 @@ export async function saveIncoming(s: PpkStore, m: IncomingWa, ok: { content: Bu
     await ppkAudit(t, SYSTEM_ACTOR, 'invitation.whatsapp', 'ppk_invitations', id, { wa_message_id: m.wa_message_id, from: m.from_phone, file: m.file_name, error, duplicate_of: dup });
     added = true;
   });
-  if (!added) return false;
-  if (ok?.mime === 'application/pdf' && await autoAgendaFromPdf(s, SYSTEM_ACTOR, id)) return true;
+  if (!added) return null;
+  if (ok?.mime === 'application/pdf' && await autoAgendaFromPdf(s, SYSTEM_ACTOR, id)) return id;
   await autoAgendaFromText(s, SYSTEM_ACTOR, id, m.text);
-  return true;
+  return id;
 }
 
 /** Tarik semua pesan setelah kursor (maks. 10 halaman per putaran). Kembalikan kursor baru dan jumlah undangan baru. */
