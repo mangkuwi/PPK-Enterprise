@@ -6,7 +6,7 @@ import { PpkError, ppkAudit, requirePpk } from './access';
 import { text } from './validate';
 import { createDraftAgenda } from './agenda';
 import { extractMetrics } from '../pdf-metrics';
-import { ocrPdfLines } from './ocr';
+import { ocrLines } from './ocr';
 import { parseAgendaMessage, parseInvitationText, textLines, type AgendaMessage } from '@shared/ppk/agendaMessage';
 
 export const MAX_FILE = 20 * 1024 * 1024;
@@ -43,7 +43,7 @@ export async function uploadInvitation(s: PpkStore, actor: Actor, i: { filename:
       VALUES (?, 'undangan', ?, ?, ?, ?, ?, ?, ?, ?)`, [randomUUID(), id, filename, mime, i.content.length, sha, i.content, actor.name, ts]);
     await ppkAudit(t, actor, 'invitation.upload', 'ppk_invitations', id, { filename, size: i.content.length, sha256: sha, duplicate_of: dup });
   });
-  const agenda_id = mime === 'application/pdf' ? await autoAgendaFromPdf(s, actor, id) : null;
+  const agenda_id = READABLE_INVITATION.includes(mime) ? await autoAgendaFromPdf(s, actor, id) : null;
   return { id, duplicate_of: dup, agenda_id };
 }
 
@@ -125,16 +125,24 @@ export async function readInvitationPdf(s: PpkStore, actor: Actor, invitationId:
   return readPdf(s, invitationId);
 }
 
+/** Undangan yang bisa dibaca otomatis: PDF (teks atau scan) dan foto (OCR). */
+export const READABLE_INVITATION = ['application/pdf', 'image/jpeg', 'image/png'];
+
 async function readPdf(s: PpkStore, invitationId: string): Promise<AgendaMessage | null> {
-  const f = await s.get<{ filename: string; content: Buffer }>("SELECT filename, content FROM ppk_files WHERE owner_type = 'undangan' AND owner_id = ? AND mime_type = 'application/pdf' ORDER BY created_at LIMIT 1", [invitationId]);
+  const f = await s.get<{ filename: string; content: Buffer; mime_type: string }>(`SELECT filename, content, mime_type FROM ppk_files WHERE owner_type = 'undangan' AND owner_id = ?
+    AND mime_type IN ('application/pdf', 'image/jpeg', 'image/png') ORDER BY CASE WHEN mime_type = 'application/pdf' THEN 0 ELSE 1 END, created_at LIMIT 1`, [invitationId]);
   if (!f) return null;
   try {
+    if (f.mime_type !== 'application/pdf') { // foto undangan: hanya OCR lokal
+      const ocr = await ocrLines(Buffer.from(f.content), 'image');
+      return ocr ? parseInvitationText(ocr, f.filename) : null;
+    }
     const pages = await extractMetrics(new Uint8Array(f.content));
     const lines = textLines(pages.flatMap((p) => p.text.map((t) => ({ ...t, page: p.page }))));
     if (lines.length) return parseInvitationText(lines, f.filename);
-    const ocr = await ocrPdfLines(Buffer.from(f.content)); // PDF hasil scan (tanpa teks): OCR lokal bila terpasang di server
+    const ocr = await ocrLines(Buffer.from(f.content), 'pdf'); // PDF hasil scan (tanpa teks): OCR lokal bila terpasang di server
     return ocr ? parseInvitationText(ocr, f.filename) : null;
-  } catch (e) { console.warn('PDF undangan tidak terbaca:', e); return null; } // PDF rusak/terkunci: staf mengisi manual
+  } catch (e) { console.warn('Undangan tidak terbaca:', e); return null; } // PDF rusak/terkunci: staf mengisi manual
 }
 
 /** Setelah undangan PDF masuk: bila judul dan tanggal terbaca, buat agenda "Perlu verifikasi". Gagal baca = tidak apa-apa, staf mengisi manual. */
