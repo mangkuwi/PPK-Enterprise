@@ -6,7 +6,7 @@
   cd /opt/ppk
   git pull --ff-only
   cd deploy
-  docker compose up -d --build # gateway WhatsApp ikut bila .env berisi COMPOSE_PROFILES=whatsapp
+  docker compose build --pull && docker compose up -d # --pull: ambil image dasar Node terbaru (tambalan keamanan); gateway WhatsApp ikut bila .env berisi COMPOSE_PROFILES=whatsapp
   docker image prune -f        # buang image lama agar disk VPS tidak penuh
   exit 0
 }
