@@ -7,7 +7,7 @@ import { sqliteStore, type PpkStore } from '../electron/main/ppk/store';
 import { setPpkRole } from '../electron/main/ppk/access';
 import { agendaConflicts, agendaHistory, createAgenda, deleteAgenda, getAgenda, listAgendas, restoreAgenda, setAgendaArchived, setAgendaStatus, setAssignment, updateAgenda, verifyAgenda } from '../electron/main/ppk/agenda';
 import { agendaHome } from '../electron/main/ppk/agendaHome';
-import { agendaReports, fileContent, fileKind, getInvitation, invitationFiles, markInvitation, uploadInvitation, uploadReport } from '../electron/main/ppk/inbox';
+import { agendaReports, deleteInvitation, fileContent, fileKind, getInvitation, invitationFiles, markInvitation, restoreInvitation, uploadInvitation, uploadReport } from '../electron/main/ppk/inbox';
 import { invitationCounts, listInvitations } from '../electron/main/ppk/agendaHome';
 import { agendaDisplay, overlaps, type AgendaInput } from '@shared/ppk/agenda';
 import fs from 'node:fs';
@@ -107,7 +107,7 @@ describe('unggah undangan manual', () => {
   });
 });
 
-describe('detail pesan Kotak Masuk', () => {
+describe('detail pesan Inbox', () => {
   it('kategori, detail lengkap, tandai diproses wajib alasan, arsip, riwayat', async () => {
     const u1 = await uploadInvitation(s, budi, { filename: 'a.pdf', content: PDF, note: 'Undangan A' });
     const u2 = await uploadInvitation(s, budi, { filename: 'b.pdf', content: Buffer.concat([PDF, Buffer.from('b')]) });
@@ -131,6 +131,27 @@ describe('detail pesan Kotak Masuk', () => {
     expect(d1.history.map((h) => h.action)).toEqual(['invitation.upload', 'invitation.processed']);
     expect((await getInvitation(s, citra, u2.id)).agenda?.title).toBe('Dari B');
     await expect(getInvitation(s, citra, 'tidak-ada')).rejects.toThrow(/tidak ditemukan/);
+  });
+
+  it('hapus pesan = pindah ke Terhapus, bisa dikembalikan, agenda tetap ada', async () => {
+    const u1 = await uploadInvitation(s, budi, { filename: 'a.pdf', content: PDF });
+    const u2 = await uploadInvitation(s, budi, { filename: 'b.pdf', content: Buffer.concat([PDF, Buffer.from('b')]) });
+    const a = await createAgenda(s, budi, { ...base, title: 'Dari B', invitation_id: u2.id });
+    const ids = async (category?: 'terhapus') => (await listInvitations(s, citra, { category })).map((i) => i.id).sort();
+    await expect(deleteInvitation(s, citra, u1.id, '')).rejects.toThrow(/tidak mengizinkan/);
+    await deleteInvitation(s, budi, u1.id, 'spam');
+    await deleteInvitation(s, budi, u2.id, '');
+    await deleteInvitation(s, budi, u2.id, ''); // dua kali = tidak apa-apa
+    expect([await ids(), await ids('terhapus')]).toEqual([[], [u1.id, u2.id].sort()]);
+    expect(await invitationCounts(s, citra)).toEqual({ terhapus: 2 });
+    expect((await getAgenda(s, citra, a.id)).title).toBe('Dari B');
+    await expect(markInvitation(s, budi, u1.id, 'arsip', '')).rejects.toThrow(/sudah dihapus/);
+    const d = await getInvitation(s, citra, u1.id);
+    expect([d.deleted_by, d.delete_reason, !!d.deleted_at]).toEqual(['Budi', 'spam', true]);
+    await restoreInvitation(s, budi, u1.id);
+    expect([await ids(), await ids('terhapus')]).toEqual([[u1.id], [u2.id]]);
+    const r = await getInvitation(s, citra, u1.id);
+    expect([r.deleted_at, r.delete_reason, r.history.map((h) => h.action)]).toEqual([null, '', ['invitation.upload', 'invitation.delete', 'invitation.restore']]);
   });
 });
 

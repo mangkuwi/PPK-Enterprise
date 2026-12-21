@@ -1022,6 +1022,15 @@ CREATE TRIGGER trg_ppk_spt_nodel BEFORE DELETE ON ppk_spt BEGIN SELECT RAISE(ABO
     sql: `
 -- Uang harian kegiatan rapat fullboard (SBM no. 31.2) dipisah dari uang harian perjalanan dinas. Hanya menambah kolom.
 ALTER TABLE ppk_spt ADD COLUMN uang_rapat INTEGER NOT NULL DEFAULT 0 CHECK (uang_rapat >= 0);`
+  },
+  {
+    version: 23,
+    name: 'ppk_invitation_delete',
+    sql: `
+-- Hapus pesan Inbox yang bisa dikembalikan (seperti hapus agenda v15). Baris dan lampiran tidak pernah dihapus; trigger anti-hapus tetap berlaku.
+ALTER TABLE ppk_invitations ADD COLUMN deleted_at TEXT;
+ALTER TABLE ppk_invitations ADD COLUMN deleted_by TEXT;
+ALTER TABLE ppk_invitations ADD COLUMN delete_reason TEXT NOT NULL DEFAULT '';`
   }
 ];
 

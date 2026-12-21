@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Archive, ArrowLeft, CalendarPlus, CheckCheck, ExternalLink, FileText, MessageCircle, Send, Upload } from 'lucide-react';
+import { Archive, ArrowLeft, CalendarPlus, CheckCheck, RotateCcw, Trash2, ExternalLink, FileText, MessageCircle, Send, Upload } from 'lucide-react';
 import { isTelegramInbox } from '@shared/ppk/telegram';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty } from '@/components/ui/card';
@@ -21,7 +21,8 @@ import { INVITATION_TONE } from './InboxPage';
 
 const ACTION: Record<string, string> = {
   'invitation.whatsapp': 'Diterima dari WhatsApp', 'invitation.upload': 'Diunggah manual', 'invitation.convert': 'Agenda dibuat dari pesan ini',
-  'invitation.processed': 'Ditandai diproses tanpa agenda', 'invitation.archive': 'Diarsipkan'
+  'invitation.processed': 'Ditandai diproses tanpa agenda', 'invitation.archive': 'Diarsipkan',
+  'invitation.delete': 'Dihapus', 'invitation.restore': 'Dikembalikan dari Terhapus'
 };
 const PREVIEWABLE = ['application/pdf', 'image/jpeg', 'image/png'];
 
@@ -50,7 +51,17 @@ function Detail({ m, reload }: { m: InvitationDetail; reload: () => void }) {
   const [form, setForm] = useState<ReturnType<typeof agendaFromMessage> | null>(null);
   const [shown, setShown] = useState<InvitationFile | null>(m.files.find((f) => PREVIEWABLE.includes(f.mime_type)) ?? null);
   const reason = useRef('');
-  const open = ['baru', 'diproses', 'menunggu_verifikasi', 'gagal'].includes(m.status);
+  const gone = !!m.deleted_at;
+  const open = !gone && ['baru', 'diproses', 'menunggu_verifikasi', 'gagal'].includes(m.status);
+  const remove = async () => {
+    reason.current = '';
+    if (!await confirm({ title: 'Hapus pesan ini?', destructive: true, confirmLabel: 'Hapus', message: <div><p className="mb-2">Pesan pindah ke tab "Terhapus" di Inbox dan bisa dikembalikan. Agenda yang sudah dibuat dari pesan ini tidak ikut terhapus.</p>
+      <Input autoFocus placeholder="Alasan (boleh kosong), mis. spam" onChange={(e) => { reason.current = e.target.value; }} /></div> })) return;
+    try { await api.ppk.invitations.remove(m.id, reason.current); toast('Pesan dihapus.', 'success'); navigate('/ppk/kotak-masuk'); } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  const restore = async () => {
+    try { await api.ppk.invitations.restore(m.id); toast('Pesan dikembalikan.', 'success'); reload(); } catch (e) { toast(errMsg(e), 'error'); }
+  };
   const mark = async (action: 'diproses' | 'arsip') => {
     reason.current = '';
     const ok = await confirm(action === 'diproses'
@@ -65,7 +76,7 @@ function Detail({ m, reload }: { m: InvitationDetail; reload: () => void }) {
   const openFile = (id: string) => api.ppk.invitations.openFile(id).catch((e) => toast(errMsg(e), 'error'));
   return (
     <>
-      <Link to="/ppk/kotak-masuk" className="mb-3 inline-flex items-center gap-1 text-sm text-navy-600 hover:underline"><ArrowLeft size={14} /> Kotak Masuk</Link>
+      <Link to="/ppk/kotak-masuk" className="mb-3 inline-flex items-center gap-1 text-sm text-navy-600 hover:underline"><ArrowLeft size={14} /> Inbox</Link>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-navy-100 text-navy-800">{isTelegramInbox(m.wa_message_id) ? <Send size={18} /> : m.source === 'whatsapp' ? <MessageCircle size={18} /> : <Upload size={18} />}</div>
@@ -78,12 +89,16 @@ function Detail({ m, reload }: { m: InvitationDetail; reload: () => void }) {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {can('write') && !m.agenda && ['baru', 'menunggu_verifikasi', 'diproses'].includes(m.status) && <Button onClick={async () => setForm(await agendaDraft(m.id, m.message_text))}><CalendarPlus size={14} /> Buat agenda</Button>}
+          {can('write') && gone && <Button variant="outline" onClick={restore}><RotateCcw size={14} /> Kembalikan</Button>}
+          {can('write') && !gone && !m.agenda && ['baru', 'menunggu_verifikasi', 'diproses'].includes(m.status) && <Button onClick={async () => setForm(await agendaDraft(m.id, m.message_text))}><CalendarPlus size={14} /> Buat agenda</Button>}
           {can('write') && open && <Button variant="outline" onClick={() => mark('diproses')}><CheckCheck size={14} /> Tandai diproses</Button>}
-          {can('write') && m.status !== 'diarsipkan' && <Button variant="ghost" onClick={() => mark('arsip')}><Archive size={14} /> Arsipkan</Button>}
+          {can('write') && !gone && m.status !== 'diarsipkan' && <Button variant="ghost" onClick={() => mark('arsip')}><Archive size={14} /> Arsipkan</Button>}
+          {can('write') && !gone && <Button variant="ghost" className="text-red-700" onClick={remove}><Trash2 size={14} /> Hapus</Button>}
         </div>
       </div>
 
+      {gone && <div className="mb-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="status">
+        Pesan ini dihapus oleh {m.deleted_by || '-'} pada {formatDateTime(m.deleted_at!)}{m.delete_reason && <>. Alasan: {m.delete_reason}</>}. Tekan Kembalikan untuk memunculkannya lagi di Inbox.</div>}
       {m.agenda && <div className="mb-4 rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-900" role="status">
         Agenda dari pesan ini: <Link className="font-semibold underline" to={`/ppk/agenda/${m.agenda.id}`}>{m.agenda.title}</Link> ({formatDateID(m.agenda.agenda_date)}).</div>}
       {m.status === 'ditolak' && <div className="mb-4 rounded-md border border-slate-300 bg-slate-50 p-3 text-sm" role="status">Diproses tanpa agenda. Alasan: {m.reject_reason || '-'}</div>}

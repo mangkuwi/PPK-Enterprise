@@ -64,7 +64,7 @@ export async function fileContent(s: PpkStore, actor: Actor, fileId: string): Pr
 export async function getInvitation(s: PpkStore, actor: Actor, id: string): Promise<InvitationDetail> {
   await requirePpk(s, actor, 'read');
   const i = await s.get<Omit<InvitationDetail, 'files' | 'agenda' | 'history' | 'file_count'>>(`SELECT id, source, wa_message_id, sender_phone, sender_name, received_at, message_text, status, error_message,
-    reject_reason, verified_by, verified_at, duplicate_of FROM ppk_invitations WHERE id = ?`, [id]);
+    reject_reason, verified_by, verified_at, duplicate_of, deleted_at, deleted_by, delete_reason FROM ppk_invitations WHERE id = ?`, [id]);
   if (!i) throw new PpkError('NOT_FOUND', 'Pesan tidak ditemukan.');
   const files = await invitationFiles(s, actor, id);
   const agenda = (await s.get<{ id: string; title: string; agenda_date: string }>('SELECT id, title, agenda_date FROM ppk_agendas WHERE invitation_id = ? AND deleted_at IS NULL ORDER BY created_at LIMIT 1', [id])) ?? null;
@@ -83,8 +83,9 @@ export async function markInvitation(s: PpkStore, actor: Actor, id: string, acti
   const why = text(reason, 'Alasan', { required: action === 'diproses', max: 500 });
   await s.tx(async (t) => {
     await requirePpk(t, actor, 'write');
-    const inv = await t.get<{ status: InvitationStatus }>('SELECT status FROM ppk_invitations WHERE id = ?', [id]);
+    const inv = await t.get<{ status: InvitationStatus; deleted_at: string | null }>('SELECT status, deleted_at FROM ppk_invitations WHERE id = ?', [id]);
     if (!inv) throw new PpkError('NOT_FOUND', 'Pesan tidak ditemukan.');
+    if (inv.deleted_at) throw new PpkError('INVALID', 'Pesan ini sudah dihapus. Kembalikan dulu.');
     if (action === 'diproses' && !OPEN_STATUS.includes(inv.status)) throw new PpkError('INVALID', 'Pesan ini sudah diproses atau diarsipkan.');
     if (action === 'arsip' && inv.status === 'diarsipkan') throw new PpkError('INVALID', 'Pesan ini sudah diarsipkan.');
     const after: InvitationStatus = action === 'diproses' ? 'ditolak' : 'diarsipkan';
@@ -92,6 +93,34 @@ export async function markInvitation(s: PpkStore, actor: Actor, id: string, acti
     await t.run(`UPDATE ppk_invitations SET status = ?, ${after === 'ditolak' ? 'reject_reason = ?,' : ''} version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?`,
       [after, ...(after === 'ditolak' ? [why] : []), actor.name, ts, id]);
     await ppkAudit(t, actor, action === 'diproses' ? 'invitation.processed' : 'invitation.archive', 'ppk_invitations', id, { before: inv.status, after, reason: why });
+  });
+}
+
+/**
+ * Hapus pesan Inbox (alasan boleh kosong). Baris dan lampiran tetap ada dan bisa dikembalikan dari tab "Terhapus";
+ * agenda yang sudah dibuat dari pesan ini tidak ikut terhapus. Tercatat di audit_log.
+ */
+export async function deleteInvitation(s: PpkStore, actor: Actor, id: string, reason: string): Promise<void> {
+  const why = text(reason, 'Alasan', { max: 500 });
+  await s.tx(async (t) => {
+    await requirePpk(t, actor, 'write');
+    const inv = await t.get<{ status: InvitationStatus; deleted_at: string | null }>('SELECT status, deleted_at FROM ppk_invitations WHERE id = ?', [id]);
+    if (!inv) throw new PpkError('NOT_FOUND', 'Pesan tidak ditemukan.');
+    if (inv.deleted_at) return;
+    const ts = now();
+    await t.run('UPDATE ppk_invitations SET deleted_at = ?, deleted_by = ?, delete_reason = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?', [ts, actor.name, why, actor.name, ts, id]);
+    await ppkAudit(t, actor, 'invitation.delete', 'ppk_invitations', id, { status: inv.status, reason: why });
+  });
+}
+
+export async function restoreInvitation(s: PpkStore, actor: Actor, id: string): Promise<void> {
+  await s.tx(async (t) => {
+    await requirePpk(t, actor, 'write');
+    const inv = await t.get<{ deleted_at: string | null; delete_reason: string }>('SELECT deleted_at, delete_reason FROM ppk_invitations WHERE id = ?', [id]);
+    if (!inv) throw new PpkError('NOT_FOUND', 'Pesan tidak ditemukan.');
+    if (!inv.deleted_at) return;
+    await t.run("UPDATE ppk_invitations SET deleted_at = NULL, deleted_by = NULL, delete_reason = '', version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?", [actor.name, now(), id]);
+    await ppkAudit(t, actor, 'invitation.restore', 'ppk_invitations', id, { before: { deleted_at: inv.deleted_at, reason: inv.delete_reason } });
   });
 }
 

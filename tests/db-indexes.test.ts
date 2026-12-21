@@ -9,6 +9,7 @@ describe('migrasi 17 (indeks)', () => {
     runMigrations(db);
     db.pragma('user_version = 16');
     db.exec('DROP TABLE document_signoffs; DROP TABLE signature_specimens; DROP TABLE signature_bank; DROP TABLE ppk_spt'); // v18–v21 dijalankan ulang
+    for (const c of ['deleted_at', 'deleted_by', 'delete_reason']) db.exec(`ALTER TABLE ppk_invitations DROP COLUMN ${c}`); // v23 dijalankan ulang
     for (const c of ['max_ap_usd', 'max_ap_idr', 'bhp', 'fx_estimate']) db.exec(`ALTER TABLE ppk_contract_year_values DROP COLUMN ${c}`);
     for (const i of ['idx_audit_entity', 'idx_ppk_agenda_asg_user', 'idx_ppk_tasks_assignee', 'idx_ppk_contracts_program', 'idx_ppk_bl_account']) db.exec(`DROP INDEX ${i}`);
     db.prepare("INSERT INTO audit_log (id, at, actor_name, action, entity, entity_id) VALUES ('a1','t','x','ppk.agenda.create','ppk_agendas','g1')").run();

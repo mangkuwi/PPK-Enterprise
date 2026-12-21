@@ -378,9 +378,11 @@ export const api = {
     invitations: {
       list: (status?: InvitationStatus) => call<InvitationRow[]>('ppk:invitations:list', status ? { status } : {}),
       byCategory: (category?: InboxCategory) => call<InvitationRow[]>('ppk:invitations:list', category ? { category } : {}),
-      counts: () => call<Partial<Record<InvitationStatus, number>>>('ppk:invitations:counts', {}),
+      counts: () => call<Partial<Record<InvitationStatus | 'terhapus', number>>>('ppk:invitations:counts', {}),
       get: (id: string) => call<InvitationDetail>('ppk:invitations:get', { id }),
       mark: (id: string, action: 'diproses' | 'arsip', reason: string) => call<boolean>('ppk:invitations:mark', { id, action, reason }),
+      remove: (id: string, reason: string) => call<boolean>('ppk:invitations:delete', { id, reason }),
+      restore: (id: string) => call<boolean>('ppk:invitations:restore', { id }),
       preview: (id: string) => call<{ mime_type: string; data: string }>('ppk:files:preview', { id }),
       upload: (note = '') => call<{ id: string; duplicate_of: string | null; agenda_id: string | null } | null>('ppk:invitations:upload', { note }),
       files: (id: string) => call<InvitationFile[]>('ppk:invitations:files', { id }),

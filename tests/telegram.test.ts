@@ -49,7 +49,7 @@ describe('pembaca update Telegram', () => {
     const t = tgReceipt({ id: 'a1', title: 'Rapat Monev', agenda_date: '2026-12-21', start_time: '09:00', end_time: '', location: 'Cikarang' }, 'https://ppk.example');
     expect(t).toContain('📌 Rapat Monev'); expect(t).toContain('Senin, 21 Desember 2026'); expect(t).toContain('09.00 – selesai WIB');
     expect(t).toContain('https://ppk.example/#/ppk/agenda/a1');
-    expect(tgReceipt(null, '')).toContain('Kotak Masuk');
+    expect(tgReceipt(null, '')).toContain('Inbox');
   });
 });
 

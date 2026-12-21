@@ -63,7 +63,7 @@ export function tgWant(m: TgIncoming): boolean {
 
 /** Balasan bot setelah pesan tersimpan. */
 export function tgReceipt(a: { id: string; title: string; agenda_date: string; start_time: string; end_time: string; location: string } | null, link: string): string {
-  if (!a) return '📥 Diterima dan masuk Kotak Masuk PPK. Staf akan memeriksanya.';
+  if (!a) return '📥 Diterima dan masuk Inbox PPK. Staf akan memeriksanya.';
   return ['✅ Undangan diterima. Agenda dibuat dan perlu verifikasi:', '', `📌 ${a.title}`, `📅 ${dayName(a.agenda_date)}, ${formatDateID(a.agenda_date)}`,
     a.start_time ? `🕘 ${a.start_time.replace(':', '.')}${a.end_time ? `–${a.end_time.replace(':', '.')}` : ' – selesai'} WIB` : '',
     a.location ? `📍 ${a.location}` : '', link ? `\nBuka: ${link}/#/ppk/agenda/${a.id}` : ''].filter(Boolean).join('\n');
