@@ -28,7 +28,7 @@ export const CHANNELS = [
   'ppk:bills:payments', 'ppk:bills:payVerified', 'ppk:bills:readPackage', 'ppk:bills:readProgress', 'ppk:reports:templateStatus', 'ppk:jisdor:get', 'ppk:jisdor:refresh', 'ppk:jisdor:setManual', 'ppk:reports:setTemplate', 'ppk:reports:ppt', 'ppk:bills:packagePdf', 'ppk:bills:aiPage', 'ppk:budget:export', 'ppk:contracts:export', 'ppk:bills:export',
   'ppk:import:pick', 'ppk:import:run', 'ppk:import:template', 'ppk:import:data', 'ppk:reports:get', 'ppk:reports:export',
   'ppk:budget:plan', 'ppk:budget:setPlan', 'ppk:contracts:setYearValues', 'ppk:sp2d:report', 'ppk:sp2d:add', 'ppk:sp2d:void', 'ppk:documents:related',
-  'ppk:tasks:list', 'ppk:tasks:save', 'ppk:tasks:setDone', 'ppk:tasks:archive', 'ppk:spt:list', 'ppk:spt:save', 'ppk:spt:setCair', 'ppk:spt:archive', 'ppk:spt:readPdf', 'ppk:activity',
+  'ppk:tasks:list', 'ppk:tasks:save', 'ppk:tasks:setDone', 'ppk:tasks:archive', 'ppk:spt:list', 'ppk:spt:save', 'ppk:spt:setCair', 'ppk:spt:archive', 'ppk:spt:readPdf', 'ppk:verif:list', 'ppk:verif:get', 'ppk:verif:save', 'ppk:verif:archive', 'ppk:verif:importExcel', 'ppk:verif:readBa', 'ppk:verif:export', 'ppk:activity',
   'ppk:accounts:create', 'ppk:accounts:setActive', 'ppk:accounts:setPhone', 'ppk:accounts:resetPassword', 'ppk:accounts:changeOwn',
   'ppk:server:status', 'ppk:server:test', 'ppk:server:configure', 'ppk:server:setup', 'ppk:server:useLocal', 'ppk:server:users', 'ppk:server:login',
   'ppk:server:logout', 'ppk:server:createUser', 'ppk:server:setPin', 'ppk:server:setActive', 'ppk:server:backup', 'ppk:server:restore',

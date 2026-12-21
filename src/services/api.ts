@@ -21,6 +21,7 @@ import type { AddendumInput, AllocationRow, Contract, ContractDetail, ContractFi
 import type { Vendor, VendorFilter, VendorInput, VendorStatus } from '@shared/ppk/vendors';
 import type { Task, TaskInput } from '@shared/ppk/tasks';
 import type { Spt, SptInput, SuratTugasDraft } from '@shared/ppk/spt';
+import type { BaRead, VerifBatch, VerifBatchItem, VerifData, VerifForm, VerifSigner } from '@shared/ppk/verifForm';
 import type { ActivityItem } from '@shared/ppk/activity';
 import type { AgendaMessage } from '@shared/ppk/agendaMessage';
 import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryRow, AgendaHome, AgendaInput, InboxCategory, InvitationDetail, InvitationFile, InvitationRow, InvitationStatus } from '@shared/ppk/agenda';
@@ -67,6 +68,8 @@ const PICK: Record<string, { accept: string; canceled: unknown }> = {
   'ppk:agendas:uploadReport': { accept: DOC, canceled: null },
   'ppk:bills:readPackage': { accept: '.zip,.pdf', canceled: null },
   'ppk:spt:readPdf': { accept: '.pdf', canceled: null },
+  'ppk:verif:importExcel': { accept: '.xlsx,.zip', canceled: null },
+  'ppk:verif:readBa': { accept: '.pdf,.zip', canceled: null },
   'ppk:reports:setTemplate': { accept: '.pptx', canceled: null },
   'undangan:importExcel': { accept: '.xlsx', canceled: null },
   'ba:importExcel': { accept: '.xlsx', canceled: null }
@@ -425,6 +428,16 @@ export const api = {
       setCair: (ids: string[], tgl_cair: string | null) => call<number>('ppk:spt:setCair', { ids, tgl_cair }),
       archive: (id: string) => call<boolean>('ppk:spt:archive', { id }),
       readPdf: () => call<{ filename: string; draft: SuratTugasDraft | null } | null>('ppk:spt:readPdf', {})
+    },
+    verif: {
+      list: () => call<VerifBatchItem[]>('ppk:verif:list', {}),
+      get: (id: string) => call<VerifBatch>('ppk:verif:get', { id }),
+      save: (id: string | null, version: number | null, nama: string, data: VerifData) => call<VerifBatch>('ppk:verif:save', { id, version, nama, data }),
+      archive: (id: string) => call<boolean>('ppk:verif:archive', { id }),
+      importExcel: () => call<{ forms: VerifForm[]; signers: VerifSigner[] | null; errors: string[] } | null>('ppk:verif:importExcel', {}),
+      readBa: (id: string) => call<Array<{ ba: BaRead; form_id: string | null }> | null>('ppk:verif:readBa', { id }),
+      export: (id: string, ttd: Array<{ specimen_id?: string; bank_id?: string } | null>, form_ids?: string[]) =>
+        call<{ canceled: boolean; path?: string }>('ppk:verif:export', { id, ttd, form_ids })
     },
     activity: () => call<ActivityItem[]>('ppk:activity', {}),
     agendas: {

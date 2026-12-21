@@ -1031,6 +1031,22 @@ ALTER TABLE ppk_spt ADD COLUMN uang_rapat INTEGER NOT NULL DEFAULT 0 CHECK (uang
 ALTER TABLE ppk_invitations ADD COLUMN deleted_at TEXT;
 ALTER TABLE ppk_invitations ADD COLUMN deleted_by TEXT;
 ALTER TABLE ppk_invitations ADD COLUMN delete_reason TEXT NOT NULL DEFAULT '';`
+  },
+  {
+    version: 24,
+    name: 'ppk_verif_batches',
+    sql: `
+-- Form Penerimaan & Verifikasi Penyedia per periode verifikasi SLA. Isi form (judul, baris wilayah, SLA, harga, penandatangan) disimpan
+-- sebagai JSON karena hanya dicetak, tidak dihitung ke anggaran/tagihan. Tidak boleh dihapus; arsipkan.
+CREATE TABLE ppk_verif_batches (
+  id TEXT PRIMARY KEY,
+  nama TEXT NOT NULL CHECK (length(trim(nama)) > 0),
+  data TEXT NOT NULL,
+  archived_at TEXT, archived_by TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TRIGGER trg_ppk_verif_nodel BEFORE DELETE ON ppk_verif_batches BEGIN SELECT RAISE(ABORT, 'Form verifikasi tidak boleh dihapus; arsipkan.'); END;`
   }
 ];
 

@@ -26,6 +26,7 @@ export const SECTIONS: NavSection[] = [
     { to: '/ppk/tagihan', label: 'Tagihan & Pembayaran' }, { to: '/ppk/rekonsiliasi', label: 'Rekonsiliasi SP2D' }]),
   sec('anggaran', 'Anggaran', '/ppk/anggaran', ['/ppk/anggaran', '/ppk/impor'], [
     { to: '/ppk/anggaran', label: 'Database Anggaran' }, { to: '/ppk/impor', label: 'Impor Excel' }]),
+  sec('verifpenyedia', 'Form Verifikasi Penyedia', '/ppk/form-verifikasi', ['/ppk/form-verifikasi']),
   sec('penyedia', 'Penyedia', '/ppk/penyedia', ['/ppk/penyedia']),
   sec('prognosis', 'Monitoring & Prognosis', '/ppk/laporan', ['/ppk/laporan']),
   sec('pengaturan', 'Pengaturan', '/settings', ['/settings', '/penomoran/pengaturan', '/ppk/pengaturan', '/ppk/server', '/tanda-tangan'], [
@@ -36,7 +37,7 @@ export const GROUPS: NavGroup[] = [
   { label: null, sections: ['dashboard', 'agenda', 'perjadin'] },
   { label: 'Administrasi Dokumen', sections: ['undangan', 'beritaacara', 'tempel', 'dokumen'] },
   { label: null, sections: ['nomor'] },
-  { label: 'Kontraktual', sections: ['kontrak', 'tagihan'] },
+  { label: 'Kontraktual', sections: ['kontrak', 'tagihan', 'verifpenyedia'] },
   { label: 'Database', sections: ['anggaran', 'penyedia'] },
   { label: null, sections: ['prognosis', 'pengaturan'] }
 ];

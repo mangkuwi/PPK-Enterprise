@@ -29,6 +29,11 @@ import { MAX_FILE, agendaReports, deleteInvitation, fileContent, getInvitation, 
 import { relatedDocuments } from '../main/ppk/documents';
 import { archiveTask, listTasks, saveTask, setTaskDone } from '../main/ppk/tasks';
 import { archiveSpt, listSpt, readSuratTugasPdf, saveSpt, setSptCair } from '../main/ppk/spt';
+import { archiveVerif, getVerif, importVerifExcel, listVerif, readVerifBa, saveVerif, unpack } from '../main/ppk/verifForm';
+import { verifFileName, verifFormHtml } from '@shared/ppk/verifForm';
+import { renderHtmlPdf } from '../main/pdf';
+import { bankList, logStamp, mySpecimens } from '../main/invitation/specimens';
+import AdmZip from 'adm-zip';
 import { recentActivity } from '../main/ppk/activity';
 import { TASK_PRIORITIES } from '@shared/ppk/tasks';
 import { agendaHome, invitationCounts, listInvitations } from '../main/ppk/agendaHome';
@@ -317,6 +322,64 @@ export function registerPpkHandlers() {
     const f = res.filePaths[0];
     if (fs.statSync(f).size > 20 * 1024 * 1024) throw new Error('Ukuran PDF maksimal 20 MB.');
     return { filename: path.basename(f), draft: await readSuratTugasPdf(st(), actor(), { filename: path.basename(f), content: fs.readFileSync(f) }) };
+  });
+  // ----- Form Penerimaan & Verifikasi Penyedia -----
+  const verifData = z.object({
+    tanggal_penerimaan: day.nullable(), tanggal_persetujuan: day.nullable(),
+    signers: z.array(z.object({ jabatan: text(200), nama: text(120), nomor: text(80) })).max(3),
+    forms: z.array(z.object({ id: S.id, judul: text(300), pekerjaan: text(300), penyedia: text(200), periode: text(80), nomor_surat: text(200), tanggal_surat: day.nullable(), ba_nomor: text(200),
+      rows: z.array(z.object({ wilayah: text(200), kapasitas: text(40), sla: text(20), harga: money.min(0).nullable() })).max(50) })).max(60)
+  });
+  handle('ppk:verif:list', S.empty, () => listVerif(st(), actor()));
+  handle('ppk:verif:get', z.object({ id: S.id }), ({ id }) => getVerif(st(), actor(), id));
+  handle('ppk:verif:save', z.object({ id: S.id.nullable(), version: z.number().int().min(1).nullable(), nama: text(120), data: verifData }),
+    ({ id, version, nama, data }) => saveVerif(st(), actor(), id, version, nama, data));
+  handle('ppk:verif:archive', z.object({ id: S.id }), async ({ id }) => { await archiveVerif(st(), actor(), id); return true; });
+  const pickMany = async (name: string, ext: string[]) => {
+    const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile', 'multiSelections'], filters: [{ name, extensions: ext }] });
+    if (res.canceled || !res.filePaths.length) return null;
+    if (res.filePaths.some((f) => fs.statSync(f).size > MAX_PACKAGE)) throw new Error('Ukuran file maksimal 50 MB.');
+    return res.filePaths.map((f) => ({ name: path.basename(f), data: fs.readFileSync(f) }));
+  };
+  handle('ppk:verif:importExcel', S.empty, async () => {
+    const picked = await pickMany('Form Excel', ['xlsx', 'zip']);
+    if (!picked) return null;
+    const files = picked.flatMap((f) => unpack(f.name, f.data, 'xlsx')).map((f) => ({ name: f.name, sheets: readXlsx(f.data) }));
+    return importVerifExcel(st(), actor(), files);
+  });
+  handle('ppk:verif:readBa', z.object({ id: S.id }), async ({ id }) => {
+    const forms = (await getVerif(st(), actor(), id)).data.forms;
+    const picked = await pickMany('BA Verifikasi', ['pdf', 'zip']);
+    if (!picked) return null;
+    return readVerifBa(st(), actor(), forms, picked.flatMap((f) => unpack(f.name, f.data, 'pdf')));
+  });
+  // TTD massal: gambar diambil di server (spesimen milik sendiri atau tampungan bersama), dicatat sebagai signature.stamp.
+  const ttdRef = z.object({ specimen_id: S.id.optional(), bank_id: S.id.optional() }).nullable();
+  handle('ppk:verif:export', z.object({ id: S.id, form_ids: z.array(S.id).max(60).optional(), ttd: z.array(ttdRef).max(3) }), async ({ id, form_ids, ttd }) => {
+    const b = await getVerif(st(), actor(), id);
+    const forms = b.data.forms.filter((f) => !form_ids || form_ids.includes(f.id));
+    if (!forms.length) throw new Error('Belum ada form untuk diunduh.');
+    const a = actor();
+    const mine = ttd.some((t) => t?.specimen_id) ? mySpecimens(getDb(), a) : [];
+    const bank = ttd.some((t) => t?.bank_id) ? bankList(getDb()) : [];
+    const images = ttd.map((t) => {
+      if (!t) return null;
+      const img = t.specimen_id ? mine.find((x) => x.id === t.specimen_id && x.kind === 'ttd')?.data_url : bank.find((x) => x.id === t.bank_id)?.data_url;
+      if (!img) throw new Error('Tanda tangan tidak ditemukan, bukan milik Anda, atau sudah nonaktif.');
+      return img;
+    });
+    const zip = new AdmZip();
+    const used = new Set<string>();
+    for (const f of forms) {
+      let name = verifFileName(f);
+      for (let n = 2; used.has(name); n++) name = verifFileName(f).replace(/\.pdf$/, `_${n}.pdf`);
+      used.add(name);
+      zip.addFile(name, await renderHtmlPdf(verifFormHtml(f, b.data, images)));
+    }
+    const specimen_ids = ttd.flatMap((t) => (t?.specimen_id ? [t.specimen_id] : [])); const bank_ids = ttd.flatMap((t) => (t?.bank_id ? [t.bank_id] : []));
+    const zipName = `Form_Verifikasi_Penyedia_${b.nama.replace(/[^\w-]+/g, '_')}.zip`;
+    if (specimen_ids.length || bank_ids.length) logStamp(getDb(), a, { specimen_ids, bank_ids, other_images: 0, filename: zipName, pages: [] });
+    return saveFile(zip.toBuffer(), zipName, 'zip');
   });
   handle('ppk:agendas:home', S.empty, () => agendaHome(st(), actor()));
   handle('ppk:activity', S.empty, () => recentActivity(st(), actor()));
