@@ -1,5 +1,5 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { KeyRound, LogIn, LogOut, UserCircle2 } from 'lucide-react';
+import { ArrowRight, KeyRound, Lock, LogIn, LogOut, User, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Field, Input, Select } from '@/components/ui/form';
@@ -7,6 +7,7 @@ import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { api, insecureWeb, isWeb } from '@/services/api';
 import { useAsync } from '@/hooks/useAsync';
 import { ServerLogin } from '@/features/ppk/ServerLogin';
+import { IconInput, LoginShell, loginButton, loginSelect } from './LoginShell';
 import { notifyPpkSession, PPK_SESSION_EVENT } from '@/features/ppk/usePpkAccess';
 import { PASSWORD_RULE, validPassword, type Actor, type AppUser } from '@shared/numbering';
 
@@ -47,7 +48,7 @@ export function NumberingProvider({ children }: { children: ReactNode }) {
     : null;
   return (
     <NumberingCtx.Provider value={value}>
-      {gate ? <div className="flex h-full items-center justify-center bg-slate-100 p-4"><div className="w-full max-w-sm"><h1 className="mb-4 text-center text-lg font-semibold text-navy-900">Masuk</h1>{gate}</div></div> : <>
+      {gate ? <LoginShell>{gate}</LoginShell> : <>
         {/* Ganti akun = semua halaman dibuat ulang, tidak ada isian/data akun sebelumnya yang tertinggal di layar. */}
         <Fragment key={`${actor?.id ?? ''}|${serverUser ?? ''}`}>{children}</Fragment>
         <LoginDialog open={login} server={!!srv} onClose={() => setLogin(false)} />
@@ -70,15 +71,15 @@ function LoginForm({ typed }: { typed: boolean }) {
     catch (err) { toast(errMsg(err), 'error'); } finally { setBusy(false); }
   };
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-lg border border-slate-200 bg-white p-5">
+    <form onSubmit={submit} className="space-y-3">
       {typed
-        ? <Field label="Nama pengguna" hint="Nama akun Anda seperti dibuat administrator, huruf besar/kecil tidak berpengaruh." required>
-            <Input autoComplete="username" autoCapitalize="words" value={name} onChange={(e) => setName(e.target.value)} autoFocus required /></Field>
-        : <Field label="Pengguna" required><Select value={uid} onChange={(e) => setUid(e.target.value)} required>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>}
-      <Field label="Kata sandi" required><Input type="password" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus={!typed} required /></Field>
-      {insecureWeb() && <p className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-800" role="note">Sambungan ini tidak terenkripsi (HTTP). Masuk hanya dari Wi-Fi/LAN internal kantor, bukan Wi-Fi tamu atau publik.</p>}
-      <p className="text-xs text-slate-500">Lupa kata sandi? Minta administrator atau Pejabat PPK meresetnya.</p>
-      <div className="flex justify-end"><Button type="submit" disabled={busy || !(typed ? name.trim() : uid) || !pin}><LogIn size={16} /> Masuk</Button></div>
+        ? <IconInput icon={User} placeholder="Nama pengguna" title="Nama akun seperti dibuat administrator, huruf besar/kecil tidak berpengaruh." autoComplete="username" autoCapitalize="words" value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
+        : <div className="relative"><User size={18} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <select aria-label="Pengguna" className={loginSelect} value={uid} onChange={(e) => setUid(e.target.value)} required>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>}
+      <IconInput icon={Lock} type="password" placeholder="Kata sandi" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus={!typed} required />
+      {insecureWeb() && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" role="note">Sambungan ini tidak terenkripsi (HTTP). Masuk hanya dari Wi-Fi/LAN internal kantor, bukan Wi-Fi tamu atau publik.</p>}
+      <Button type="submit" className={`${loginButton} mt-2`} disabled={busy || !(typed ? name.trim() : uid) || !pin}><span className="inline-flex items-center gap-2"><LogIn size={16} /> Masuk</span><ArrowRight size={18} /></Button>
+      <p className="pt-2 text-center text-xs text-slate-500">Lupa kata sandi? Minta administrator atau Pejabat PPK meresetnya.</p>
     </form>
   );
 }
@@ -94,11 +95,11 @@ function SetupPassword({ actor, onDone }: { actor: Actor; onDone: () => Promise<
     catch (err) { toast(errMsg(err), 'error'); } finally { setBusy(false); }
   };
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-lg border border-slate-200 bg-white p-5">
+    <form onSubmit={submit} className="space-y-3">
       <p className="text-sm text-slate-600">Buat kata sandi untuk <b>{actor.name}</b>. Setelah itu aplikasi selalu meminta masuk, dan akun staf dibuat di Pengaturan PPK → Akun Staf.</p>
       <Field label="Kata sandi baru" hint={PASSWORD_RULE} required><Input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus required /></Field>
       <Field label="Ulangi kata sandi" required><Input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} required /></Field>
-      <div className="flex justify-end"><Button type="submit" disabled={busy || !pw || !pw2}><KeyRound size={16} /> Simpan kata sandi</Button></div>
+      <Button type="submit" className={loginButton} disabled={busy || !pw || !pw2}><span className="inline-flex items-center gap-2"><KeyRound size={16} /> Simpan kata sandi</span><ArrowRight size={18} /></Button>
     </form>
   );
 }
