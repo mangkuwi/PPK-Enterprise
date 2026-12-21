@@ -33,7 +33,7 @@ function tgConf(): TgConf | null {
 }
 function ready(): TgConf {
   const c = tgConf();
-  if (!c) throw new Error('Bot Telegram belum dihubungkan. Administrator menghubungkannya di Kotak Masuk.');
+  if (!c) throw new Error('Bot Telegram belum dihubungkan. Administrator menghubungkannya di Inbox.');
   return c;
 }
 const bot = () => getJson<{ id?: number; username?: string; since?: string }>(BOT);
@@ -134,7 +134,7 @@ export function registerTelegramHandlers() {
   handle('ppk:tg:linkCode', z.object({ user_id: S.id }), async ({ user_id }) => {
     await requirePpk(store(), actor(), 'accounts');
     const b = bot();
-    if (!tgConf() || !b.username) throw new Error('Hubungkan bot Telegram dulu di Kotak Masuk.');
+    if (!tgConf() || !b.username) throw new Error('Hubungkan bot Telegram dulu di Inbox.');
     if (!await store().get('SELECT 1 FROM app_users WHERE id = ? AND is_active = 1', [user_id])) throw new Error('Akun staf tidak ditemukan atau nonaktif.');
     const now = Date.now(); const codes = Object.fromEntries(Object.entries(getJson<Codes>(CODES)).filter(([, v]) => v.exp > now && v.user_id !== user_id));
     const code = randomBytes(12).toString('base64url');

@@ -18,7 +18,7 @@ function conf(): WahaConf {
 }
 async function ready(): Promise<WahaConf> {
   const c = conf(); const st = await wahaStatus(c);
-  if (st.status !== 'WORKING') throw new Error('Nomor WhatsApp kantor belum terhubung. Administrator menghubungkannya di Kotak Masuk WhatsApp.');
+  if (st.status !== 'WORKING') throw new Error('Nomor WhatsApp kantor belum terhubung. Administrator menghubungkannya di Inbox.');
   return c;
 }
 
@@ -31,7 +31,7 @@ export async function wahaWebhook(req: http.IncomingMessage, res: http.ServerRes
   const raw = Buffer.concat(chunks);
   if (!c || !local || !validWahaHmac(raw, req.headers['x-webhook-hmac'] as string | undefined, c.key)) { res.writeHead(404); res.end(); return; }
   try {
-    if (await receiveWaha(store(), c, JSON.parse(raw.toString('utf8')))) log('info', 'Pesan WhatsApp baru masuk Kotak Masuk');
+    if (await receiveWaha(store(), c, JSON.parse(raw.toString('utf8')))) log('info', 'Pesan WhatsApp baru masuk Inbox');
     res.writeHead(200); res.end();
   } catch (e) {
     log('error', 'Webhook WAHA', e); // 500 = WAHA mengirim ulang; pesan yang sama tidak tersimpan dua kali

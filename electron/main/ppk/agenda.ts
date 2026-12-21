@@ -149,8 +149,9 @@ export async function agendaPeople(s: PpkStore, actor: Actor): Promise<Array<{ i
 
 /** Agenda dari undangan = verifikasi staf: undangan ditandai dikonversi, agenda menyimpan siapa dan kapan memverifikasi. */
 async function convertInvitation(t: PpkStore, actor: Actor, invitationId: string, agendaId: string, ts: string) {
-  const inv = await t.get<{ status: string }>('SELECT status FROM ppk_invitations WHERE id = ?', [invitationId]);
+  const inv = await t.get<{ status: string; deleted_at: string | null }>('SELECT status, deleted_at FROM ppk_invitations WHERE id = ?', [invitationId]);
   if (!inv) throw new PpkError('NOT_FOUND', 'Undangan asal tidak ditemukan.');
+  if (inv.deleted_at) throw new PpkError('INVALID', 'Pesan asal sudah dihapus. Kembalikan dulu dari tab Terhapus di Inbox.');
   if (['ditolak', 'diarsipkan'].includes(inv.status)) throw new PpkError('INVALID', 'Undangan ini sudah ditolak atau diarsipkan.');
   await t.run("UPDATE ppk_invitations SET status = 'dikonversi', verified_by = ?, verified_at = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?", [actor.name, ts, actor.name, ts, invitationId]);
   await t.run('UPDATE ppk_agendas SET invitation_id = ?, verified_by = ?, verified_at = ? WHERE id = ?', [invitationId, actor.name, ts, agendaId]);

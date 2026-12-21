@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarPlus, ClipboardPaste, Eye, FileUp, MessageCircle, Paperclip, QrCode, RefreshCw, Send, Settings2, Unplug, Upload } from 'lucide-react';
+import { CalendarPlus, ClipboardPaste, Eye, RotateCcw, Trash2, FileUp, MessageCircle, Paperclip, QrCode, RefreshCw, Send, Settings2, Unplug, Upload } from 'lucide-react';
 import { Input, Textarea } from '@/components/ui/form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -153,13 +153,25 @@ function PasteDialog({ onDraft }: { onDraft: (d: ReturnType<typeof agendaFromMes
   );
 }
 
-/** Kotak masuk undangan (WhatsApp dan unggah manual). Verifikasi dan penerimaan webhook dibangun di fase berikutnya. */
+/** Inbox undangan (WhatsApp, Telegram, dan unggah manual). Verifikasi dan penerimaan webhook dibangun di fase berikutnya. */
 export default function InboxPage() {
   const [q, setQ] = useSearchParams();
   const cat = (q.get('kategori') ?? '') as InboxCategory | '';
   const list = useAsync(() => api.ppk.invitations.byCategory(cat || undefined), [cat]);
   const counts = useAsync(() => api.ppk.invitations.counts(), [list.data]);
-  const total = (st?: InvitationStatus[]) => Object.entries(counts.data ?? {}).reduce((n, [k, v]) => n + (!st || st.includes(k as InvitationStatus) ? v ?? 0 : 0), 0);
+  const total = (c: InboxCategory | '') => c === 'terhapus' ? counts.data?.terhapus ?? 0
+    : Object.entries(counts.data ?? {}).reduce((n, [k, v]) => n + (k !== 'terhapus' && (!c || INBOX_CATEGORY[c].statuses.includes(k as InvitationStatus)) ? v ?? 0 : 0), 0);
+  const { toast, confirm } = useFeedback();
+  const reason = useRef('');
+  const remove = async (id: string) => {
+    reason.current = '';
+    if (!await confirm({ title: 'Hapus pesan ini?', destructive: true, confirmLabel: 'Hapus', message: <div><p className="mb-2">Pesan pindah ke tab "Terhapus" dan bisa dikembalikan. Agenda yang sudah dibuat dari pesan ini tidak ikut terhapus.</p>
+      <Input autoFocus placeholder="Alasan (boleh kosong), mis. spam" onChange={(e) => { reason.current = e.target.value; }} /></div> })) return;
+    try { await api.ppk.invitations.remove(id, reason.current); toast('Pesan dihapus.', 'success'); list.reload(); } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  const restore = async (id: string) => {
+    try { await api.ppk.invitations.restore(id); toast('Pesan dikembalikan.', 'success'); list.reload(); } catch (e) { toast(errMsg(e), 'error'); }
+  };
   const navigate = useNavigate();
   const { can } = usePpkAccess();
   const [form, setForm] = useState<ReturnType<typeof agendaFromMessage> | null>(null);
@@ -172,15 +184,15 @@ export default function InboxPage() {
   return (
     <Page>
       <PpkGate>
-        <PageHeader title="Kotak Masuk WhatsApp" subtitle="Undangan yang diteruskan staf ke nomor WhatsApp kantor atau bot Telegram, pesan yang ditempel, dan undangan yang diunggah manual."
+        <PageHeader title="Inbox" subtitle="Undangan yang diteruskan staf ke nomor WhatsApp kantor atau bot Telegram, pesan yang ditempel, dan undangan yang diunggah manual."
           actions={can('write') && <><Button variant="outline" onClick={() => setPaste(true)}><ClipboardPaste size={16} /> Tempel pesan WhatsApp</Button><Button variant="outline" onClick={upload}><FileUp size={16} /> Unggah surat undangan</Button></>} />
         {wa.data && (wa.data.available || wa.data.error) ? <WaKantorPanel st={wa.data} admin={can('roles')} reload={() => { wa.reload(); list.reload(); }} /> : (wa.data || wa.error) && <GatewayPanel admin={can('roles')} onSynced={list.reload} />}
         {tg.data && <TelegramPanel st={tg.data} admin={can('roles')} reload={() => { tg.reload(); list.reload(); }} />}
         <div className="mb-4 flex flex-wrap gap-1" role="tablist" aria-label="Kategori pesan">
-          {([['', 'Semua', undefined], ...CATEGORIES.map(([k, c]) => [k, c.label, c.statuses])] as Array<[InboxCategory | '', string, InvitationStatus[] | undefined]>).map(([v, l, st]) => (
+          {([['', 'Semua'], ...CATEGORIES.map(([k, c]) => [k, c.label])] as Array<[InboxCategory | '', string]>).map(([v, l]) => (
             <button key={v || 'semua'} role="tab" aria-selected={cat === v} onClick={() => setQ(v ? { kategori: v } : {})}
               className={cn('rounded-full border px-3 py-1 text-sm', cat === v ? 'border-navy-800 bg-navy-800 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-100')}>
-              {l}{counts.data && <span className={cn('ml-1.5 tabular-nums', cat === v ? 'text-navy-100' : 'text-slate-400')}>{total(st)}</span>}</button>))}
+              {l}{counts.data && <span className={cn('ml-1.5 tabular-nums', cat === v ? 'text-navy-100' : 'text-slate-400')}>{total(v)}</span>}</button>))}
         </div>
         {list.error && <Empty>{list.error}</Empty>}
         {list.data && !list.data.length && <Empty>Tidak ada pesan{cat ? ` di "${INBOX_CATEGORY[cat].label}"` : ''}.</Empty>}
@@ -198,7 +210,9 @@ export default function InboxPage() {
               <Badge tone={INVITATION_TONE[i.status]}>{INVITATION_STATUS_LABEL[i.status]}</Badge>
               <div className="flex gap-1">
                 <Button size="sm" variant="ghost" onClick={() => navigate(`/ppk/kotak-masuk/${i.id}`)}><Eye size={14} /> Buka</Button>
-                {can('write') && ['baru', 'menunggu_verifikasi'].includes(i.status) && <Button size="sm" onClick={async () => setForm(await agendaDraft(i.id, i.message_text))}><CalendarPlus size={14} /> Buat agenda</Button>}
+                {can('write') && cat === 'terhapus' && <Button size="sm" variant="outline" onClick={() => restore(i.id)}><RotateCcw size={14} /> Kembalikan</Button>}
+                {can('write') && cat !== 'terhapus' && <Button size="sm" variant="ghost" className="text-red-700" aria-label="Hapus pesan" onClick={() => remove(i.id)}><Trash2 size={14} /> Hapus</Button>}
+                {can('write') && cat !== 'terhapus' && ['baru', 'menunggu_verifikasi'].includes(i.status) && <Button size="sm" onClick={async () => setForm(await agendaDraft(i.id, i.message_text))}><CalendarPlus size={14} /> Buat agenda</Button>}
               </div>
             </div>
           </Card>))}

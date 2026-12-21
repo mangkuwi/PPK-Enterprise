@@ -11,7 +11,7 @@ const sec = (key: string, label: string, to: string, match: string[], tabs: NavT
 export const SECTIONS: NavSection[] = [
   sec('dashboard', 'Dashboard', '/', []),
   sec('agenda', 'Agenda & Rapat', '/ppk/agenda', ['/ppk/agenda', '/ppk/kotak-masuk'], [
-    { to: '/ppk/agenda', label: 'Agenda' }, { to: '/ppk/kotak-masuk', label: 'Kotak Masuk WhatsApp' }]),
+    { to: '/ppk/agenda', label: 'Agenda' }, { to: '/ppk/kotak-masuk', label: 'Inbox' }]),
   sec('perjadin', 'SPT & Perjalanan Dinas', '/ppk/perjalanan-dinas', ['/ppk/perjalanan-dinas']),
   sec('undangan', 'Surat Undangan', '/undangan', ['/undangan']),
   sec('beritaacara', 'Berita Acara', '/berita-acara', ['/berita-acara']),

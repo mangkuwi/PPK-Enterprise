@@ -10,19 +10,20 @@ const NO_PIC = "NOT EXISTS (SELECT 1 FROM ppk_agenda_assignees x WHERE x.agenda_
 const HAS_PDF = "EXISTS (SELECT 1 FROM ppk_files f WHERE f.owner_type = 'undangan' AND f.owner_id = i.id AND f.mime_type = 'application/pdf')";
 const n = async (s: PpkStore, sql: string, p: Array<string | number> = []) => Number((await s.get<{ n: number }>(sql, p))?.n ?? 0);
 
-/** Undangan masuk, terbaru dulu. Saring per status atau per kategori Kotak Masuk. */
+/** Undangan masuk, terbaru dulu. Saring per status atau per kategori Inbox. */
 export async function listInvitations(s: PpkStore, actor: Actor, f: { status?: InvitationStatus; category?: InboxCategory; limit?: number } = {}): Promise<InvitationRow[]> {
   await requirePpk(s, actor, 'read');
   const st = f.category ? INBOX_CATEGORY[f.category].statuses : f.status ? [f.status] : [];
+  const where = [f.category === 'terhapus' ? 'i.deleted_at IS NOT NULL' : 'i.deleted_at IS NULL', ...(st.length ? [`i.status IN (${st.map(() => '?').join(',')})`] : [])];
   return s.all<InvitationRow>(`SELECT i.id, i.source, i.wa_message_id, i.sender_phone, i.sender_name, i.received_at, i.message_text, i.status, i.error_message,
       (SELECT COUNT(*) FROM ppk_files f WHERE f.owner_type = 'undangan' AND f.owner_id = i.id) AS file_count
-    FROM ppk_invitations i ${st.length ? `WHERE i.status IN (${st.map(() => '?').join(',')})` : ''} ORDER BY i.received_at DESC LIMIT ?`, [...st, f.limit ?? 200]);
+    FROM ppk_invitations i WHERE ${where.join(' AND ')} ORDER BY i.received_at DESC LIMIT ?`, [...st, f.limit ?? 200]);
 }
 
-/** Jumlah undangan per status (untuk angka di tab Kotak Masuk). */
-export async function invitationCounts(s: PpkStore, actor: Actor): Promise<Partial<Record<InvitationStatus, number>>> {
+/** Jumlah undangan per status (untuk angka di tab Inbox). Pesan yang dihapus dihitung sebagai "terhapus". */
+export async function invitationCounts(s: PpkStore, actor: Actor): Promise<Partial<Record<InvitationStatus | 'terhapus', number>>> {
   await requirePpk(s, actor, 'read');
-  const rows = await s.all<{ status: InvitationStatus; n: number }>('SELECT status, COUNT(*) AS n FROM ppk_invitations GROUP BY status');
+  const rows = await s.all<{ status: InvitationStatus; n: number }>("SELECT CASE WHEN deleted_at IS NULL THEN status ELSE 'terhapus' END AS status, COUNT(*) AS n FROM ppk_invitations GROUP BY 1");
   return Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]));
 }
 
@@ -36,18 +37,18 @@ export async function agendaHome(s: PpkStore, actor: Actor, today = jakartaToday
     Promise.all([
       n(s, `SELECT COUNT(*) AS n FROM ppk_agendas a WHERE a.agenda_date >= ? AND a.agenda_date <= ? AND a.status <> 'dibatalkan' AND a.archived_at IS NULL AND a.deleted_at IS NULL`, [`${month}-01`, `${month}-31`]),
       n(s, `SELECT COUNT(*) AS n FROM ppk_agendas a WHERE a.agenda_date = ? AND a.status <> 'dibatalkan' AND a.archived_at IS NULL AND a.deleted_at IS NULL`, [today]),
-      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE source = 'whatsapp' AND status IN ('baru','diproses')"),
-      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE status = 'menunggu_verifikasi'"),
+      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE deleted_at IS NULL AND source = 'whatsapp' AND status IN ('baru','diproses')"),
+      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE deleted_at IS NULL AND status = 'menunggu_verifikasi'"),
       n(s, `SELECT COUNT(*) AS n FROM ppk_agendas a WHERE ${OPEN} AND a.agenda_date >= ? AND ${NO_PIC}`, [today])
     ]),
     Promise.all([
-      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE status = 'baru'"),
-      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE status = 'menunggu_verifikasi'"),
-      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE status = 'gagal'"),
-      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE status = 'dikonversi' AND verified_at >= ?", [monthStartUtc]),
-      n(s, `SELECT COUNT(*) AS n FROM ppk_invitations i WHERE i.status IN ('baru','diproses','menunggu_verifikasi') AND ${HAS_PDF}`),
-      n(s, `SELECT COUNT(*) AS n FROM ppk_invitations i WHERE i.status IN ('baru','diproses','menunggu_verifikasi') AND NOT EXISTS (SELECT 1 FROM ppk_files f WHERE f.owner_type = 'undangan' AND f.owner_id = i.id)`),
-      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE status IN ('dikonversi','ditolak') AND updated_at >= ?", [monthStartUtc])
+      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE deleted_at IS NULL AND status = 'baru'"),
+      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE deleted_at IS NULL AND status = 'menunggu_verifikasi'"),
+      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE deleted_at IS NULL AND status = 'gagal'"),
+      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE deleted_at IS NULL AND status = 'dikonversi' AND verified_at >= ?", [monthStartUtc]),
+      n(s, `SELECT COUNT(*) AS n FROM ppk_invitations i WHERE i.deleted_at IS NULL AND i.status IN ('baru','diproses','menunggu_verifikasi') AND ${HAS_PDF}`),
+      n(s, `SELECT COUNT(*) AS n FROM ppk_invitations i WHERE i.deleted_at IS NULL AND i.status IN ('baru','diproses','menunggu_verifikasi') AND NOT EXISTS (SELECT 1 FROM ppk_files f WHERE f.owner_type = 'undangan' AND f.owner_id = i.id)`),
+      n(s, "SELECT COUNT(*) AS n FROM ppk_invitations WHERE deleted_at IS NULL AND status IN ('dikonversi','ditolak') AND updated_at >= ?", [monthStartUtc])
     ])
   ]);
   return {

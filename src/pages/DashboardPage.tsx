@@ -71,7 +71,7 @@ function StatCard({ to, icon: Icon, label, value, text, hint, badge, accent, i }
 /** Sapaan menurut jam WIB. */
 const greet = (now: string) => { const h = Number(now.slice(0, 2)); return h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam'; };
 
-const quickActs = (inbox: number | null) => [['/undangan', Mail, 'Buat Surat Undangan', 'Susun & kirim undangan rapat', null], ['/ppk/kotak-masuk', MessageCircle, 'Cek Kotak Masuk', 'Pesan WhatsApp & surat masuk', inbox],
+const quickActs = (inbox: number | null) => [['/undangan', Mail, 'Buat Surat Undangan', 'Susun & kirim undangan rapat', null], ['/ppk/kotak-masuk', MessageCircle, 'Cek Inbox', 'Pesan WhatsApp & surat masuk', inbox],
   ['/berita-acara', FileText, 'Buat Berita Acara', 'BA rutin / retro & tanda tangan', null], ['/penomoran', Hash, 'Nomor Surat', 'Siapkan atau catat nomor', null]] as const;
 
 /** Spanduk biru pendek selebar layar: sapaan + satu-satunya tanggal hari ini | 4 aksi harian | agenda hari ini (maks 2). */

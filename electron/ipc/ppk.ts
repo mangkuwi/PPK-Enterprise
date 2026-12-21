@@ -25,7 +25,7 @@ import { agendaConflicts, agendaHistory, agendaPeople, createAgenda, deleteAgend
 import { MAX_PACKAGE, packagePdf, readBillPackage, readProgress, transcribePackagePages } from '../main/ppk/billPackage';
 import { aiComplete } from './settings';
 import { TRANSCRIBE_PROMPT } from '@shared/ppk/billPackage';
-import { MAX_FILE, agendaReports, fileContent, getInvitation, invitationFiles, markInvitation, readInvitationPdf, uploadInvitation, uploadReport } from '../main/ppk/inbox';
+import { MAX_FILE, agendaReports, deleteInvitation, fileContent, getInvitation, invitationFiles, markInvitation, readInvitationPdf, restoreInvitation, uploadInvitation, uploadReport } from '../main/ppk/inbox';
 import { relatedDocuments } from '../main/ppk/documents';
 import { archiveTask, listTasks, saveTask, setTaskDone } from '../main/ppk/tasks';
 import { archiveSpt, listSpt, readSuratTugasPdf, saveSpt, setSptCair } from '../main/ppk/spt';
@@ -321,10 +321,12 @@ export function registerPpkHandlers() {
   handle('ppk:agendas:home', S.empty, () => agendaHome(st(), actor()));
   handle('ppk:activity', S.empty, () => recentActivity(st(), actor()));
   handle('ppk:invitations:list', z.object({ status: z.enum(['baru', 'diproses', 'menunggu_verifikasi', 'dikonversi', 'gagal', 'ditolak', 'diarsipkan']).optional(),
-    category: z.enum(['baru', 'belum', 'sudah', 'arsip', 'gagal']).optional() }), (f) => listInvitations(st(), actor(), f));
+    category: z.enum(['baru', 'belum', 'sudah', 'arsip', 'gagal', 'terhapus']).optional() }), (f) => listInvitations(st(), actor(), f));
   handle('ppk:invitations:counts', S.empty, () => invitationCounts(st(), actor()));
   handle('ppk:invitations:get', z.object({ id: S.id }), ({ id }) => getInvitation(st(), actor(), id));
   handle('ppk:invitations:mark', z.object({ id: S.id, action: z.enum(['diproses', 'arsip']), reason: text(500) }), async ({ id, action, reason }) => { await markInvitation(st(), actor(), id, action, reason); return true; });
+  handle('ppk:invitations:delete', z.object({ id: S.id, reason: text(500) }), async ({ id, reason }) => { await deleteInvitation(st(), actor(), id, reason); return true; });
+  handle('ppk:invitations:restore', z.object({ id: S.id }), async ({ id }) => { await restoreInvitation(st(), actor(), id); return true; });
   handle('ppk:files:preview', z.object({ id: S.id }), async ({ id }) => {
     const f = await fileContent(st(), actor(), id);
     // Pratinjau hanya PDF dan foto; isi dikirim ke renderer sebagai base64 (tanpa URL file).
