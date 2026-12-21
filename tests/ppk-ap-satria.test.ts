@@ -37,7 +37,7 @@ describe('migrasi 20 (parameter AP SATRIA)', () => {
     runMigrations(db);
     for (const c of ['deleted_at', 'deleted_by', 'delete_reason']) db.exec(`ALTER TABLE ppk_invitations DROP COLUMN ${c}`); // v23 dijalankan ulang
     for (const c of ['max_ap_usd', 'max_ap_idr', 'bhp', 'fx_estimate']) db.exec(`ALTER TABLE ppk_contract_year_values DROP COLUMN ${c}`);
-    db.exec('DROP TABLE ppk_spt'); // v21 dijalankan ulang
+    db.exec('DROP TABLE ppk_spt; DROP TABLE ppk_verif_batches'); // v21, v24 dijalankan ulang
     db.pragma('user_version = 19');
     db.pragma('foreign_keys = OFF');
     db.prepare("INSERT INTO ppk_contract_year_values (contract_id, year, amount, updated_by, updated_at) VALUES ('k1', 2026, 5, 'x', 't')").run();
