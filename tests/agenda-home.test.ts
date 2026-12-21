@@ -119,7 +119,7 @@ describe('kalender', () => {
   });
 });
 
-describe('rapat daring di beranda', () => {
+describe('rapat online di beranda', () => {
   it('label tombol gabung dan status berlangsung/segera', async () => {
     const { joinLabel, liveState } = await import('@shared/ppk/agenda');
     expect(joinLabel('https://us02web.zoom.us/j/123')).toBe('Gabung Zoom');

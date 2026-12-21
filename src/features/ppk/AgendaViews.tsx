@@ -84,7 +84,7 @@ export function AgendaCalendar({ view, setView, cursor, setCursor, today, agenda
   );
 }
 
-/** Satu agenda: jam, judul, penyelenggara, lokasi, staf, status, dan tombol gabung bila rapat daring. */
+/** Satu agenda: jam, judul, penyelenggara, lokasi, staf, status, dan tombol gabung bila rapat online. */
 /** Hapus agenda dengan konfirmasi dan alasan wajib. Agenda bisa dikembalikan dari filter "Terhapus". */
 export function useDeleteAgenda(onDone: (a: Agenda) => void) {
   const { toast, confirm } = useFeedback();
@@ -109,7 +109,7 @@ export function AgendaRow({ a, onOpen, onEdit, onDelete, showDate, today, now }:
         <div className="w-[92px] shrink-0 text-sm font-semibold text-navy-800">{showDate && <div className="text-xs font-normal text-slate-500">{shortDate(a.agenda_date)}</div>}{timeText(a)}</div>
         <div className="min-w-0 flex-1">
           <div className="font-semibold text-navy-900 hover:underline">{a.title}</div>
-          <div className="text-sm text-slate-600">{[a.organizer, a.location, a.meeting_url && !a.location && 'Rapat daring'].filter(Boolean).join(' · ') || '—'}</div>
+          <div className="text-sm text-slate-600">{[a.organizer, a.location, a.meeting_url && !a.location && 'Rapat online'].filter(Boolean).join(' · ') || '—'}</div>
           <div className="text-xs text-slate-500">{a.pic ? `PIC: ${a.pic.name}` : 'Belum ada PIC'}{a.support.length > 0 && ` · +${a.support.length} staf`}</div>
         </div>
       </button>
@@ -237,7 +237,7 @@ export function WeekColumns({ days, agendas, today, now, onOpen }: { days: strin
                 <li key={a.id} className={cn('rounded-md border-l-4 bg-white px-2 py-1.5 text-xs shadow-sm', live === 'berlangsung' ? 'border-green-600' : online ? 'border-violet-600' : 'border-navy-700', a.status !== 'terjadwal' && 'opacity-60')}>
                   <button onClick={() => onOpen(a)} className="block w-full text-left">
                     <span className="line-clamp-2 font-semibold text-navy-900 hover:underline">{a.title}</span>
-                    <span className="block truncate text-slate-500">{a.start_time || 'Tanpa jam'}{online ? ' · daring' : a.location && ` · ${a.location}`}</span>
+                    <span className="block truncate text-slate-500">{a.start_time || 'Tanpa jam'}{online ? ' · online' : a.location && ` · ${a.location}`}</span>
                   </button>
                   {!a.pic && a.status === 'terjadwal' && <span className="text-[11px] text-amber-700">Belum ada PIC</span>}
                 </li>);

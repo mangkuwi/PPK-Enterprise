@@ -2,6 +2,7 @@ import { dialog } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { metodeBaru } from '@shared/invitation';
 import { handle } from './handle';
 import * as S from './schemas';
 import { defaultBackupDir, getDb } from '../main/database';
@@ -27,7 +28,7 @@ import { normalizeWaPhone } from '@shared/whatsapp';
 const t = (n: number) => z.string().max(n);
 const form = z.object({
   tempat_surat: t(100), klasifikasi: t(100), perihal: t(300), judul: t(500), pembuka: t(3000),
-  metode: z.enum(['luring', 'daring', 'hybrid']), zona: z.enum(['WIB', 'WITA', 'WIT']), lokasi: t(1000), tautan: t(1000), tautan_pendek: t(200).optional(),
+  metode: z.preprocess(metodeBaru, z.enum(['offline', 'online', 'hybrid'])), zona: z.enum(['WIB', 'WITA', 'WIT']), lokasi: t(1000), tautan: t(1000), tautan_pendek: t(200).optional(),
   jadwal: z.array(z.object({ tanggal: t(10), mulai: t(10), selesai: t(10), agenda: t(1000) })).max(60),
   agenda: z.array(t(1000)).max(30),
   penerima: z.array(z.object({ nama: t(500), butir: z.array(t(500)).max(300) })).max(100),

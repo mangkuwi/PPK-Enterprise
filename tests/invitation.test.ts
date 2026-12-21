@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { Zip } from '../electron/main/ooxml/zip';
 import { buildInvitationDocx } from '../electron/main/invitation/docx';
-import { dayName, shortAlias, tempat, emptyInvitation, groupsFromRows, hariTanggal, lembar, tokenValues, validateInvitation, waktu, type InvitationForm } from '../shared/invitation';
+import { dayName, shortAlias, tempat, emptyInvitation, groupsFromRows, hariTanggal, lembar, parseInvitation, INVITATION_KEY, tokenValues, validateInvitation, waktu, type InvitationForm } from '../shared/invitation';
 
 const sample = (over: Partial<InvitationForm> = {}): InvitationForm => ({
   ...emptyInvitation({ tanggal: '2026-11-18', penanda_jabatan: 'Pejabat Pembuat Komitmen', penanda_nama: 'Nama PPK', paraf: [{ nama: 'Mangku Widodo', jabatan: 'Staf PPK', user_id: 'u-mangku' }] }),
@@ -49,7 +49,7 @@ describe('logika surat undangan', () => {
   });
   it('validasi isian', () => {
     expect(validateInvitation(sample())).toEqual([]);
-    expect(validateInvitation(sample({ judul: '', metode: 'daring', tautan: '' })).join(' ')).toMatch(/Judul.*tautan/);
+    expect(validateInvitation(sample({ judul: '', metode: 'online', tautan: '' })).join(' ')).toMatch(/Judul.*tautan/);
   });
   it('impor penerima dari baris Excel', () => {
     expect(groupsFromRows([['Grup', 'Butir'], ['BAKTI', 'Direktur'], ['', 'PPHP'], ['PMU SMF', ''], ['Penyedia', 'PT A']]))
@@ -89,5 +89,12 @@ describe('paket DOCX dari template KOMDIGI', () => {
     expect(r.pages).toEqual(['Surat bersih', 'Lampiran II']);
     expect(t).not.toContain('Daftar Terlampir');
     expect(t).toContain('PMU SMF');
+  });
+});
+
+describe('metode lama luring/daring', () => {
+  it('dibaca sebagai offline/online', () => {
+    const baca = (m: string) => parseInvitation({ [INVITATION_KEY]: JSON.stringify({ metode: m }) })?.metode;
+    expect([baca('luring'), baca('daring'), baca('hybrid'), baca('online')]).toEqual(['offline', 'online', 'hybrid', 'online']);
   });
 });

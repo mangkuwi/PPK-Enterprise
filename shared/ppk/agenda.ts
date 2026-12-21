@@ -116,7 +116,7 @@ export function shiftCursor(view: CalendarView, cursor: string, dir: 1 | -1): st
   return iso(d);
 }
 
-/** Label tombol gabung rapat daring dari tautannya. */
+/** Label tombol gabung rapat online dari tautannya. */
 export function joinLabel(url: string): string {
   if (/zoom\.us/i.test(url)) return 'Gabung Zoom';
   if (/teams\.(microsoft|live)\.com/i.test(url)) return 'Gabung Teams';
