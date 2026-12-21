@@ -293,12 +293,12 @@ function Workspace({ id }: { id: string | null }) {
             <Field label="Kalimat pembuka" required><Textarea rows={3} value={f.pembuka} onChange={(e) => set({ pembuka: e.target.value })} /></Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Metode"><Select value={f.metode} onChange={(e) => set({ metode: e.target.value as InvitationForm['metode'] })}>
-                <option value="luring">Luring</option><option value="daring">Daring</option><option value="hybrid">Hybrid</option></Select></Field>
+                <option value="offline">Offline</option><option value="online">Online</option><option value="hybrid">Hybrid</option></Select></Field>
               <Field label="Zona waktu"><Select value={f.zona} onChange={(e) => set({ zona: e.target.value as InvitationForm['zona'] })}>
                 <option>WIB</option><option>WITA</option><option>WIT</option></Select></Field>
             </div>
             <Field label="Tempat" hint="Satu baris per baris alamat."><Textarea rows={2} value={f.lokasi} onChange={(e) => set({ lokasi: e.target.value })} /></Field>
-            {f.metode !== 'luring' && <div className="grid gap-3 sm:grid-cols-2">
+            {f.metode !== 'offline' && <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Tautan Zoom" required hint="Tempel tautan Zoom lengkap (https://…), atau tekan Buat Zoom.">
                 <div className="flex gap-1">
                   <Input value={f.tautan} onChange={(e) => set({ tautan: e.target.value })} placeholder="https://zoom.us/j/…" />

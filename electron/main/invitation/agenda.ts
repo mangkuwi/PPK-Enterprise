@@ -14,7 +14,7 @@ export async function agendasFromInvitation(s: PpkStore, actor: Actor, d: Undang
     await createAgenda(s, actor, {
       title: f.judul.trim(), letter_number: d.number?.number_text ?? '', source_document_id: docId, letter_date: d.number?.number_date ?? null,
       agenda_date: j.tanggal, start_time: agendaTime(j.mulai), end_time: agendaTime(j.selesai),
-      location: f.lokasi.trim(), meeting_url: f.metode !== 'luring' ? (f.tautan_pendek?.trim() || f.tautan.trim()) : '',
+      location: f.lokasi.trim(), meeting_url: f.metode !== 'offline' ? (f.tautan_pendek?.trim() || f.tautan.trim()) : '',
       organizer: f.penanda_jabatan.trim(), agenda_text: j.agenda.trim() || agendaList(f).join('\n'),
       participants: cleanGroups(f.penerima).map((g) => g.nama).join('; '),
       notes: 'Dibuat otomatis saat Surat Undangan disetujui PPK.', pic_user_id: staff[0] ?? null, support_user_ids: staff.slice(1)

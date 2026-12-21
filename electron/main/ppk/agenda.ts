@@ -19,12 +19,12 @@ function clean(i: AgendaInput) {
     title: text(i.title, 'Judul kegiatan', { required: true, max: 300 }), letter_number: text(i.letter_number, 'Nomor surat', { max: 200 }),
     source_document_id: i.source_document_id || null, agenda_date: date(i.agenda_date, 'Tanggal kegiatan')!,
     start_time: time(i.start_time, 'Jam mulai'), end_time: time(i.end_time, 'Jam selesai'),
-    location: text(i.location, 'Lokasi', { max: 500 }), meeting_url: text(i.meeting_url, 'Tautan rapat daring', { max: 500 }),
+    location: text(i.location, 'Lokasi', { max: 500 }), meeting_url: text(i.meeting_url, 'Tautan rapat online', { max: 500 }),
     organizer: text(i.organizer, 'Penyelenggara', { max: 300 }), agenda_text: text(i.agenda_text, 'Agenda rapat', { max: 4000 }), notes: text(i.notes, 'Catatan', { max: 2000 }),
     letter_date: date(i.letter_date, 'Tanggal surat', false), program_id: i.program_id || null, participants: text(i.participants, 'Peserta', { max: 2000 })
   };
   if (r.start_time && r.end_time && r.end_time < r.start_time) throw new PpkError('INVALID', 'Jam selesai tidak boleh sebelum jam mulai.');
-  if (r.meeting_url && !/^https:\/\/[^\s]+$/i.test(r.meeting_url)) throw new PpkError('INVALID', 'Tautan rapat daring harus diawali https://.');
+  if (r.meeting_url && !/^https:\/\/[^\s]+$/i.test(r.meeting_url)) throw new PpkError('INVALID', 'Tautan rapat online harus diawali https://.');
   const support = [...new Set(i.support_user_ids ?? [])].filter((u) => u !== i.pic_user_id);
   return { r, pic: i.pic_user_id || null, support };
 }

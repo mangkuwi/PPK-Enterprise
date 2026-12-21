@@ -2,7 +2,7 @@
 import { addDays, formatDateID } from './date';
 import type { DocStatus, DocumentRecord } from './types';
 
-export type Metode = 'luring' | 'daring' | 'hybrid';
+export type Metode = 'offline' | 'online' | 'hybrid';
 export interface JadwalRow { tanggal: string; mulai: string; selesai: string; agenda: string }
 export interface PenerimaGroup { nama: string; butir: string[] }
 /** user_id terisi bila nama dipilih dari akun staf: hanya baris ini yang dapat diparaf elektronik oleh pemiliknya. */
@@ -33,7 +33,7 @@ export const DEFAULT_PEMBUKA = 'Sehubungan dengan pelaksanaan kegiatan, bersama 
 export function emptyInvitation(o: { tanggal: string; penanda_jabatan?: string; penanda_nama?: string; paraf?: ParafRow[] }): InvitationForm {
   return {
     tempat_surat: 'Jakarta', klasifikasi: 'Segera', perihal: 'Undangan', judul: '', pembuka: DEFAULT_PEMBUKA,
-    metode: 'luring', zona: 'WIB', lokasi: '', tautan: '', tautan_pendek: '',
+    metode: 'offline', zona: 'WIB', lokasi: '', tautan: '', tautan_pendek: '',
     jadwal: [{ tanggal: o.tanggal, mulai: '10.00', selesai: '', agenda: '' }], agenda: [],
     penerima: [{ nama: 'Badan Aksesibilitas Telekomunikasi dan Informasi (BAKTI)', butir: [] }], penerima_di: 'lampiran', judul_daftar: '',
     penanda_jabatan: o.penanda_jabatan ?? 'Pejabat Pembuat Komitmen', penanda_nama: o.penanda_nama ?? '',
@@ -84,7 +84,7 @@ export function agendaList(f: InvitationForm): string[] {
 }
 
 export function tempat(f: InvitationForm): string {
-  const lines = [f.lokasi.trim(), f.metode !== 'luring' ? (f.tautan_pendek?.trim() || f.tautan.trim()) : ''].filter(Boolean);
+  const lines = [f.lokasi.trim(), f.metode !== 'offline' ? (f.tautan_pendek?.trim() || f.tautan.trim()) : ''].filter(Boolean);
   return lines.join('\n');
 }
 
@@ -111,8 +111,8 @@ export function validateInvitation(f: InvitationForm): string[] {
     if (j.selesai.trim() && !/^\d{1,2}[.:]\d{2}$/.test(j.selesai.trim())) e.push(`Jam selesai baris ${i + 1} harus berformat 12.00 atau dikosongkan (s.d Selesai).`);
   });
   if (!tempat(f)) e.push('Tempat atau tautan rapat wajib diisi.');
-  if (f.metode !== 'luring' && !f.tautan.trim()) e.push('Rapat daring/hybrid wajib mencantumkan tautan rapat (Zoom).');
-  if (f.metode !== 'luring' && f.tautan.trim() && !/^https?:\/\/\S+$/i.test(f.tautan.trim())) e.push('Tautan rapat harus diawali https:// dan tanpa spasi.');
+  if (f.metode !== 'offline' && !f.tautan.trim()) e.push('Rapat online/hybrid wajib mencantumkan tautan rapat (Zoom).');
+  if (f.metode !== 'offline' && f.tautan.trim() && !/^https?:\/\/\S+$/i.test(f.tautan.trim())) e.push('Tautan rapat harus diawali https:// dan tanpa spasi.');
   if (f.tautan_pendek?.trim() && !/^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}\/\S+$/i.test(f.tautan_pendek.trim())) e.push('Tautan pendek harus berbentuk seperti s.id/Nama_Tautan (tanpa spasi).');
   if (!agendaList(f).length) e.push('Isi agenda kegiatan.');
   if (f.lampiran_jadwal && f.jadwal.some((j) => !j.agenda.trim())) e.push('Lampiran jadwal dipilih: isi agenda tiap tanggal.');
@@ -177,8 +177,11 @@ export function groupsFromRows(rows: string[][]): PenerimaGroup[] {
 export function parseInvitation(json: unknown): InvitationForm | null {
   const v = (json as Record<string, unknown> | null)?.[INVITATION_KEY];
   if (typeof v !== 'string') return null;
-  try { return JSON.parse(v) as InvitationForm; } catch { return null; }
+  try { const f = JSON.parse(v) as InvitationForm; return { ...f, metode: metodeBaru(f.metode) as Metode }; } catch { return null; }
 }
+
+/** Surat lama menyimpan 'luring'/'daring' (diganti 'offline'/'online' 2026-12-21). Tidak ditulis ulang di DB agar paraf/TTD tetap sah; ikut berganti saat surat disimpan lagi. */
+export const metodeBaru = (m: unknown) => (m === 'luring' ? 'offline' : m === 'daring' ? 'online' : m);
 
 /** menunggu: tindakan yang menunggu pengguna yang sedang masuk (paraf / tanda tangan PPK). */
 export interface UndanganSummary { id: string; title: string; letter_number: string; doc_date: string; status: DocStatus; updated_at: string; judul: string; tanggal: string; menunggu: 'paraf' | 'ttd' | null; /** nama baris paraf yang belum diparaf (hanya surat Dalam Pemeriksaan) */ paraf_kurang: string[] }
@@ -219,7 +222,7 @@ export function icsFor(f: InvitationForm, nomor: string): string {
   const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/[,;]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
   const at = (d: string, t: string) => new Date(`${d}T${agendaTime(t) || '00:00'}:00${off.slice(0, 3)}:${off.slice(3)}`);
   const fmt = (z: Date) => z.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const link = f.metode !== 'luring' ? (f.tautan_pendek?.trim() || f.tautan.trim()) : '';
+  const link = f.metode !== 'offline' ? (f.tautan_pendek?.trim() || f.tautan.trim()) : '';
   const ev = f.jadwal.filter((j) => /^\d{4}-\d{2}-\d{2}$/.test(j.tanggal)).map((j, i) => {
     const start = at(j.tanggal, j.mulai);
     const end = j.selesai.trim() ? at(j.tanggal, j.selesai) : new Date(start.getTime() + 3600_000); // "s.d Selesai": dianggap 1 jam
