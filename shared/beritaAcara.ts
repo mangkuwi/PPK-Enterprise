@@ -1,6 +1,7 @@
 /** Generator Berita Acara: model formulir, kategori, teks baku, tabel SLA, dan Excel Summary SLA (murni, tanpa DB). */
 import type { DocStatus, DocumentRecord } from './types';
 import type { Signoff } from './invitation';
+import type { Lampiran } from './baOtomatis';
 import { formatDateID } from './date';
 
 /** Penanda di form_values_json agar dokumen dikenali sebagai Berita Acara generator. */
@@ -16,7 +17,9 @@ export const KATEGORI_LABEL: Record<BaKategori, string> = {
 export interface SlaRow { link: string; kapasitas: string; harga: number; slm: string; tercatat: string; final: string; ap: string }
 /** Satu tabel per bulan (Retro beberapa bulan = beberapa tabel). bulan = 'YYYY-MM'. */
 /** penyedia: isi kolom PENYEDIA tabel; kosong = singkatan penyedia (tab A) huruf besar. */
-export interface SlaTabel { bulan: string; hub: string; penyedia?: string; rows: SlaRow[] }
+/** tgl_awal/tgl_akhir: periode sebagian bulan (mis. 16 dan 25 Desember); kosong = sebulan penuh. */
+export interface SlaTabel extends Periode { hub: string; penyedia?: string; rows: SlaRow[] }
+export interface Periode { bulan: string; tgl_awal?: number; tgl_akhir?: number }
 /** Satu kolom tanda tangan. ppk = kolom Pejabat PPK (tanda tangan tersimpan dipasang di sini saat disetujui). */
 export interface TtdCell { jabatan: string; nama: string; ppk?: boolean }
 
@@ -35,6 +38,8 @@ export interface BaForm {
   sla_pengantar: string; sla: SlaTabel[];
   penutup: string[];
   ttd: TtdCell[];
+  /** Halaman lampiran (gambar SLA NMS, chargeable, excluded) dari Excel SLA. */
+  lampiran?: Lampiran | null;
 }
 
 export const RUJUKAN_KEYS = ['surat_nomor', 'surat_perihal', 'surat_tanggal', 'undangan_nomor', 'undangan_perihal', 'undangan_tanggal'] as const;
@@ -63,13 +68,26 @@ export const bulanLabel = (ym: string) => { const b = bulanOf(ym); return b ? `$
 /** Jumlah hari bulan (pembagi harga sewa per hari). */
 export const daysInMonth = (ym: string) => { const b = bulanOf(ym); return b ? new Date(Date.UTC(b.y, b.m, 0)).getUTCDate() : 30; };
 
-/** Bulan tabel SLA → 'Oktober 2026' / 'Mei, Juni, dan Juli 2026' / 'Desember 2025 dan Januari 2026'. */
+/** Periode sebagian bulan? (1 s.d. akhir bulan dianggap sebulan penuh) */
+export const sebagian = (p: Periode) => p.tgl_awal != null && p.tgl_akhir != null && !(p.tgl_awal === 1 && p.tgl_akhir === daysInMonth(p.bulan));
+/** 'Desember 2026' atau '16-25 Desember 2026'. */
+export const periodeLabel = (p: Periode) => (sebagian(p) ? `${p.tgl_awal}-${p.tgl_akhir} ${bulanLabel(p.bulan)}` : bulanLabel(p.bulan));
+export const samaPeriode = (a: Periode, b: Periode) => periodeLabel(a) === periodeLabel(b);
+/** Jumlah hari layanan yang dibayar. */
+export const hariLayanan = (p: Periode) => (sebagian(p) ? p.tgl_akhir! - p.tgl_awal! + 1 : daysInMonth(p.bulan));
+
+const gabung = (xs: string[]) => (xs.length < 3 ? xs.join(' dan ') : `${xs.slice(0, -1).join(', ')}, dan ${xs[xs.length - 1]}`);
+/** Periode tabel SLA → 'Oktober 2026' / 'Mei, Juni, dan Juli 2026' / 'Desember 2025 dan Januari 2026' / '16-25 Desember 2026'. */
 export function periodeDari(sla: SlaTabel[]): string {
+  if (sla.some((t) => bulanOf(t.bulan) && sebagian(t))) {
+    const urut = sla.filter((t) => bulanOf(t.bulan)).sort((a, b) => a.bulan.localeCompare(b.bulan) || (a.tgl_awal ?? 1) - (b.tgl_awal ?? 1));
+    return gabung([...new Set(urut.map(periodeLabel))]);
+  }
   const ms = [...new Set(sla.map((t) => t.bulan).filter((x) => bulanOf(x)))].sort();
   if (!ms.length) return '';
   const years = new Set(ms.map((x) => x.slice(0, 4)));
   const names = ms.map((x) => (years.size === 1 ? BULAN[bulanOf(x)!.m - 1] : bulanLabel(x)));
-  const joined = names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} dan ${names[1]}` : `${names.slice(0, -1).join(', ')}, dan ${names[names.length - 1]}`;
+  const joined = gabung(names);
   return years.size === 1 ? `${joined} ${ms[0].slice(0, 4)}` : joined;
 }
 
@@ -86,14 +104,23 @@ export const fmtPct = (s: string, dec: number) => { const p = pctPpm(s); return 
 /** Rupiah penuh dengan titik ribuan (tidak pernah disingkat). */
 export const rupiah = (n: number) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
-/** Pembayaran = Harga sewa × AP, dibulatkan ke rupiah terdekat (setengah ke atas). Integer, tanpa float. */
-export function pembayaran(r: Pick<SlaRow, 'harga' | 'ap'>): number {
+/** Pembayaran = Harga sewa × AP; periode sebagian bulan = Harga sewa ÷ hari sebulan × hari layanan × AP.
+ *  Dibulatkan sekali di akhir ke rupiah terdekat (setengah ke atas). Integer, tanpa float. */
+export function pembayaran(r: Pick<SlaRow, 'harga' | 'ap'>, p?: Periode): number {
   const ap = pctPpm(r.ap);
   if (ap == null || !Number.isSafeInteger(r.harga)) return 0;
-  return Number((BigInt(r.harga) * BigInt(ap) + 500_000n) / 1_000_000n);
+  const [hari, sebulan] = p && sebagian(p) ? [BigInt(hariLayanan(p)), BigInt(daysInMonth(p.bulan))] : [1n, 1n];
+  const bagi = 1_000_000n * sebulan;
+  return Number((BigInt(r.harga) * BigInt(ap) * hari + bagi / 2n) / bagi);
 }
 export const hargaPerHari = (harga: number, bulan: string) => Math.round(harga / daysInMonth(bulan));
-export const totalTabel = (t: SlaTabel) => t.rows.reduce((s, r) => s + pembayaran(r), 0);
+/** Harga sewa per hari di tabel: rupiah bulat; periode sebagian bulan memakai dua desimal karena angka ini dikalikan jumlah hari. */
+export function hargaPerHariTeks(harga: number, p: Periode): string {
+  if (!sebagian(p) || !Number.isSafeInteger(harga)) return rupiah(hargaPerHari(harga, p.bulan));
+  const n = BigInt(daysInMonth(p.bulan)); const sen = (BigInt(harga) * 100n + n / 2n) / n;
+  return `${rupiah(Number(sen / 100n))}${sen % 100n ? `,${String(sen % 100n).padStart(2, '0')}` : ''}`;
+}
+export const totalTabel = (t: SlaTabel) => t.rows.reduce((s, r) => s + pembayaran(r, t), 0);
 
 // ---------- teks baku per kategori ----------
 /** Penanda yang dapat dipakai di semua teks: {layanan} {program} {lokasi} {periode} {penyedia} {singkat} {surat_pesanan} {pekerjaan} {layanan_lengkap}.
@@ -217,6 +244,8 @@ export function validateBa(f: BaForm): string[] {
   f.sla.forEach((t, ti) => {
     const n = `Tabel SLA ${ti + 1}`;
     if (!bulanOf(t.bulan)) e.push(`${n}: bulan belum dipilih.`);
+    else if ((t.tgl_awal == null) !== (t.tgl_akhir == null) || (t.tgl_awal != null && !(t.tgl_awal >= 1 && t.tgl_awal <= t.tgl_akhir! && t.tgl_akhir! <= daysInMonth(t.bulan))))
+      e.push(`${n}: tanggal awal dan akhir periode tidak sesuai. Kosongkan keduanya untuk sebulan penuh.`);
     if (!t.rows.length) e.push(`${n}: belum ada baris.`);
     t.rows.forEach((r, i) => {
       if (!r.link.trim()) e.push(`${n} baris ${i + 1}: link/gateway kosong.`);
@@ -225,6 +254,10 @@ export function validateBa(f: BaForm): string[] {
         if (pctPpm(r[k]) == null) e.push(`${n} baris ${i + 1}: ${label} harus persen 0–100, mis. 99,50.`);
     });
   });
+  if (f.lampiran?.bulan && f.sla.length && !f.sla.some((t) => samaPeriode(t, f.lampiran!)))
+    e.push(`Lampiran untuk periode ${periodeLabel(f.lampiran)}, sedangkan tabel SLA ${periodeDari(f.sla)}. Unggah Excel SLA yang sesuai, perbaiki tanggal tabel, atau hapus lampirannya (tab C).`);
+  const hubLain = f.lampiran?.hub && f.sla.map((t) => t.hub).find((h) => hubNo(h) && hubNo(h) !== hubNo(f.lampiran!.hub));
+  if (hubLain) e.push(`Lampiran untuk ${f.lampiran!.hub}, sedangkan tabel SLA untuk ${hubLain}.`);
   const named = f.ttd.filter((c) => c.jabatan.trim() || c.nama.trim());
   if (!named.length) e.push('Tambahkan minimal satu kolom tanda tangan.');
   const ppk = f.ttd.filter((c) => c.ppk);
@@ -253,57 +286,86 @@ export const ppkCell = (f: BaForm) => f.ttd.find((c) => c.ppk) ?? null;
 export const baTitle = (f: BaForm) =>
   [f.kategori === 'verifikasi_retro' ? 'BA Verifikasi Retro' : 'BA Verifikasi', f.layanan.trim(), f.penyedia_singkat.trim(), periodeOf(f)].filter(Boolean).join(' ');
 
-export interface BaSummary { id: string; letter_number: string; status: DocStatus; updated_at: string; judul: string; kategori: BaKategori; penyedia: string; tanggal: string; menunggu: 'ttd' | null }
+/** 'H58' / 'H-58' / 'HUB 58' → '58'. */
+export const hubNo = (s: string) => /\d+/.exec(s)?.[0]?.replace(/^0+/, '') ?? '';
+
+export interface BaSummary { hub: string; id: string; letter_number: string; status: DocStatus; updated_at: string; judul: string; kategori: BaKategori; penyedia: string; tanggal: string; menunggu: 'ttd' | null }
 export interface BaDetail { document: DocumentRecord; form: BaForm; number: { id: string; number_text: string; number_date: string; status: string; source?: string } | null; signoffs: Signoff[] }
 
 // ---------- Excel Summary SLA ----------
-const norm = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-const pctFromCell = (v: unknown, dec: number): string => {
+export const norm = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+export const pctFromCell = (v: unknown, dec: number): string => {
   if (typeof v === 'number') return (v <= 1.5 ? v * 100 : v).toFixed(dec).replace(/\.?0+$/, '').replace('.', ',');
   return String(v ?? '').trim().replace(/%$/, '');
 };
 const BULAN_LC = BULAN.map((b) => b.toLowerCase());
 
+const isoPeriode = (a: string, b: string): Periode | null => {
+  if (a.slice(0, 7) !== b.slice(0, 7) || !isIso(a) || !isIso(b) || a > b) return null;
+  const p = { bulan: a.slice(0, 7), tgl_awal: Number(a.slice(8)), tgl_akhir: Number(b.slice(8)) };
+  return sebagian(p) ? p : { bulan: p.bulan };
+};
+/** 'Desember 2026', '16-25 Desember 2026', '16 Desember 2026 s/d 25 Desember 2026', '2026-12-16 s/d 2026-12-25', atau sel tanggal → periode. null = bukan periode sebulan. */
+export function bacaPeriode(v: unknown): Periode | null {
+  const s = norm(v).replace(/^periode\s*:?\s*/, '');
+  if (isIso(s)) return { bulan: s.slice(0, 7) }; // sel tanggal berformat "Desember 2026"
+  const sd = '\\s*(?:-|–|s\\.?\\s*\\/?\\s*d\\.?|sampai(?: dengan)?)\\s*';
+  const iso = new RegExp(`(\\d{4}-\\d{2}-\\d{2})${sd}(\\d{4}-\\d{2}-\\d{2})`).exec(s);
+  if (iso) return isoPeriode(iso[1], iso[2]);
+  const m = new RegExp(`^(?:(\\d{1,2})(?:\\s+([a-z]+)(?:\\s+(\\d{4}))?)?${sd}(\\d{1,2})\\s+)?([a-z]+)\\s+(\\d{4})$`).exec(s);
+  const b = m ? BULAN_LC.indexOf(m[5]) + 1 : 0;
+  if (!m || !b || (m[2] && m[2] !== m[5]) || (m[3] && m[3] !== m[6])) return null;
+  const bulan = `${m[6]}-${String(b).padStart(2, '0')}`;
+  return m[1] ? isoPeriode(`${bulan}-${m[1].padStart(2, '0')}`, `${bulan}-${m[4].padStart(2, '0')}`) : { bulan };
+}
+const angka = (v: unknown): number | null => {
+  if (typeof v === 'number') return v;
+  const d = String(v ?? '').replace(/[.,]\d{1,2}$/, '').replace(/\D/g, '');
+  return d ? Number(d) : null;
+};
+const kapasitas = (v: unknown) => (typeof v === 'number' ? `${String(v).replace('.', ',')} Gbps` : String(v ?? '').trim());
+
+/** Tabel hasil baca Excel + angka asli Excel untuk pemeriksaan silang (null = kolom tidak ada). */
+export type TabelExcel = SlaTabel & { sumber: string; cek: Array<{ bayar: number | null; perhari: number | null }> };
+
 /** Tabel SLA dari lembar "Summary SLA" (kolom PENYEDIA, IP-HUB, LINK/GATEWAY, KAPASITAS, Harga sewa, SLM, SLA Tercatat/Final/AP).
  *  Satu lembar bisa memuat beberapa blok bulan berdampingan; tiap blok menjadi satu tabel. */
-export function slaFromSheets(sheets: Array<{ name: string; rows: Array<Array<string | number | null>> }>): Array<SlaTabel & { sumber: string }> {
-  const out: Array<SlaTabel & { sumber: string }> = [];
+export function slaFromSheets(sheets: Array<{ name: string; rows: Array<Array<string | number | null>> }>): TabelExcel[] {
+  const out: TabelExcel[] = [];
   for (const sh of sheets) {
     const R = sh.rows;
     R.forEach((row, r) => row.forEach((cell, c) => {
       if (norm(cell) !== 'penyedia') return;
-      const label = norm(R[r - 1]?.[c]).split(' ');
-      const mi = BULAN_LC.indexOf(label[0]); const y = Number(label[1]);
-      const bulan = mi >= 0 && y > 2000 ? `${y}-${String(mi + 1).padStart(2, '0')}` : '';
       // Blok berikutnya di baris yang sama (bulan pembanding) tidak ikut terbaca.
       const next = row.findIndex((x, k) => k > c && norm(x) === 'penyedia');
       const end = next > 0 ? next : c + 14;
+      const periode = [r - 1, r - 2, r - 3].flatMap((k) => (R[k] ?? []).slice(c, end)).map(bacaPeriode).find(Boolean) ?? { bulan: '' };
       const find = (names: string[], rows = [r]) => {
         for (const rr of rows) for (let k = c; k < end; k++) if (names.includes(norm(R[rr]?.[k]))) return { r: rr, c: k };
         return null;
       };
       const hub = find(['ip-hub', 'ip hub', 'hub']); const link = find(['link', 'gateway']); const kap = find(['kapasitas']);
-      const harga = find(['harga sewa']); const slm = find(['slm']);
+      const harga = find(['harga sewa']); const hari = find(['harga sewa perhari', 'harga sewa per hari']); const slm = find(['slm']);
       const sub = [r, r + 1];
-      const terc = find(['tercatat', 'verifikasi'], sub); const fin = find(['final'], sub); const ap = find(['ap'], sub);
+      const terc = find(['tercatat', 'verifikasi'], sub); const fin = find(['final'], sub); const ap = find(['ap'], sub); const bayar = find(['pembayaran'], sub);
       if (!link || !harga || !ap) return;
       const start = Math.max(r, terc?.r ?? r, fin?.r ?? r, ap.r) + 1;
-      const rows: SlaRow[] = []; let hubVal = ''; let penyediaVal = '';
+      const rows: SlaRow[] = []; const cek: TabelExcel['cek'] = []; let hubVal = ''; let penyediaVal = '';
       for (let rr = start; rr < R.length; rr++) {
         const x = R[rr] ?? [];
         if (norm(x[link.c]) === '' && typeof x[harga.c] !== 'number') break;
         if (x[c] != null && String(x[c]).trim()) penyediaVal = String(x[c]).trim();
         if (hub && x[hub.c] != null && String(x[hub.c]).trim()) hubVal = String(x[hub.c]).trim();
-        const h = x[harga.c];
         const finV = fin ? x[fin.c] : terc ? x[terc.c] : null;
         rows.push({
-          link: String(x[link.c] ?? '').trim(), kapasitas: kap ? String(x[kap.c] ?? '').trim() : '',
-          harga: typeof h === 'number' ? Math.round(h) : Number(String(h ?? '').replace(/\D/g, '')) || 0,
+          link: String(x[link.c] ?? '').trim(), kapasitas: kap ? kapasitas(x[kap.c]) : '',
+          harga: Math.round(angka(x[harga.c]) ?? 0),
           slm: slm ? pctFromCell(x[slm.c], 2) : '99,50',
           tercatat: pctFromCell(terc ? x[terc.c] : finV, 4), final: pctFromCell(finV, 2), ap: pctFromCell(x[ap.c], 2)
         });
+        cek.push({ bayar: bayar ? angka(x[bayar.c]) : null, perhari: hari ? angka(x[hari.c]) : null });
       }
-      if (rows.length) out.push({ bulan, hub: hubVal, penyedia: penyediaVal, rows, sumber: `${sh.name} · ${bulan ? bulanLabel(bulan) : 'bulan tidak terbaca'}` });
+      if (rows.length) out.push({ ...periode, hub: hubVal, penyedia: penyediaVal, rows, cek, sumber: `${sh.name} · ${periode.bulan ? periodeLabel(periode) : 'periode tidak terbaca'}` });
     }));
   }
   return out;

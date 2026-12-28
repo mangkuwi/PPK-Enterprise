@@ -37,7 +37,7 @@ export const CHANNELS = [
   'ppk:invitations:upload', 'ppk:invitations:readPdf', 'ppk:invitations:files', 'ppk:files:open', 'ppk:invitations:counts', 'ppk:invitations:get', 'ppk:invitations:mark', 'ppk:invitations:delete', 'ppk:invitations:restore', 'ppk:files:preview', 'ppk:agendas:reports', 'ppk:agendas:uploadReport', 'ppk:agendas:assignment', 'ppk:gateway:status', 'ppk:gateway:configure', 'ppk:gateway:sync', 'ppk:wa:status', 'ppk:wa:connect', 'ppk:wa:qr', 'ppk:wa:logout', 'ppk:wa:targets', 'ppk:wa:sendAgenda', 'ppk:tg:status', 'ppk:tg:configure', 'ppk:tg:disconnect', 'ppk:tg:linkCode', 'ppk:tg:links', 'ppk:tg:unlink', 'ppk:tg:targets', 'ppk:tg:sendAgenda',
   'undangan:list', 'undangan:get', 'undangan:save', 'undangan:setStatus', 'undangan:cancel', 'undangan:duplicate', 'undangan:clearAll', 'undangan:preview', 'undangan:importExcel',
   'undangan:paraf', 'undangan:approve', 'undangan:ppkContacts', 'undangan:savePpkPhone', 'tandatangan:mine', 'tandatangan:upload', 'tandatangan:revoke', 'tandatangan:all', 'tandatangan:stamped', 'tandatangan:bank', 'tandatangan:bankAdd', 'tandatangan:bankArchive',
-  'ba:list', 'ba:get', 'ba:save', 'ba:setStatus', 'ba:approve', 'ba:cancel', 'ba:duplicate', 'ba:preview', 'ba:importExcel',
+  'ba:list', 'ba:get', 'ba:save', 'ba:setStatus', 'ba:approve', 'ba:cancel', 'ba:duplicate', 'ba:preview', 'ba:importExcel', 'ba:readUndangan',
   'zoom:status', 'zoom:configure', 'zoom:forget', 'zoom:test', 'zoom:create', 'sid:status', 'sid:configure', 'sid:forget', 'sid:test', 'sid:shorten',
   'ai:run', 'web:status', 'web:set'
 ] as const;

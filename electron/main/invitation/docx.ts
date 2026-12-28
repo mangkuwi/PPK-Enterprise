@@ -62,9 +62,9 @@ export interface Signs { paraf: Array<SignImage | null>; ttd: SignImage | null }
 
 const EMU_CM = 360000;
 const BLANK = '§-§'; // nilai pengisi agar paragraf/sel tetap ada saat tidak ada gambar
-const drawing = (rid: string, id: number, img: SignImage, maxW: number, maxH: number) => {
+const drawing = (rid: string, id: number, img: SignImage, maxW: number, maxH: number, nama = 'Tanda tangan') => {
   const k = Math.min(maxW / img.width, maxH / img.height); const cx = Math.round(img.width * k); const cy = Math.round(img.height * k);
-  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Tanda tangan ${id}"/>` +
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="${nama} ${id}"/>` +
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
     `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${rid}"/><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
@@ -72,16 +72,16 @@ const drawing = (rid: string, id: number, img: SignImage, maxW: number, maxH: nu
 };
 
 /** Ganti penanda §IMG:key§ dengan gambar (berkas media + relasi + content type) dan §-§ dengan kosong. */
-export function placeImages(zip: Zip, imgs: Record<string, SignImage>, box?: [number, number]): void {
+export function placeImages(zip: Zip, imgs: Record<string, SignImage>, box?: [number, number], firstId = 900, nama?: string): void {
   let doc = zip.text(DOC)!; let rels = zip.text('word/_rels/document.xml.rels')!; let ct = zip.text('[Content_Types].xml')!;
-  let did = 900;
+  let did = firstId;
   for (const [key, img] of Object.entries(imgs)) {
     const rid = `rIdSig${key}`; const ext = img.type === 'png' ? 'png' : 'jpeg';
     zip.set(`word/media/sig-${key}.${ext}`, img.data);
     rels = rels.replace('</Relationships>', `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/sig-${key}.${ext}"/></Relationships>`);
     if (!new RegExp(`<Default Extension="${ext}"`, 'i').test(ct)) ct = ct.replace('<Default ', `<Default Extension="${ext}" ContentType="image/${ext}"/><Default `);
     const [w, h] = box ?? (key === 'ttd' ? [5 * EMU_CM, 1.8 * EMU_CM] : [2.2 * EMU_CM, 0.8 * EMU_CM]);
-    doc = doc.replace(new RegExp(`<w:r(?: [^>]*)?>(?:(?!</w:r>)[\\s\\S])*?§IMG:${key}§(?:(?!</w:r>)[\\s\\S])*?</w:r>`, 'g'), () => drawing(rid, did++, img, w, h));
+    doc = doc.replace(new RegExp(`<w:r(?: [^>]*)?>(?:(?!</w:r>)[\\s\\S])*?§IMG:${key}§(?:(?!</w:r>)[\\s\\S])*?</w:r>`, 'g'), () => drawing(rid, did++, img, w, h, nama));
   }
   if (doc.includes('§IMG:')) throw new Error('Gambar paraf/tanda tangan tidak dapat ditempatkan pada template.');
   zip.set(DOC, doc.split(BLANK).join('')); zip.set('word/_rels/document.xml.rels', rels); zip.set('[Content_Types].xml', ct);

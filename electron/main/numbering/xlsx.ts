@@ -1,4 +1,5 @@
 /** Pembaca/penulis XLSX minimal tanpa pustaka luar (memakai Zip internal). Mendukung shared/inline string, angka, tanggal, boolean. */
+import path from 'node:path';
 import { Zip } from '../ooxml/zip';
 
 export interface Sheet { name: string; rows: Array<Array<string | number | null>>; /** kolom bertanggal (indeks 0) pada rows hasil baca ditandai di dates */ dates?: Set<string> }
@@ -76,6 +77,33 @@ export function readXlsx(buf: Buffer): Sheet[] {
     sheets.push({ name, rows });
   }
   return sheets;
+}
+
+/** Gambar PNG/JPEG di workbook, urut lembar lalu posisi dari atas ke bawah. */
+export function xlsxImages(buf: Buffer): Array<{ sheet: string; type: 'png' | 'jpg'; data: Buffer }> {
+  const z = Zip.read(buf); const out: Array<{ sheet: string; type: 'png' | 'jpg'; data: Buffer }> = [];
+  const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+  const relOf = (part: string) => {
+    const dir = part.slice(0, part.lastIndexOf('/')); const m = new Map<string, string>();
+    for (const r of (z.text(`${dir}/_rels/${base(part)}.rels`) ?? '').matchAll(/<Relationship\b([^>]*)\/?>/g)) {
+      const id = attr(r[1], 'Id'); const t = attr(r[1], 'Target'); if (id && t) m.set(id, t.startsWith('/') ? t.slice(1) : path.posix.join(dir, t));
+    }
+    return m;
+  };
+  const wb = relOf('xl/workbook.xml');
+  for (const s of (z.text('xl/workbook.xml') ?? '').matchAll(/<sheet\b([^>]*)\/?>/g)) {
+    const part = wb.get(attr(s[1], 'r:id') ?? ''); if (!part) continue;
+    const did = /<drawing\b[^>]*r:id="([^"]+)"/.exec(z.text(part) ?? '')?.[1]; const dr = did && relOf(part).get(did); if (!dr) continue;
+    const rel = relOf(dr);
+    const pics = [...(z.text(dr) ?? '').matchAll(/<((?:\w+:)?(?:twoCell|oneCell|absolute)Anchor)\b[\s\S]*?<\/\1>/g)].flatMap((a) => {
+      const t = rel.get(/r:embed="([^"]+)"/.exec(a[0])?.[1] ?? ''); return t ? [{ t, row: Number(/<(?:\w+:)?row>(\d+)</.exec(a[0])?.[1] ?? 0) }] : [];
+    }).sort((a, b) => a.row - b.row);
+    for (const p of pics) {
+      const type = /\.png$/i.test(p.t) ? 'png' : /\.jpe?g$/i.test(p.t) ? 'jpg' : null; const data = type && z.data(p.t);
+      if (type && data) out.push({ sheet: unesc(attr(s[1], 'name') ?? ''), type, data });
+    }
+  }
+  return out;
 }
 
 // ---------- penulis ----------

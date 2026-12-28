@@ -1,7 +1,7 @@
 /** Berita Acara: daftar + ruang kerja (isian kiri, pratinjau PDF kanan). Dibuat dari template DOCX berkop KOMDIGI/BAKTI; alur sama dengan Surat Undangan. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Copy, Download, FileSpreadsheet, MessageCircle, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Copy, Download, FileSpreadsheet, FileText, MessageCircle, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader, STATUS_LABEL, STATUS_TONE } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,9 +18,10 @@ import { renderPages } from '@/features/importer/ReportDialog';
 import { jakartaToday, formatDateID } from '@shared/date';
 import { sameForm } from '@shared/invitation';
 import {
-  KATEGORI_LABEL, bulanLabel, context, emptyBa, fillText, hargaPerHari, pembayaran, periodeDari, ppkCell, rupiah, totalTabel, validateBa, withKategori, emptyRujukan, type Rujukan,
+  KATEGORI_LABEL, context, daysInMonth, emptyBa, fillText, hargaPerHariTeks, pembayaran, periodeDari, periodeLabel, ppkCell, rupiah, totalTabel, validateBa, withKategori, emptyRujukan, type Rujukan,
   type BaDetail, type BaForm, type BaKategori, type SlaRow, type SlaTabel, type TtdCell
 } from '@shared/beritaAcara';
+import { terapkanExcel, terapkanUndangan, type Pesan, type UndanganBa } from '@shared/baOtomatis';
 import { formatWaPhone, normalizeWaPhone, waLink } from '@shared/whatsapp';
 
 export default function BeritaAcaraPage() {
@@ -47,7 +48,7 @@ function BaList() {
               <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50">
                 <td className="px-3 py-2"><Link className="font-medium text-navy-800 hover:underline" to={`/berita-acara/${r.id}`}>{r.judul}</Link>
                   {r.menunggu && <Badge tone="amber" className="ml-2">Menunggu persetujuan Anda</Badge>}
-                  <div className="mt-0.5 text-xs text-slate-500">{KATEGORI_LABEL[r.kategori]}<span className="sm:hidden"> · {r.tanggal ? formatDateID(r.tanggal) : '-'} · <span className="font-mono">{r.letter_number || 'belum bernomor'}</span></span></div></td>
+                  <div className="mt-0.5 text-xs text-slate-500">{KATEGORI_LABEL[r.kategori]}{r.hub && ` · ${r.hub}`}<span className="sm:hidden"> · {r.tanggal ? formatDateID(r.tanggal) : '-'} · <span className="font-mono">{r.letter_number || 'belum bernomor'}</span></span></div></td>
                 <td className="hidden px-3 py-2 sm:table-cell">{r.tanggal ? formatDateID(r.tanggal) : '-'}</td>
                 <td className="hidden px-3 py-2 font-mono text-xs sm:table-cell">{r.letter_number || <span className="text-slate-400">belum bernomor</span>}</td>
                 <td className="px-3 py-2"><Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge></td>
@@ -105,6 +106,10 @@ function Workspace({ id }: { id: string | null }) {
   const [pdfErr, setPdfErr] = useState('');
   const [reason, setReason] = useState('');
   const [tab, setTab] = useState<'A' | 'B' | 'C' | 'D'>('A');
+  const latest = useRef(f); latest.current = f; // isian terbaru saat berkas selesai dibaca
+  const [reading, setReading] = useState<'excel' | 'undangan' | null>(null);
+  const [undangan, setUndangan] = useState<UndanganBa | null>(null);
+  const [pesan, setPesan] = useState<{ excel: Pesan[]; undangan: Pesan[] }>({ excel: [], undangan: [] });
 
   useEffect(() => {
     if (id) api.beritaAcara.get(id).then((d) => { setDetail(d); setF(d.form); setNumberId(d.number?.id ?? null); }).catch((e) => toast(errMsg(e), 'error'));
@@ -192,13 +197,31 @@ function Workspace({ id }: { id: string | null }) {
   // ---- tabel SLA ----
   const setSla = (sla: SlaTabel[]) => set({ sla });
   const upTable = (i: number, p: Partial<SlaTabel>) => setSla(f.sla.map((t, k) => (k === i ? { ...t, ...p } : t)));
+  // ---- isi otomatis dari berkas: hasil baca mengisi formulir, staf memeriksa lalu menyimpan ----
   const importExcel = async () => {
+    setReading('excel');
     try {
-      const t = await api.beritaAcara.importExcel();
-      if (!t) return;
-      setSla([...f.sla, ...t.map(({ sumber: _s, ...x }) => x)]);
-      toast(`${t.length} tabel ditambahkan: ${t.map((x) => x.sumber).join('; ')}. Hapus tabel bulan yang tidak dipakai.`, 'success');
-    } catch (e) { toast(errMsg(e), 'error'); }
+      const x = await api.beritaAcara.importExcel();
+      if (!x) return;
+      const a = terapkanExcel(latest.current!, x);
+      // Undangan yang sudah dibaca lebih dulu: pilih surat penyedia setelah IP-HUB diketahui.
+      const b = undangan && a.form.lampiran ? terapkanUndangan(a.form, undangan) : null;
+      setPesan((p) => ({ excel: a.pesan, undangan: b ? b.pesan : p.undangan }));
+      setF(b?.form ?? a.form);
+      toast('Excel SLA dibaca. Periksa hasilnya sebelum menyimpan.', 'success');
+    } catch (e) { toast(errMsg(e), 'error'); } finally { setReading(null); }
+  };
+  const importUndangan = async () => {
+    setReading('undangan');
+    try {
+      const u = await api.beritaAcara.readUndangan();
+      if (!u) return;
+      setUndangan(u);
+      const r = terapkanUndangan(latest.current!, u);
+      setPesan((p) => ({ ...p, undangan: r.pesan }));
+      setF(r.form);
+      toast('Surat undangan dibaca. Periksa hasilnya sebelum menyimpan.', 'success');
+    } catch (e) { toast(errMsg(e), 'error'); } finally { setReading(null); }
   };
   const setTtd = (ttd: TtdCell[]) => set({ ttd });
 
@@ -237,6 +260,20 @@ function Workspace({ id }: { id: string | null }) {
 
       <div className="grid gap-4 xl:grid-cols-2">
         <fieldset disabled={locked} className="min-w-0 space-y-4">
+          {!locked && <Card className="space-y-3 p-4">
+            <div><h2 className="text-sm font-semibold text-slate-900">Isi otomatis dari berkas</h2>
+              <p className="text-xs text-slate-500">Excel SLA mengisi tabel SLA dan lampiran. Undangan mengisi surat rujukan dan tanggal verifikasi. Setelah itu tinggal periksa, pilih nomor, lalu simpan.</p></div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" disabled={!!reading} onClick={importExcel}><FileSpreadsheet size={16} />{reading === 'excel' ? 'Membaca Excel…' : 'Unggah Excel SLA'}</Button>
+              <Button type="button" variant="outline" disabled={!!reading} onClick={importUndangan}><FileText size={16} />{reading === 'undangan' ? 'Membaca undangan…' : 'Unggah surat undangan'}</Button>
+            </div>
+            {pesan.excel.length + pesan.undangan.length > 0 && <ul className="space-y-1 text-sm" role="status">
+              {[...pesan.excel, ...pesan.undangan].sort((a, b) => Number(a.jenis === 'perlu') - Number(b.jenis === 'perlu')).map((p, i) => (
+                <li key={i} className={cn('flex gap-2', p.jenis === 'perlu' ? 'text-amber-800' : 'text-slate-700')}>
+                  {p.jenis === 'perlu' ? <span className="mt-0.5 shrink-0 self-start rounded bg-amber-100 px-1.5 text-xs font-medium leading-5">Periksa</span> : <Check size={16} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden />}
+                  <span>{p.teks}</span></li>))}
+            </ul>}
+          </Card>}
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap">{tabs.map(([k, l]) => (
             <Button key={k} size="sm" className="shrink-0" variant={tab === k ? 'default' : 'outline'} onClick={() => setTab(k)}>{l}</Button>))}
           </div>
@@ -300,17 +337,19 @@ function Workspace({ id }: { id: string | null }) {
 
           {tab === 'C' && <Card className="space-y-3 p-4">
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={importExcel}><FileSpreadsheet size={14} />Impor Excel Summary SLA</Button>
+              <Button size="sm" variant="outline" disabled={!!reading} onClick={importExcel}><FileSpreadsheet size={14} />Unggah Excel SLA</Button>
               <Button size="sm" variant="ghost" onClick={() => setSla([...f.sla, { bulan: f.tanggal.slice(0, 7), hub: f.sla[f.sla.length - 1]?.hub ?? '', penyedia: f.sla[f.sla.length - 1]?.penyedia ?? '', rows: [emptyRow()] }])}><Plus size={14} />Tambah tabel bulan</Button>
             </div>
-            <p className="text-xs text-slate-500">Satu tabel per bulan (Retro beberapa bulan = beberapa tabel). Pembayaran = Harga sewa × AP, dibulatkan ke rupiah. Harga sewa per hari = harga ÷ jumlah hari bulan itu. Persen ditulis seperti 99,50.</p>
+            <p className="text-xs text-slate-500">Satu tabel per bulan (Retro beberapa bulan = beberapa tabel). Pembayaran = Harga sewa × AP, dibulatkan ke rupiah. Isi tanggal awal dan akhir bila hanya sebagian bulan: Harga sewa ÷ jumlah hari bulan itu × jumlah hari layanan × AP. Persen ditulis seperti 99,50.</p>
             {f.sla.map((t, ti) => (
               <div key={ti} className="rounded border border-slate-200 p-2">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <Input type="month" className="w-40" value={t.bulan} onChange={(e) => upTable(ti, { bulan: e.target.value })} aria-label="Bulan" />
+                  {(['tgl_awal', 'tgl_akhir'] as const).map((k) => <Input key={k} className="w-20" inputMode="numeric" value={t[k] ?? ''} placeholder={k === 'tgl_awal' ? 'tgl 1' : `s/d ${daysInMonth(t.bulan)}`}
+                    onChange={(e) => upTable(ti, { [k]: Number(e.target.value.replace(/\D/g, '').slice(0, 2)) || undefined })} aria-label={k === 'tgl_awal' ? 'Tanggal awal' : 'Tanggal akhir'} title="Kosongkan kedua tanggal untuk sebulan penuh" />)}
                   <Input className="w-28" value={t.hub} onChange={(e) => upTable(ti, { hub: e.target.value })} placeholder="IP-HUB, mis. H73" aria-label="IP-HUB" />
                   <Input className="w-36" value={t.penyedia ?? ''} onChange={(e) => upTable(ti, { penyedia: e.target.value })} placeholder={f.penyedia_singkat.trim().toUpperCase() || 'PENYEDIA'} aria-label="Kolom PENYEDIA" title="Isi kolom PENYEDIA di tabel. Kosongkan untuk memakai singkatan penyedia dari tab A." />
-                  <span className="flex-1 text-sm font-semibold text-slate-700">{bulanLabel(t.bulan)} · Total Rp{rupiah(totalTabel(t))}</span>
+                  <span className="flex-1 text-sm font-semibold text-slate-700">{periodeLabel(t)} · Total Rp{rupiah(totalTabel(t))}</span>
                   <Button variant="ghost" size="icon" onClick={() => setSla(move(f.sla, ti, -1))} aria-label="Naik"><ArrowUp size={14} /></Button>
                   <Button variant="ghost" size="icon" onClick={() => setSla(move(f.sla, ti, 1))} aria-label="Turun"><ArrowDown size={14} /></Button>
                   <Button variant="ghost" size="icon" onClick={() => setSla(f.sla.filter((_, k) => k !== ti))} aria-label="Hapus tabel"><Trash2 size={14} /></Button>
@@ -325,9 +364,9 @@ function Workspace({ id }: { id: string | null }) {
                           <td className="border p-0.5"><Input className="h-8" value={r.link} onChange={(e) => up({ link: e.target.value })} aria-label="Link" /></td>
                           <td className="border p-0.5"><Input className="h-8 w-20" value={r.kapasitas} onChange={(e) => up({ kapasitas: e.target.value })} aria-label="Kapasitas" /></td>
                           <td className="border p-0.5"><Input className="h-8 w-32 text-right" inputMode="numeric" value={r.harga ? rupiah(r.harga) : ''} onChange={(e) => up({ harga: Number(e.target.value.replace(/\D/g, '')) || 0 })} aria-label="Harga sewa" /></td>
-                          <td className="border px-1 text-right text-slate-500">{rupiah(hargaPerHari(r.harga, t.bulan))}</td>
+                          <td className="border px-1 text-right text-slate-500">{hargaPerHariTeks(r.harga, t)}</td>
                           {(['slm', 'tercatat', 'final', 'ap'] as const).map((k) => <td key={k} className="border p-0.5"><Input className="h-8 w-[4.5rem]" value={r[k]} onChange={(e) => up({ [k]: e.target.value })} aria-label={k} /></td>)}
-                          <td className="border px-1 text-right font-medium">{rupiah(pembayaran(r))}</td>
+                          <td className="border px-1 text-right font-medium">{rupiah(pembayaran(r, t))}</td>
                           <td className="border p-0.5"><Button variant="ghost" size="icon" onClick={() => upTable(ti, { rows: t.rows.filter((_, k) => k !== ri) })} aria-label="Hapus baris"><Trash2 size={14} /></Button></td>
                         </tr>);
                     })}</tbody>
@@ -335,6 +374,14 @@ function Workspace({ id }: { id: string | null }) {
                 </div>
                 <Button size="sm" variant="ghost" onClick={() => upTable(ti, { rows: [...t.rows, emptyRow()] })}><Plus size={14} />Tambah baris</Button>
               </div>))}
+            <div className="border-t border-slate-100 pt-3">
+              <h3 className="text-sm font-semibold text-slate-900">Lampiran</h3>
+              {f.lampiran ? <div className="mt-1 space-y-2">
+                {f.lampiran.gambar && <img src={f.lampiran.gambar} alt={`Tabel SLA NMS ${f.lampiran.hub}`} className="w-full rounded border border-slate-200" />}
+                <ul className="text-sm text-slate-700">{f.lampiran.gateway.map((g, i) => <li key={i}>{g.nama}: {g.chargeable.length} tiket chargeable, {g.excluded.length} tiket excluded</li>)}</ul>
+                <Button size="sm" variant="ghost" onClick={() => set({ lampiran: null })}><Trash2 size={14} />Hapus lampiran</Button>
+              </div> : <p className="text-xs text-slate-500">Belum ada. Unggah Excel SLA dari NMS untuk melampirkan tabel SLA, Chargeable Downtime, dan Excluded Downtime.</p>}
+            </div>
           </Card>}
 
           {tab === 'D' && <Card className="space-y-3 p-4">

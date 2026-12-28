@@ -7,16 +7,17 @@ import { getDb } from '../main/database';
 import { getMainWindow } from '../main/window';
 import { currentActor } from '../main/numbering/session';
 import { findSoffice, docxToPdf } from '../main/soffice';
-import { readXlsx } from '../main/numbering/xlsx';
 import { getDocumentDocx } from '../main/importer-service';
 import * as ba from '../main/beritaAcara/service';
 import { ppkStore } from '../main/ppk/server';
 import { ppkAccess } from '../main/ppk/access';
 import { confirmOwnPassword } from '../main/ppk/accounts';
-import { slaFromSheets } from '@shared/beritaAcara';
+import { bacaExcelBa, bacaUndanganBa } from '../main/beritaAcara/baca';
 
 const t = (n: number) => z.string().max(n);
 const lines = z.array(t(3000)).max(30);
+const tgl = z.number().int().min(0).max(99).optional(); // rentang yang benar diperiksa validateBa (pratinjau boleh setengah terisi)
+const tiket = z.array(z.array(t(20000)).max(40)).max(1000);
 const form = z.object({
   kategori: z.enum(['verifikasi_rutin', 'verifikasi_retro']),
   layanan: t(200), program: t(200), lokasi: t(500), periode: t(200), tanggal: t(10), media: t(300),
@@ -25,11 +26,15 @@ const form = z.object({
   judul: t(1000), pembuka: t(5000), dasar: lines, objek: lines, pembahasan: lines, hasil_pengantar: t(1000), hasil: lines,
   sla_pengantar: t(1000),
   sla: z.array(z.object({
-    bulan: t(7), hub: t(50), penyedia: t(100).optional(),
+    bulan: t(7), tgl_awal: tgl, tgl_akhir: tgl, hub: t(50), penyedia: t(100).optional(),
     rows: z.array(z.object({ link: t(300), kapasitas: t(50), harga: z.number().int().min(0).max(1e15), slm: t(12), tercatat: t(12), final: t(12), ap: t(12) })).max(100)
   })).max(24),
   penutup: lines,
-  ttd: z.array(z.object({ jabatan: t(300), nama: t(200), ppk: z.boolean().optional() })).max(18)
+  ttd: z.array(z.object({ jabatan: t(300), nama: t(200), ppk: z.boolean().optional() })).max(18),
+  lampiran: z.object({
+    bulan: t(7), tgl_awal: tgl, tgl_akhir: tgl, hub: t(50), gambar: z.string().max(1_500_000).regex(/^(data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+)?$/),
+    gateway: z.array(z.object({ nama: t(200), kepala: z.array(t(200)).max(40), chargeable: tiket, excluded: tiket })).max(40)
+  }).nullish()
 });
 
 /** Tanda tangan tersimpan hanya dari akun berkata sandi (tanpa kata sandi siapa pun di depan komputer bisa memakainya). */
@@ -70,8 +75,12 @@ export function registerBeritaAcaraHandlers() {
     const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
     if (res.canceled || !res.filePaths[0]) return null;
     if (fs.statSync(res.filePaths[0]).size > 10 * 1024 * 1024) throw new Error('Berkas terlalu besar (maks. 10 MB).');
-    const tables = slaFromSheets(readXlsx(fs.readFileSync(res.filePaths[0])));
-    if (!tables.length) throw new Error('Tidak ada tabel SLA yang terbaca. Pastikan ada kolom PENYEDIA, LINK/GATEWAY, Harga sewa, dan AP seperti Excel Summary SLA.');
-    return tables;
+    return bacaExcelBa(db(), fs.readFileSync(res.filePaths[0]));
+  });
+  handle('ba:readUndangan', S.empty, async () => {
+    const res = await dialog.showOpenDialog(getMainWindow()!, { properties: ['openFile'], filters: [{ name: 'Surat undangan', extensions: ['pdf', 'jpg', 'jpeg', 'png'] }] });
+    if (res.canceled || !res.filePaths[0]) return null;
+    if (fs.statSync(res.filePaths[0]).size > 20 * 1024 * 1024) throw new Error('Berkas terlalu besar (maks. 20 MB).');
+    return bacaUndanganBa(fs.readFileSync(res.filePaths[0]), /\.pdf$/i.test(res.filePaths[0]));
   });
 }

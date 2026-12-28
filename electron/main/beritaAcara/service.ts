@@ -6,7 +6,7 @@ import type { Actor } from '@shared/numbering';
 import type { DocStatus } from '@shared/types';
 import { DEFAULT_SETTINGS, layoutFromSettings } from '@shared/settings';
 import { nameMatches, sameForm, type SignKind, type Signoff } from '@shared/invitation';
-import { BA_KEY, baTitle, parseBa, ppkCell, validateBa, type BaDetail, type BaForm, type BaSummary } from '@shared/beritaAcara';
+import { BA_KEY, baTitle, hubNo, parseBa, ppkCell, validateBa, type BaDetail, type BaForm, type BaSummary } from '@shared/beritaAcara';
 import * as repo from '../repo';
 import { audit } from '../numbering/audit';
 import { getRegister } from '../numbering/registers';
@@ -25,12 +25,12 @@ const baCategory = (db: DB) => (db.prepare("SELECT id FROM categories WHERE code
 /** me: pengguna yang masuk; BA "menunggu persetujuan saya" bila ia PPK dan namanya ada di kolom PPK. */
 export function listBa(db: DB, me: { name: string; isPpk: boolean } | null = null): BaSummary[] {
   const rows = db.prepare(`SELECT id, letter_number, status, updated_at, form_values_json FROM documents
-    WHERE form_values_json LIKE '%"${BA_KEY}"%' ORDER BY updated_at DESC LIMIT 1000`).all() as Array<Omit<BaSummary, 'judul' | 'kategori' | 'penyedia' | 'tanggal' | 'menunggu'> & { form_values_json: string }>;
+    WHERE form_values_json LIKE '%"${BA_KEY}"%' ORDER BY updated_at DESC LIMIT 1000`).all() as Array<Omit<BaSummary, 'judul' | 'kategori' | 'penyedia' | 'tanggal' | 'hub' | 'menunggu'> & { form_values_json: string }>;
   return rows.flatMap(({ form_values_json, ...r }) => {
     const f = parseBa(JSON.parse(form_values_json));
     if (!f) return [];
     const menunggu = me?.isPpk && r.status === 'review' && nameMatches(ppkCell(f)?.nama ?? '', me.name) ? 'ttd' as const : null;
-    return [{ ...r, judul: baTitle(f), kategori: f.kategori, penyedia: f.penyedia_singkat || f.penyedia, tanggal: f.tanggal, menunggu }];
+    return [{ ...r, judul: baTitle(f), kategori: f.kategori, penyedia: f.penyedia_singkat || f.penyedia, tanggal: f.tanggal, hub: [...new Set(f.sla.map((t) => t.hub.trim()).filter(Boolean))].join(', '), menunggu }];
   });
 }
 
@@ -171,6 +171,18 @@ export function noteBaCancellation(db: DB, actor: Actor, id: string, reason: str
     audit(db, actor, 'ba.cancel', 'document', id, { reason: reason.trim(), number: d.letter_number });
   })();
   return getBa(db, id);
+}
+
+/** BA terakhir dengan IP-HUB yang sama (sumber kontrak, lokasi, penyedia, harga, dan kolom tanda tangan untuk BA berikutnya). */
+export function baTerakhir(db: DB, hub: string): { judul: string; form: BaForm } | null {
+  const n = hubNo(hub);
+  if (!n) return null;
+  const rows = db.prepare('SELECT form_values_json FROM documents WHERE form_values_json LIKE ? ORDER BY created_at DESC LIMIT 200').all(`%"${BA_KEY}"%`) as Array<{ form_values_json: string }>;
+  for (const r of rows) {
+    const f = parseBa(JSON.parse(r.form_values_json));
+    if (f?.sla.some((t) => hubNo(t.hub) === n)) return { judul: baTitle(f), form: { ...f, lampiran: null } };
+  }
+  return null;
 }
 
 /** Salinan tanpa nomor (nomor tidak pernah ikut tersalin). */

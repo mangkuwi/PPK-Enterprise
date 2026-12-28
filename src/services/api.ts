@@ -28,7 +28,8 @@ import type { Agenda, AssignStatus, AgendaConflict, AgendaFilter, AgendaHistoryR
 import type { DeliveryLog, Recipient } from '@shared/whatsapp';
 import type { ApproveMode, BankSignature, InvitationForm, PenerimaGroup, Specimen, UndanganDetail, UndanganSummary } from '@shared/invitation';
 import type { ZoomMeeting, ZoomMeetingInput } from '@shared/zoom';
-import type { BaDetail, BaForm, BaSummary, SlaTabel } from '@shared/beritaAcara';
+import type { BaDetail, BaForm, BaSummary } from '@shared/beritaAcara';
+import type { ExcelBa, UndanganBa } from '@shared/baOtomatis';
 
 export interface PpkServerConf { host: string; port: number; database: string; user: string; password: string }
 export interface PpkServerState { schema: number | null; users: number; data_rows: number; owner: boolean }
@@ -72,7 +73,8 @@ const PICK: Record<string, { accept: string; canceled: unknown }> = {
   'ppk:verif:readBa': { accept: '.pdf,.zip', canceled: null },
   'ppk:reports:setTemplate': { accept: '.pptx', canceled: null },
   'undangan:importExcel': { accept: '.xlsx', canceled: null },
-  'ba:importExcel': { accept: '.xlsx', canceled: null }
+  'ba:importExcel': { accept: '.xlsx', canceled: null },
+  'ba:readUndangan': { accept: '.pdf,.jpg,.jpeg,.png', canceled: null }
 };
 
 function pickFile(accept: string): Promise<File | null> {
@@ -193,7 +195,8 @@ export const api = {
     cancel: (id: string, reason: string) => call<BaDetail>('ba:cancel', { id, reason }),
     duplicate: (id: string) => call<BaDetail>('ba:duplicate', { id }),
     preview: (id: string | null, form?: BaForm, number_record_id?: string | null) => call<string>('ba:preview', { id, form, number_record_id }),
-    importExcel: () => call<Array<SlaTabel & { sumber: string }> | null>('ba:importExcel')
+    importExcel: () => call<ExcelBa | null>('ba:importExcel'),
+    readUndangan: () => call<UndanganBa | null>('ba:readUndangan')
   },
   undangan: {
     list: () => call<UndanganSummary[]>('undangan:list'),
