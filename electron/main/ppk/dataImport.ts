@@ -7,6 +7,7 @@ import type { Param, PpkStore } from './store';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import { saveMaster } from './master';
 import { createVendor } from './vendors';
+import { strictYear } from '@shared/ppk/budget';
 import { createBudgetLine } from './budget';
 import { createContract, setContractStatus } from './contracts';
 import { saveSpt, setSptCair } from './spt';
@@ -106,7 +107,10 @@ export async function runDataImport(s: PpkStore, actor: Actor, sheets: ImportShe
                   contract_date: str(v.contract_date), description: str(v.description), initial_value: Number(v.initial_value), start_date: str(v.start_date), end_date: str(v.end_date),
                   is_multi_year: v.is_multi_year === true, term_start: (v.term_start as string | null) ?? null, term_end: (v.term_end as string | null) ?? null,
                   prior_year_paid: Number(v.prior_year_paid ?? 0), notes: [str(v.notes), `${doc} · baris ${row}`].filter(Boolean).join(' · ') });
-                if (/aktif/i.test(status)) await setContractStatus(t, actor, c.id, 'aktif', '');
+                if (/aktif/i.test(status)) {
+                  if (strictYear(fy.year)) note('info', `Kontrak ${c.contract_number} disimpan sebagai draf. Pilih sumber pagu TA ${fy.year} di menu Kontrak untuk mengaktifkannya.`);
+                  else await setContractStatus(t, actor, c.id, 'aktif', '');
+                }
               }
             });
             tab.added++;

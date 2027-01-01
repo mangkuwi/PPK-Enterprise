@@ -21,8 +21,13 @@ export interface Contract extends Omit<ContractInput, 'is_multi_year'> {
   latest_value: number;
   /** Tanggal selesai terakhir: tanggal baru dari addendum sah terakhir, atau tanggal selesai kontrak. */
   effective_end: string;
+  /**
+   * TA yang sedang dilihat (bawaan: TA asal kontrak). `continued` = kontrak dari TA sebelumnya yang dilanjutkan ke TA ini.
+   * ta_value = nilai kontrak untuk TA ini; allocated, billed, paid, dan sisa_kontrak dihitung untuk TA ini saja.
+   */
+  ta_id: string; ta_year: number; continued: boolean; year_value: number | null; ta_value: number;
   allocated: number; scheduled: number;
-  /** Tagihan tidak dibatalkan; sisa kontrak = nilai terakhir − tagihan. */
+  /** Tagihan tidak dibatalkan; sisa kontrak = nilai TA ini − tagihan TA ini. */
   billed: number; paid: number; sisa_kontrak: number;
   created_by: string; created_at: string; updated_by: string; updated_at: string;
 }
@@ -41,6 +46,11 @@ export interface AllocationView extends AllocationRow { mak: string; output_deta
  * USD dan kurs = teks desimal ('' = tidak diisi).
  */
 export interface YearValueRow { year: number; amount: number; max_ap_usd?: string; max_ap_idr?: number; bhp?: number; fx_estimate?: string }
+/** Simpan kontrak beserta sumber pagunya dalam satu transaksi. year_amount = nilai TA kontrak untuk kontrak tahun jamak. */
+export interface ContractPaguInput { allocations: AllocationRow[]; activate: boolean; year_amount?: number | null }
+/** Lanjutkan kontrak ke TA berikutnya (atau ubah nilai/pagunya). end_date kosong = hanya tunggakan, pekerjaan tidak berlanjut. */
+export interface ContractYearInput { fiscal_year_id: string; amount: number; end_date: string | null; allocations: AllocationRow[] }
+
 export interface ContractDetail { contract: Contract; addendums: Addendum[]; schedule: ScheduleRow[]; allocations: AllocationView[]; year_values: YearValueRow[] }
 export interface ContractFilter { fiscal_year_id?: string; status?: ContractStatus | 'semua'; vendor_id?: string; search?: string }
 

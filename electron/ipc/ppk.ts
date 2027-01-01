@@ -46,8 +46,8 @@ import { registerTelegramHandlers } from './telegram';
 import { listPpkUsers, ppkAccess, requirePpk, setPpkRole } from '../main/ppk/access';
 import { listMaster, listTaxRates, saveMaster } from '../main/ppk/master';
 import { VENDOR_EXPORT_HEADER, createVendor, getVendor, listVendors, setVendorStatus, similarVendors, updateVendor, vendorExportRow } from '../main/ppk/vendors';
-import { addBudgetRevision, createBudgetLine, getBudgetPlan, listBudgetLines, listBudgetVersions, setBudgetPlan, updateBudgetLine } from '../main/ppk/budget';
-import { addAddendum, createContract, getContract, listContracts, setAllocations, setContractStatus, setSchedule, setYearValues, updateContract, voidAddendum } from '../main/ppk/contracts';
+import { addBudgetRevision, createBudgetLine, fillPagu, getBudgetPlan, listBudgetLines, listBudgetVersions, setBudgetPlan, updateBudgetLine } from '../main/ppk/budget';
+import { addAddendum, createContract, getContract, listContracts, saveContractWithPagu, setAllocations, setContractStatus, setContractYear, setSchedule, setYearValues, updateContract, voidAddendum } from '../main/ppk/contracts';
 import { BUDGET_KIND_LABEL, type BudgetKind } from '@shared/ppk/budget';
 import { CONTRACT_STATUS_LABEL, CONTRACT_TYPE_LABEL, contractProject, projectMatches, type ContractStatus, type ContractType } from '@shared/ppk/contracts';
 import { budgetSheets, billSheets, contractSheets } from '../main/ppk/exports';
@@ -131,11 +131,17 @@ export function registerPpkHandlers() {
   handle('ppk:budget:update', z.object({ id: S.id, version: z.number().int().min(1), description: text(1000), is_active: z.boolean(), program_id: S.id.optional(), activity_id: S.id.optional() }),
     ({ id, version, ...p }) => updateBudgetLine(st(), actor(), id, version, p));
   handle('ppk:budget:revise', z.object({ id: S.id, revision: budgetAmount }), ({ id, revision }) => addBudgetRevision(st(), actor(), id, revision));
+  handle('ppk:budget:fill', z.object({ fiscal_year_id: S.id, source_document: text(300), effective_date: day, rows: z.array(z.object({ from_line_id: S.id, amount: money })).max(500) }),
+    (i) => fillPagu(st(), actor(), i));
   handle('ppk:budget:versions', z.object({ id: S.id }), ({ id }) => listBudgetVersions(st(), actor(), id));
 
   handle('ppk:contracts:list', z.object({ fiscal_year_id: S.id.optional(), status: z.union([contractStatus, z.literal('semua')]).optional(), vendor_id: S.id.optional(), search: text(200).optional() }),
     (f) => listContracts(st(), actor(), f));
-  handle('ppk:contracts:get', z.object({ id: S.id }), ({ id }) => getContract(st(), actor(), id));
+  handle('ppk:contracts:get', z.object({ id: S.id, fiscal_year_id: S.id.optional() }), ({ id, fiscal_year_id }) => getContract(st(), actor(), id, fiscal_year_id));
+  const allocations = z.array(z.object({ budget_line_id: S.id, amount: money })).max(200);
+  handle('ppk:contracts:saveWithPagu', z.object({ id: S.id.nullable(), version: z.number().int().min(1).nullable(), values: contractInput,
+    pagu: z.object({ allocations, activate: z.boolean(), year_amount: money.nullable().optional() }) }), ({ id, version, values, pagu }) => saveContractWithPagu(st(), actor(), id, version, values, pagu));
+  handle('ppk:contracts:setYear', z.object({ id: S.id, values: z.object({ fiscal_year_id: S.id, amount: money, end_date: day.nullable(), allocations }) }), ({ id, values }) => setContractYear(st(), actor(), id, values));
   handle('ppk:contracts:create', contractInput, (i) => createContract(st(), actor(), i));
   handle('ppk:contracts:update', z.object({ id: S.id, version: z.number().int().min(1), values: contractInput }), ({ id, version, values }) => updateContract(st(), actor(), id, version, values));
   handle('ppk:contracts:setStatus', z.object({ id: S.id, status: contractStatus, reason: text(500) }), ({ id, status, reason }) => setContractStatus(st(), actor(), id, status, reason));

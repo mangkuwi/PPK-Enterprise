@@ -9,6 +9,7 @@ import { saveMaster } from './master';
 import { createVendor } from './vendors';
 import { addBudgetRevision, createBudgetLine, getBudgetLine } from './budget';
 import { jakartaToday } from '@shared/date';
+import { strictYear } from '@shared/ppk/budget';
 import { addAddendum, createContract, setContractStatus } from './contracts';
 import { saveBill, setBillStatus } from './bills';
 
@@ -26,6 +27,7 @@ export async function runPpkImport(s: PpkStore, actor: Actor, sheets: ImportShee
   const fy = await s.get<{ year: number }>('SELECT year FROM ppk_fiscal_years WHERE id = ?', [o.fiscal_year_id]);
   if (!fy) throw new PpkError('INVALID', 'Tahun anggaran tidak ditemukan.');
   if (!(await s.get('SELECT 1 FROM ppk_programs WHERE id = ?', [o.program_id]))) throw new PpkError('INVALID', 'Program tidak ditemukan.');
+  const strict = strictYear(fy.year);
   const p = parsePpkWorkbook(sheets, fy.year);
   const r: PpkImportReport = {
     committed: commit, chains: [], issues: [...p.issues], sheets: p.sheets,
@@ -114,7 +116,8 @@ export async function runPpkImport(s: PpkStore, actor: Actor, sheets: ImportShee
               initial_value: ch.contract.value, start_date: ch.contract.start, end_date: ch.contract.end, is_multi_year: false, term_start: null, term_end: null,
               prior_year_paid: 0, notes: `${doc} · ${ch.sheet} baris ${ch.row}` });
             contractId = c.id;
-            await setContractStatus(t, actor, c.id, 'aktif', '');
+            // Mulai TA 2027 kontrak impor tetap draf sampai sumber pagunya dipilih di menu Kontrak.
+            if (!strict) await setContractStatus(t, actor, c.id, 'aktif', '');
             let end = ch.contract.end;
             for (const a of ch.addendums) {
               const newEnd = a.end && a.end > end ? a.end : null;
@@ -130,13 +133,20 @@ export async function runPpkImport(s: PpkStore, actor: Actor, sheets: ImportShee
           r.issues.push({ sheet: ch.sheet, row: ch.row, level: 'galat', message: `Kontrak ${ch.contract.number} gagal diimpor: ${errText(e)}` });
           continue;
         }
+        if (strict && ch.bills.length && (await t.get<{ status: string }>('SELECT status FROM ppk_contracts WHERE id = ?', [contractId]))?.status === 'draft') {
+          r.counts.bills_failed += ch.bills.length;
+          r.issues.push({ sheet: ch.sheet, row: ch.row, level: 'peringatan', message: `Kontrak ${ch.contract.number} masih draf, ${ch.bills.length} tagihan belum diimpor. Pilih sumber pagu dan aktifkan kontraknya, lalu impor ulang berkas ini.` });
+          continue;
+        }
+        // Mulai TA 2027 sumber dana tagihan hanya dari baris pembebanan kontrak.
+        const own = strict ? new Set((await t.all<{ id: string }>('SELECT budget_line_id AS id FROM ppk_contract_funding_allocations WHERE contract_id = ?', [contractId])).map((x) => x.id)) : null;
         for (const b of ch.bills) {
           // Sudah ada = nomor sama, atau bulan layanan + nilai sama (draf lama yang dulu bernomor BA lalu kini punya nomor invoice).
           if (existing && await t.get(`SELECT 1 FROM ppk_bills WHERE contract_id = ? AND status <> 'dibatalkan' AND (bill_number = ? OR (service_month = ? AND amount = ?))`,
             [contractId, b.bill_number.slice(0, 200), b.service_month, b.amount])) { r.counts.bills_existing++; continue; }
           try {
             await t.tx(async () => {
-              const funding = await fundingFor(t, actor, lines, ch, b);
+              const funding = await fundingFor(t, actor, own ? lines.filter((l) => own.has(l.id)) : lines, ch, b);
               const saved = await saveBill(t, actor, null, null, {
                 contract_id: contractId, bill_number: b.bill_number.slice(0, 200), bill_date: b.bill_date, received_date: null, service_month: b.service_month,
                 period_start: b.period_start, period_end: b.period_end, amount: b.amount, pass_through: b.pass_through, faktur_code: b.faktur, faktur_number: '',

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor } from '@shared/numbering';
 import { formatRupiah } from '@shared/ppk/money';
-import { BUDGET_KIND_LABEL, type BudgetAmountInput, type BudgetLine, type BudgetLineInput, type BudgetVersion, type PlanRow, type Warned } from '@shared/ppk/budget';
+import { BUDGET_KIND_LABEL, STRICT_FROM, budgetLabel, type FillPaguInput, type BudgetAmountInput, type BudgetLine, type BudgetLineInput, type BudgetVersion, type PlanRow, type Warned } from '@shared/ppk/budget';
 import type { PpkStore } from './store';
 import { PpkError, ppkAudit, requirePpk } from './access';
 import { constraintError, date, rupiah, text } from './validate';
@@ -9,14 +9,14 @@ import { saveMaster } from './master';
 
 const now = () => new Date().toISOString();
 
-/** Pagu dan komitmen dihitung dari riwayat, tidak disimpan. Komitmen = pembebanan kontrak yang tidak dibatalkan. */
+/** Pagu dan komitmen dihitung dari riwayat, tidak disimpan. Komitmen = pembebanan kontrak yang tidak dibatalkan; mulai TA 2027 draf tidak memotong pagu. */
 const SELECT = `SELECT bl.*, fy.year, u.name AS unit_name, p.code AS program_code, p.name AS program_name, a.code AS activity_code, a.name AS activity_name,
   ba.code AS mak, ba.name AS mak_name, fs.code AS source_code, fs.name AS source_name,
   (SELECT v.amount FROM ppk_budget_versions v WHERE v.budget_line_id = bl.id AND v.version_no = 1) AS pagu_awal,
   (SELECT v.amount FROM ppk_budget_versions v WHERE v.budget_line_id = bl.id ORDER BY v.version_no DESC LIMIT 1) AS pagu_terakhir,
   (SELECT COUNT(*) FROM ppk_budget_versions v WHERE v.budget_line_id = bl.id) - 1 AS revisions,
   COALESCE((SELECT SUM(fa.amount) FROM ppk_contract_funding_allocations fa JOIN ppk_contracts c ON c.id = fa.contract_id
-    WHERE fa.budget_line_id = bl.id AND c.status <> 'dibatalkan'), 0) AS allocated,
+    WHERE fa.budget_line_id = bl.id AND (c.status IN ('aktif','selesai') OR (c.status = 'draft' AND fy.year < ${STRICT_FROM}))), 0) AS allocated,
   COALESCE((SELECT SUM(bf.amount) FROM ppk_bill_funding bf JOIN ppk_bills b ON b.id = bf.bill_id
     WHERE bf.budget_line_id = bl.id AND b.status <> 'dibatalkan'), 0) AS billed,
   COALESCE((SELECT SUM(py.amount) FROM ppk_payments py JOIN ppk_bill_funding bf ON bf.id = py.bill_funding_id
@@ -70,6 +70,24 @@ export async function createBudgetLine(s: PpkStore, actor: Actor, i: BudgetLineI
     await ppkAudit(t, actor, 'budget.create', 'ppk_budget_lines', id, { after: { ...row, pagu_awal: a } });
   });
   return getBudgetLine(s, actor, id);
+}
+
+/** Isi pagu banyak baris sekaligus: susunan (program, MAK, sumber dana) disalin dari baris TA sebelumnya, nilainya dari DIPA baru. Semua atau tidak sama sekali. */
+export async function fillPagu(s: PpkStore, actor: Actor, i: FillPaguInput): Promise<{ added: number }> {
+  if (!i.rows.length) throw new PpkError('INVALID', 'Isi pagu minimal satu baris.');
+  await s.tx(async (t) => {
+    await requirePpk(t, actor, 'write');
+    const fy = await t.get<{ year: number }>('SELECT year FROM ppk_fiscal_years WHERE id = ?', [i.fiscal_year_id]);
+    if (!fy) throw new PpkError('INVALID', 'Tahun anggaran tidak ditemukan.');
+    for (const r of i.rows) {
+      const from = await getBudgetLine(t, actor, r.from_line_id);
+      if (from.year >= fy.year) throw new PpkError('INVALID', `Baris ${budgetLabel(from)} bukan dari tahun anggaran sebelumnya.`);
+      await createBudgetLine(t, actor, { fiscal_year_id: i.fiscal_year_id, unit_id: from.unit_id, program_id: from.program_id, activity_id: from.activity_id, budget_account_id: from.budget_account_id,
+        output_detail: from.output_detail, funding_source_id: from.funding_source_id, kind: from.kind, description: '' },
+      { amount: rupiah(r.amount, `Pagu ${budgetLabel(from)}`, { min: 1 }), effective_date: i.effective_date, source_document: i.source_document, notes: '' });
+    }
+  });
+  return { added: i.rows.length };
 }
 
 /** Identitas baris (TA, MAK, sumber dana, ...) tidak diubah agar riwayat tetap utuh; buat baris baru dan nonaktifkan yang salah.
