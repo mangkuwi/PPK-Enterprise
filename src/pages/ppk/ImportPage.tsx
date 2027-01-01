@@ -9,7 +9,9 @@ import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync } from '@/hooks/useAsync';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { PpkGate } from '@/features/ppk/PpkGate';
-import { rp, useFiscalYears } from '@/features/ppk/inputs';
+import { rp } from '@/features/ppk/inputs';
+import { STRICT_FROM, strictYear } from '@shared/ppk/budget';
+import { useFiscalYears } from '@/features/ppk/fiscalYear';
 import { api } from '@/services/api';
 import type { ImportIssue, PpkImportReport } from '@shared/ppk/import';
 import { IMPORT_MODUL, type DataImportReport, type ImportModul } from '@shared/ppk/dataImport';
@@ -29,7 +31,7 @@ const COUNTS: Array<[keyof PpkImportReport['counts'], string]> = [
 export default function ImportPage() {
   const { can } = usePpkAccess();
   const { toast, confirm } = useFeedback();
-  const { years, id: fyId, setId: setFy } = useFiscalYears();
+  const { years, id: fyId, year, setId: setFy } = useFiscalYears();
   const programs = useAsync(() => api.ppk.masterList('programs'), []);
   const [programId, setProgramId] = useState('');
   const [file, setFile] = useState<{ token: string; file_name: string } | null>(null);
@@ -39,6 +41,9 @@ export default function ImportPage() {
   const [data, setData] = useState<DataImportReport | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (!programId && programs.data?.length) setProgramId(String(programs.data[0].id)); }, [programs.data, programId]);
+
+  // Pratinjau berlaku untuk satu TA saja: ganti TA (juga dari kepala halaman) = pilih berkas lagi.
+  useEffect(() => { setFile(null); setReport(null); setData(null); }, [fyId]);
 
   const run = async (token: string, commit: boolean) => {
     setBusy(true);
@@ -98,9 +103,11 @@ export default function ImportPage() {
             <Button key={m} size="sm" variant={mode === m ? 'default' : 'outline'} role="tab" aria-selected={mode === m} onClick={() => switchMode(m)} disabled={busy}>{label}</Button>
           ))}
         </div>
+        {strictYear(year) && (mode === 'kontrak' || mode === 'rekap') && (
+          <p className="mb-4 max-w-3xl rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">Mulai TA {STRICT_FROM}, kontrak dari impor masuk sebagai draf. Pilih sumber pagunya di halaman Kontrak lalu aktifkan{mode === 'rekap' ? ', setelah itu impor berkas yang sama sekali lagi untuk tagihannya' : ''}.</p>)}
         <div className="mb-4 grid max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Tahun anggaran" required>
-            <Select value={fyId} onChange={(e) => { setFy(e.target.value); setReport(null); setData(null); }}>{years.map((y) => <option key={y.id} value={y.id}>TA {y.year}</option>)}</Select>
+            <Select value={fyId} onChange={(e) => setFy(e.target.value)}>{years.map((y) => <option key={y.id} value={y.id}>TA {y.year}</option>)}</Select>
           </Field>
           {needsProgram && <Field label="Program" required hint={mode !== 'rekap' ? 'Dipakai bila Kode Program di berkas dikosongkan.' : 'Kegiatan dari MAK dibuat di bawah program ini bila belum ada.'}>
             <Select value={programId} onChange={(e) => { setProgramId(e.target.value); setReport(null); setData(null); }}>

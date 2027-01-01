@@ -10,15 +10,17 @@ import { useAsync, useDebounced } from '@/hooks/useAsync';
 import { cn } from '@/lib/utils';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { PpkGate } from '@/features/ppk/PpkGate';
-import { ReasonDialog, RupiahInput, rp, useFiscalYears, useWarnings } from '@/features/ppk/inputs';
+import { ReasonDialog, RupiahInput, rp, useWarnings } from '@/features/ppk/inputs';
+import { useFiscalYears, useLockFiscalYear } from '@/features/ppk/fiscalYear';
+import { FlowSteps, LockedStep, useBudgetFlow } from '@/features/ppk/BudgetFlow';
 import { api, UPLOAD_EVENT } from '@/services/api';
 import { RelatedDocs } from '@/features/ppk/RelatedDocs';
 import { Num } from '@/features/ppk/Num';
 import { ExportButton, ProjectFilter, SlashWrap, TBL } from '@/features/ppk/table';
-import { contractProject, projectMatches } from '@shared/ppk/contracts';
+import { type Contract, contractProject, projectMatches } from '@shared/ppk/contracts';
 import { billMatrix } from '@shared/ppk/matrix';
 import { MONTH_LABEL } from '@shared/ppk/forecast';
-import { budgetLabel } from '@shared/ppk/budget';
+import { budgetLabel, strictYear } from '@shared/ppk/budget';
 import { activePpk } from '@shared/ppk/master';
 import { proposeTax, type FakturCode } from '@shared/ppk/tax';
 import { jakartaToday } from '@shared/date';
@@ -78,7 +80,10 @@ function PaymentList({ fiscalYearId, bills, onOpen }: { fiscalYearId: string; bi
 
 export default function BillsPage() {
   const { can } = usePpkAccess();
-  const { years, id: fyId, setId: setFy } = useFiscalYears();
+  const { id: fyId, year } = useFiscalYears();
+  const strict = strictYear(year);
+  const flow = useBudgetFlow(fyId, strict);
+  const locked = !!flow.data && !flow.data.contracts;
   const [status, setStatus] = useState<BillStatus | 'semua'>('semua');
   const [search, setSearch] = useState(''); const q = useDebounced(search);
   const list = useAsync(() => (fyId ? api.ppk.bills.list({ fiscal_year_id: fyId, status, search: q }) : Promise.resolve([])), [fyId, status, q]);
@@ -93,10 +98,12 @@ export default function BillsPage() {
   const live = rows.filter((b) => b.status !== 'dibatalkan');
   const sum = (k: 'total' | 'net' | 'paid') => live.reduce((a, b) => a + b[k], 0);
 
+  const reload = () => { list.reload(); flow.reload(); };
+
   if (form) return (
     <Page className="pb-0 sm:pb-0">
       <PpkGate>
-        <BillForm fiscalYearId={fyId} bill={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={(b) => { setForm(null); list.reload(); setOpen(b.id); }} />
+        <BillForm fiscalYearId={fyId} bill={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={(b) => { setForm(null); reload(); setOpen(b.id); }} />
       </PpkGate>
     </Page>
   );
@@ -104,16 +111,17 @@ export default function BillsPage() {
   return (
     <Page>
       <PpkGate>
-        <PageHeader title="Tagihan & Pembayaran" subtitle="Tagihan per bulan layanan, pajak sesuai faktur, pembagian sumber dana, dan SP2D/FO."
+        <PageHeader title={strict ? `Tagihan & Pembayaran TA ${year}` : 'Tagihan & Pembayaran'} subtitle="Tagihan per bulan layanan, pajak sesuai faktur, pembagian sumber dana, dan SP2D/FO."
           actions={<>
             <ExportButton run={() => api.ppk.bills.exportXlsx({ fiscal_year_id: fyId, status, search: q, project })} disabled={!rows.length} />
             {can('write') && <Button variant="outline" onClick={() => setBulk(true)} disabled={!fyId}><BadgeCheck size={16} />Catat Dibayar Massal</Button>}
-            {can('write') && <Button onClick={() => setForm('new')} disabled={!fyId}><Plus size={16} />Tambah Tagihan</Button>}
+            {can('write') && <Button onClick={() => setForm('new')} disabled={!fyId || (strict && !flow.data?.contracts)}><Plus size={16} />Tambah Tagihan</Button>}
           </>} />
+        {flow.data && <FlowSteps at={3} flow={flow.data} />}
+        {locked && (flow.data!.pagu
+          ? <LockedStep title={`Buat kontrak TA ${year} dulu`} text="Tagihan baru dibuat dari kontrak yang sudah aktif. Sumber dananya mengikuti pagu kontrak itu." to="/ppk/kontrak" action="Buka halaman Kontrak" />
+          : <LockedStep title={`Isi pagu TA ${year} dulu`} text="Urutannya pagu, kontrak, lalu tagihan. Setelah pagu diisi dan kontrak aktif, tagihan bisa dibuat di sini." to="/ppk/anggaran" action={`Isi pagu TA ${year}`} />)}
         <div className="mb-4 flex flex-wrap gap-3">
-          <Select className="w-40" value={fyId} onChange={(e) => setFy(e.target.value)} aria-label="Tahun anggaran">
-            {years.map((y) => <option key={y.id} value={y.id}>TA {y.year}</option>)}
-          </Select>
           <Select className="w-44" value={status} onChange={(e) => setStatus(e.target.value as BillStatus | 'semua')} aria-label="Filter status">
             <option value="semua">Semua status</option>
             {Object.entries(BILL_STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -125,9 +133,9 @@ export default function BillsPage() {
               className={cn('rounded px-3 py-1', view === v ? 'bg-navy-800 text-white' : 'text-slate-600 hover:bg-slate-100')}>{VIEW_LABEL[v]}</button>)}
           </div>
         </div>
-        {view === 'matriks' && fyId && <BillMatrix fiscalYearId={fyId} year={Number(years.find((y) => String(y.id) === fyId)?.year)} bills={rows} project={project} onOpen={setOpen} />}
+        {view === 'matriks' && fyId && <BillMatrix fiscalYearId={fyId} year={year} bills={rows} project={project} onOpen={setOpen} />}
         {list.error && <Empty>{list.error}</Empty>}
-        {view === 'daftar' && list.data && !rows.length && <Empty>Belum ada tagihan{search || project ? ' yang cocok' : ''} untuk tahun ini.</Empty>}
+        {view === 'daftar' && list.data && !rows.length && !locked && <Empty>Belum ada tagihan{search || project ? ' yang cocok' : ''} untuk tahun ini.</Empty>}
         {view === 'daftar' && !!rows.length && (<>
           <p className="mb-2 text-xs text-slate-500">{rows.length} tagihan · angka dalam Rupiah penuh · klik baris untuk detail dan pembayaran.</p>
           <Card className={TBL.card}>
@@ -164,10 +172,27 @@ export default function BillsPage() {
         </>)}
         {view === 'pembayaran' && fyId && <PaymentList fiscalYearId={fyId} bills={rows} onOpen={setOpen} />}
         <p className="mt-3 text-xs text-slate-500">Realisasi di sini adalah catatan internal PPK. Angka resmi tetap mengikuti SAKTI/SP2D dan aplikasi FO.</p>
-        {bulk && <BulkPayDialog fiscalYearId={fyId} onClose={() => setBulk(false)} onDone={() => { setBulk(false); list.reload(); }} />}
-        {open && !form && <BillDetailDialog id={open} canWrite={can('write')} onClose={() => setOpen(null)} onEdit={setForm} onChanged={list.reload} />}
+        {bulk && <BulkPayDialog fiscalYearId={fyId} onClose={() => setBulk(false)} onDone={() => { setBulk(false); reload(); }} />}
+        {open && !form && <BillDetailDialog id={open} canWrite={can('write')} onClose={() => setOpen(null)} onEdit={setForm} onChanged={reload} />}
       </PpkGate>
     </Page>
+  );
+}
+
+/** Cek TA 2027 dst.: tagihan terhadap sisa kontrak dan pagu terakhir. `was` = nilai tagihan ini yang sudah tercatat (saat diubah). */
+function ContractCheck({ c, total, was, short }: { c: Contract; total: number; was: number; short: number }) {
+  const billed = c.billed - was; const left = c.ta_value - billed - total;
+  return (
+    <Card className="mb-4 p-4">
+      <h3 className="mb-2 text-sm font-semibold text-navy-900">Cek kontrak dan pagu</h3>
+      <dl className="mb-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm tabular-nums">
+        <dt>Nilai kontrak TA {c.ta_year}</dt><dd className="text-right">{rp(c.ta_value)}</dd>
+        <dt>Sudah ditagih</dt><dd className="text-right">{rp(billed)}</dd>
+        <dt>Tagihan ini</dt><dd className="text-right">{rp(total)}</dd>
+        <dt className="border-t border-slate-200 pt-1 font-bold text-navy-900">Sisa kontrak</dt><dd className={cn('border-t border-slate-200 pt-1 text-right font-bold', left < 0 ? 'text-red-700' : 'text-navy-900')}>{rp(left)}</dd>
+      </dl>
+      {left < 0 ? <Badge tone="red">Melebihi sisa kontrak {rp(-left)}</Badge> : short > 0 ? <Badge tone="amber">Pagu kurang {rp(short)}: tersimpan sebagai draf, belum bisa diverifikasi</Badge> : <Badge tone="green">Sesuai kontrak dan pagu</Badge>}
+    </Card>
   );
 }
 
@@ -175,6 +200,8 @@ const STEPS = ['Periksa dokumen', 'Periksa isian', 'Sumber dana & simpan'] as co
 
 /** Tambah/ubah tagihan sebagai satu halaman penuh, tiga langkah; dokumen paket tampil di samping (HP: dari bawah layar). */
 function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: string; bill: Bill | null; onClose: () => void; onSaved: (b: Bill) => void }) {
+  useLockFiscalYear();
+  const { year } = useFiscalYears(); const strict = strictYear(year);
   const { toast } = useFeedback(); const warn = useWarnings();
   const contracts = useAsync(() => api.ppk.contracts.list({ fiscal_year_id: fiscalYearId }), [fiscalYearId]);
   const lines = useAsync(() => api.ppk.budget.list({ fiscal_year_id: fiscalYearId }), [fiscalYearId]);
@@ -198,7 +225,6 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
   const currentOfficial = officials.data?.current?.id;
   useEffect(() => { if (!bill && currentOfficial) setV((x) => (x.official_id === null ? { ...x, official_id: currentOfficial } : x)); }, [bill, currentOfficial]);
   const [funding, setFunding] = useState<BillFundingRow[] | null>(null);
-  const rows = funding ?? own.data?.funding.map(({ budget_line_id, amount }) => ({ budget_line_id, amount })) ?? [];
   const [manualTax, setManualTax] = useState(!!bill);
   const [busy, setBusy] = useState(false);
   const [pkg, setPkg] = useState<BillPackageResult | null>(null);
@@ -212,7 +238,7 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
     setPkg(r);
     setV((x) => ({ ...x, ...r.values, received_date: x.received_date ?? today(), ppn: null, pph23: null }));
     setManualTax(false);
-    if (r.values.contract_id && r.values.contract_id !== v.contract_id) setFunding([]);
+    if (r.values.contract_id && r.values.contract_id !== v.contract_id) setFunding(strict ? null : []);
     setView((cur) => cur ?? (r.docs.find((d) => d.pages.length) ? { file: r.docs.find((d) => d.pages.length)!.file, page: r.docs.find((d) => d.pages.length)!.pages[0] } : null));
   };
   const [progress, setProgress] = useState<{ pct: number; text: string } | null>(null);
@@ -244,18 +270,27 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
   const proposal = ok(v.amount) && rate ? proposeTax({ gross: v.amount, faktur: v.faktur_code }, rate) : null;
   const ppn = manualTax ? v.ppn : proposal?.ppn ?? null; const pph23 = manualTax ? v.pph23 : proposal?.pph23 ?? null;
   const net = total - (ppn ?? 0) - (pph23 ?? 0) - (ok(v.deduction) ? v.deduction : 0);
-  const sumFunding = rows.reduce((a, r) => a + (ok(r.amount) ? r.amount : 0), 0);
   const ownAmount = useMemo(() => new Map(own.data?.funding.map((f) => [f.budget_line_id, f.amount]) ?? []), [own.data]);
+  // TA 2027 dst.: sumber dana mengikuti pagu kontrak; batas per baris = porsi kontrak yang belum ditagih (tagihan ini sendiri tidak dihitung).
+  const detail = useAsync(() => (strict && v.contract_id ? api.ppk.contracts.get(v.contract_id, fiscalYearId) : Promise.resolve(null)), [strict, v.contract_id, fiscalYearId]);
+  const shares = detail.data?.contract.id === v.contract_id ? [...detail.data.allocations].sort(fundingOrder).map((a) => ({ id: a.budget_line_id, remaining: a.amount - a.billed + (ownAmount.get(a.budget_line_id) ?? 0) })) : [];
+  const ownRows = own.data?.funding.map(({ budget_line_id, amount }) => ({ budget_line_id, amount }));
+  const ownFits = ownRows?.reduce((a, r) => a + r.amount, 0) === total;
+  const rows = funding ?? (strict && !ownFits ? splitByRemaining(total, shares) : ownRows ?? []);
+  const sumFunding = rows.reduce((a, r) => a + (ok(r.amount) ? r.amount : 0), 0);
   /** Sisa pagu realisasi tiap baris, tidak menghitung tagihan ini sendiri. */
   const remaining = (id: string) => { const l = lines.data?.find((x) => x.id === id); return l ? l.sisa_realisasi + (ownAmount.get(id) ?? 0) : 0; };
+  const share = (id: string) => shares.find((s) => s.id === id)?.remaining ?? 0;
+  const limit = (id: string) => (strict ? share(id) : remaining(id));
   const autoSplit = async () => {
+    if (strict) { setFunding(null); return; }
     if (!contract) return;
     const alloc = (await api.ppk.contracts.get(contract.id)).allocations;
     const pool = (alloc.length ? alloc.map((a) => lines.data?.find((l) => l.id === a.budget_line_id)).filter((l) => !!l) : lines.data ?? []);
     setFunding(splitByRemaining(total, [...pool].sort(fundingOrder).map((l) => ({ id: l.id, remaining: remaining(l.id) }))));
   };
   const ready = v.contract_id && v.bill_number.trim() && v.bill_date && /^\d{4}-\d{2}$/.test(v.service_month) && ok(v.amount) && ok(v.pass_through) && total > 0
-    && ok(v.deduction) && (!v.deduction || v.deduction_reason.trim()) && rows.length && sumFunding === total && rows.every((r) => r.budget_line_id && ok(r.amount) && r.amount > 0)
+    && ok(v.deduction) && (!v.deduction || v.deduction_reason.trim()) && rows.length && sumFunding === total && rows.every((r) => r.budget_line_id && ok(r.amount) && r.amount > 0 && (!strict || r.amount <= share(r.budget_line_id)))
     && (!manualTax || (v.ppn != null && v.pph23 != null));
   const save = async () => {
     setBusy(true);
@@ -337,7 +372,7 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
               <div className={cn('grid gap-3', pkg ? 'md:grid-cols-2' : 'md:grid-cols-3')}>
                 <div className="md:col-span-2">
                   <Field label="Kontrak" required>
-                    <Select className={hl('contract_id')} value={v.contract_id} onChange={(e) => { set('contract_id', e.target.value); setFunding([]); }} disabled={!!bill}>
+                    <Select className={hl('contract_id')} value={v.contract_id} onChange={(e) => { set('contract_id', e.target.value); setFunding(strict ? null : []); }} disabled={!!bill}>
                       <option value="">— Pilih kontrak aktif —</option>
                       {contracts.data?.filter((c) => c.status === 'aktif' || c.status === 'selesai' || c.id === v.contract_id).map((c) =>
                         <option key={c.id} value={c.id}>{c.contract_number} · {c.vendor_name}</option>)}
@@ -396,24 +431,25 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
                 <dd className="mt-1 border-t border-slate-200 pt-2 text-right text-base font-bold text-navy-900">{rp(net)}</dd>
               </dl>
             </Card>
+            {strict && contract && <ContractCheck c={contract} total={total} was={bill?.total ?? 0} short={rows.reduce((a, r) => a + Math.max(0, (ok(r.amount) ? r.amount : 0) - Math.max(0, remaining(r.budget_line_id))), 0)} />}
             <Card className="p-4">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-navy-900">Sumber dana</h3>
-                <Button size="sm" variant="outline" disabled={!contract || total <= 0} onClick={autoSplit}><Wand2 size={14} />Bagi otomatis sesuai sisa pagu</Button>
+                <h3 className="text-sm font-semibold text-navy-900">Sumber dana{strict && <Badge tone="green" className="ml-2">{funding ? 'diubah manual' : 'otomatis dari kontrak'}</Badge>}</h3>
+                {(!strict || funding) && <Button size="sm" variant="outline" disabled={!contract || total <= 0} onClick={autoSplit}><Wand2 size={14} />{strict ? 'Kembalikan otomatis' : 'Bagi otomatis sesuai sisa pagu'}</Button>}
               </div>
-              {!rows.length && <p className="text-sm text-slate-500">Belum dibagi. Gunakan pembagian otomatis (DIPA dulu, RM → PNBP → BLU) atau tambah baris.</p>}
+              {!rows.length && <p className="text-sm text-slate-500">{strict ? 'Pilih kontrak dan isi nilai tagihan dulu.' : 'Belum dibagi. Gunakan pembagian otomatis (DIPA dulu, RM → PNBP → BLU) atau tambah baris.'}</p>}
               {!!rows.length && (
                 <div className="overflow-x-auto"><table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Baris anggaran</th><th className="px-3 py-2 text-right">Sisa pagu realisasi</th><th className="px-3 py-2 text-right">Nilai</th><th /></tr></thead>
+                  <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2 text-left">Baris anggaran</th><th className="px-3 py-2 text-right">{strict ? 'Sisa porsi kontrak' : 'Sisa pagu realisasi'}</th><th className="px-3 py-2 text-right">Nilai</th><th /></tr></thead>
                   <tbody>{rows.map((r, i) => (
                     <tr key={i} className="border-t border-slate-100">
                       <td className="min-w-48 px-3 py-1.5">
                         <Select aria-label="Baris anggaran" value={r.budget_line_id} onChange={(e) => setFunding(rows.map((x, j) => (j === i ? { ...x, budget_line_id: e.target.value } : x)))}>
                           <option value="">— Pilih —</option>
-                          {lines.data?.filter((l) => l.id === r.budget_line_id || !used.has(l.id)).map((l) => <option key={l.id} value={l.id}>{budgetLabel(l)}</option>)}
+                          {lines.data?.filter((l) => l.id === r.budget_line_id || (!used.has(l.id) && (!strict || shares.some((s) => s.id === l.id)))).map((l) => <option key={l.id} value={l.id}>{budgetLabel(l)}</option>)}
                         </Select>
                       </td>
-                      <td className={cn('px-3 py-1.5 text-right tabular-nums', r.budget_line_id && ok(r.amount) && r.amount > remaining(r.budget_line_id) && 'text-red-700')}>{r.budget_line_id ? rp(remaining(r.budget_line_id)) : '—'}</td>
+                      <td className={cn('px-3 py-1.5 text-right tabular-nums', r.budget_line_id && ok(r.amount) && r.amount > limit(r.budget_line_id) && 'text-red-700')}>{r.budget_line_id ? rp(limit(r.budget_line_id)) : '—'}</td>
                       <td className="min-w-36 px-3 py-1.5"><RupiahInput aria-label="Nilai sumber dana" value={ok(r.amount) ? r.amount : null} onChange={(n) => setFunding(rows.map((x, j) => (j === i ? { ...x, amount: n ?? NaN } : x)))} /></td>
                       <td className="px-1 text-right"><Button size="icon" variant="ghost" aria-label="Hapus baris" title="Hapus baris" onClick={() => setFunding(rows.filter((_, j) => j !== i))}><Trash2 size={15} /></Button></td>
                     </tr>))}</tbody>
@@ -423,7 +459,7 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
                   </tr></tfoot>
                 </table></div>
               )}
-              <Button className="mt-2" size="sm" variant="outline" onClick={() => setFunding([...rows, { budget_line_id: '', amount: Math.max(0, total - sumFunding) }])}><Plus size={14} />Tambah baris</Button>
+              {(!strict || rows.length < shares.length) && <Button className="mt-2" size="sm" variant="outline" onClick={() => setFunding([...rows, { budget_line_id: '', amount: Math.max(0, total - sumFunding) }])}><Plus size={14} />Tambah baris</Button>}
             </Card>
           </>)}
         </div>

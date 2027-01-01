@@ -13,7 +13,8 @@ import { useAsync } from '@/hooks/useAsync';
 import { api } from '@/services/api';
 import { cn, formatDateTime } from '@/lib/utils';
 import { addDays, formatDateID, isoWeek, jakartaToday } from '@shared/date';
-import { dashboardYear, monitoredPrograms, programProgress } from '@shared/dashboard';
+import { useFiscalYears } from '@/features/ppk/fiscalYear';
+import { monitoredPrograms, programProgress } from '@shared/dashboard';
 import { calendarDays, dayName, joinButton, liveState, meetingMode, shiftCursor, type Agenda } from '@shared/ppk/agenda';
 import { taskStats } from '@shared/ppk/tasks';
 import { timeAgo, type ActivityKind } from '@shared/ppk/activity';
@@ -211,12 +212,12 @@ const PROGRAM_ICON: Record<string, [typeof Hash, string]> = {
 /** Monitoring Program: realisasi anggaran nyata per program dipantau (+ program lain), dan ringkasan kontrak/tagihan. */
 function MonitoringPanel({ o, today, className }: { o: ReturnType<typeof usePpkOverview>; today: string; className?: string }) {
   const lines = o.budget.data ?? [];
-  const years = [...new Set(lines.map((l) => l.year))].sort((a, b) => b - a);
-  const [chosen, setYear] = useState<number | null>(null);
-  const year = chosen ?? dashboardYear(lines, Number(today.slice(0, 4)));
+  const { year } = useFiscalYears();
   const prog = programProgress(lines, year);
   const { rows, others } = monitoredPrograms(prog.programs);
-  const unpaid = (o.bills.data ?? []).filter((b) => b.paid < b.total);
+  const allUnpaid = (o.bills.data ?? []).filter((b) => b.paid < b.total);
+  const unpaid = allUnpaid.filter((b) => b.year === year);
+  const elsewhere = allUnpaid.length - unpaid.length;
   const active = o.contracts.data ?? [];
   const ending = active.filter((c) => c.effective_end >= today && c.effective_end <= addDays(today, 30)).length;
   const bar = (p: { name: string; pct: number; pagu: number; billed: number }, color: string, icon?: [typeof Hash, string], sub?: string) => (
@@ -234,13 +235,12 @@ function MonitoringPanel({ o, today, className }: { o: ReturnType<typeof usePpkO
   const COLORS = ['bg-green-600', 'bg-blue-600', 'bg-violet-600', 'bg-amber-500'];
   return (
     <Panel icon={BarChart3} title="Monitoring Program" className={cn('relative overflow-hidden', className)}
-      action={years.length > 1 ? <select aria-label="Tahun anggaran" value={year} onChange={(e) => setYear(Number(e.target.value))} className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm font-medium">
-        {years.map((y) => <option key={y} value={y}>Tahun Anggaran {y}</option>)}</select> : <span className="rounded-lg border border-slate-200 px-2 py-1 text-sm font-medium text-slate-700">Tahun Anggaran {year}</span>}>
+      action={<span className="rounded-lg border border-slate-200 px-2 py-1 text-sm font-medium text-slate-700">Tahun Anggaran {year}</span>}>
       <img src={networkAccent} alt="" aria-hidden loading="lazy" className="pointer-events-none absolute -right-6 top-2 w-64 select-none opacity-40" />
       <div className="relative mb-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
         {([['/ppk/laporan', Wallet, 'Total realisasi', o.budget.data ? `${prog.total.pct.toLocaleString('id-ID')}%` : '–', prog.total.pagu ? `${formatRupiah(prog.total.billed)} dari ${formatRupiah(prog.total.pagu)}` : `Belum ada pagu TA ${year}`],
           ['/ppk/kontrak', FileSignature, 'Kontrak aktif', o.contracts.data ? active.length : '–', ending ? `${ending} berakhir ≤ 30 hari` : 'Tidak ada yang segera berakhir'],
-          ['/ppk/tagihan', Receipt, 'Tagihan belum dibayar', o.bills.data ? unpaid.length : '–', unpaid.length ? formatRupiah(unpaid.reduce((a, b) => a + (b.total - b.paid), 0)) : 'Semua sudah dibayar']] as const).map(([to, Icon, l, v, h]) => (
+          ['/ppk/tagihan', Receipt, 'Tagihan belum dibayar', o.bills.data ? unpaid.length : '–', [unpaid.length ? formatRupiah(unpaid.reduce((a, b) => a + (b.total - b.paid), 0)) : elsewhere ? '' : 'Semua sudah dibayar', elsewhere ? `${elsewhere} tagihan di TA lain` : ''].filter(Boolean).join(' · ')]] as const).map(([to, Icon, l, v, h]) => (
           <Link key={to} to={to} className="rounded-2xl border border-white bg-white/90 p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200">
             <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><Icon size={13} />{l}</div><div className="text-lg font-bold text-navy-900">{v}</div><div className="truncate text-[11px] text-slate-500" title={String(h)}>{h}</div></Link>))}
       </div>
@@ -254,9 +254,9 @@ function MonitoringPanel({ o, today, className }: { o: ReturnType<typeof usePpkO
 }
 
 /** Data PPK untuk Dashboard: semua dari query yang sudah ada (agenda, kontrak, tagihan, anggaran, tugas). */
-function usePpkOverview(enabled: boolean) {
+function usePpkOverview(enabled: boolean, fyId: string) {
   const home = useAsync(() => (enabled ? api.ppk.agendas.home() : Promise.resolve(null)), [enabled]);
-  const contracts = useAsync(() => (enabled ? api.ppk.contracts.list({ status: 'aktif' }) : Promise.resolve(null)), [enabled]);
+  const contracts = useAsync(() => (enabled && fyId ? api.ppk.contracts.list({ status: 'aktif', fiscal_year_id: fyId }) : Promise.resolve(null)), [enabled, fyId]);
   const bills = useAsync(() => (enabled ? api.ppk.bills.list({ status: 'diverifikasi' }) : Promise.resolve(null)), [enabled]);
   const budget = useAsync(() => (enabled ? api.ppk.budget.list() : Promise.resolve(null)), [enabled]);
   const tasks = useAsync(() => (enabled ? api.ppk.tasks.list() : Promise.resolve(undefined)), [enabled]);
@@ -266,7 +266,8 @@ function usePpkOverview(enabled: boolean) {
 export default function DashboardPage() {
   const { access } = usePpkAccess();
   const ppk = !!access?.perms.includes('read');
-  const o = usePpkOverview(ppk);
+  const { id: fyId, year } = useFiscalYears();
+  const o = usePpkOverview(ppk, fyId);
   const stats = useAsync(() => api.stats(), []);
   const today = o.home.data?.today ?? jakartaToday();
   const now = useJakartaClock();
@@ -277,9 +278,8 @@ export default function DashboardPage() {
   const mine = o.tasks.data?.filter((x) => x.status === 'berjalan' && x.assignee_user_id === access?.user_id);
   const s = stats.data;
   const { actor } = useActor();
-  const year = dashboardYear(o.budget.data ?? [], Number(today.slice(0, 4)));
   const total = o.budget.data ? programProgress(o.budget.data, year).total : null;
-  const unpaidBills = o.bills.data?.filter((b) => b.paid < b.total);
+  const unpaidBills = o.bills.data?.filter((b) => b.paid < b.total && b.year === year);
   // Pejabat PPK melihat dashboard eksekutif; pilihan "Dashboard staf" diingat di perangkat ini.
   const [staffView, setStaffView] = useState(() => localStorage.getItem('ppk-dashboard') === 'staf');
   const showView = (staf: boolean) => { localStorage.setItem('ppk-dashboard', staf ? 'staf' : 'eksekutif'); setStaffView(staf); };

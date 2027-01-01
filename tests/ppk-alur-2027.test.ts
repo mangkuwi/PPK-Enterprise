@@ -17,7 +17,8 @@ import { addPayment, getBill, listBills, listPayments, payVerifiedBills, saveBil
 import { ppkReport } from '../electron/main/ppk/reports';
 import { sp2dReport } from '../electron/main/ppk/sp2d';
 import { runPpkImport } from '../electron/main/ppk/import';
-import { unfilledLines } from '@shared/ppk/budget';
+import { addContractRow, contractRows, unfilledLines } from '@shared/ppk/budget';
+import { pickYear } from '@shared/ppk/fiscalYear';
 import { billMatrix } from '@shared/ppk/matrix';
 import type { BillInput } from '@shared/ppk/bills';
 import type { ContractInput } from '@shared/ppk/contracts';
@@ -268,5 +269,23 @@ describe('5. impor Excel TA 2027', () => {
     expect(r.counts.contracts).toBeGreaterThan(0); expect(r.counts.bills_verified + r.counts.bills_draft).toBe(0);
     expect((await listContracts(s, admin, { fiscal_year_id: fy27 })).every((c) => c.status === 'draft')).toBe(true);
     expect(r.issues.some((i) => /tagihan belum diimpor/.test(i.message))).toBe(true);
+  });
+});
+
+describe('6. pilihan tahun dan pembagian pagu (murni)', () => {
+  const years = [{ year: 2026, is_active: true }, { year: 2027, is_active: true }];
+  it('membuka tahun berjalan; pilihan lama hanya berlaku di tahun kalender yang sama', () => {
+    expect(pickYear(years, null, 2027)).toBe(2027);
+    expect(pickYear(years, { year: 2026, in: 2027 }, 2027)).toBe(2026);
+    expect(pickYear(years, { year: 2026, in: 2026 }, 2027)).toBe(2027);
+    expect(pickYear([years[0]], null, 2027)).toBe(2026);
+    expect(pickYear([...years, { year: 2028, is_active: true }], null, 2027)).toBe(2027);
+    expect(pickYear([], null, 2027)).toBeNull();
+  });
+  it('satu baris = seluruh nilai; baris kedua menerima sisanya', () => {
+    const free = (id: string) => ({ a: 300, b: 1000 })[id] ?? 0;
+    const one = addContractRow([], 'a', 500, free);
+    expect(contractRows(one, 700)).toEqual([{ budget_line_id: 'a', amount: 700 }]);
+    expect(addContractRow(one, 'b', 500, free)).toEqual([{ budget_line_id: 'a', amount: 300 }, { budget_line_id: 'b', amount: 200 }]);
   });
 });

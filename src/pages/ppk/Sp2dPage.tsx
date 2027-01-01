@@ -3,12 +3,13 @@ import { Ban, Plus } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select } from '@/components/ui/form';
+import { Field, Input } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync } from '@/hooks/useAsync';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { PpkGate } from '@/features/ppk/PpkGate';
-import { ReasonDialog, RupiahInput, rp, useFiscalYears } from '@/features/ppk/inputs';
+import { ReasonDialog, RupiahInput, rp } from '@/features/ppk/inputs';
+import { useFiscalYears } from '@/features/ppk/fiscalYear';
 import { api } from '@/services/api';
 import { RECON_STATUS_LABEL, type ReconStatus } from '@shared/ppk/sp2d';
 import { jakartaToday } from '@shared/date';
@@ -19,7 +20,7 @@ const empty = () => ({ sp2d_number: '', sp2d_date: jakartaToday(), amount: null 
 export default function Sp2dPage() {
   const { can } = usePpkAccess();
   const { toast } = useFeedback();
-  const { years, id: fyId, setId: setFy } = useFiscalYears();
+  const { id: fyId } = useFiscalYears();
   const rep = useAsync(() => (fyId ? api.ppk.sp2d.report(fyId) : Promise.resolve(null)), [fyId]);
   const [form, setForm] = useState(empty());
   const [busy, setBusy] = useState(false);
@@ -38,11 +39,6 @@ export default function Sp2dPage() {
     <Page>
       <PpkGate>
         <PageHeader title="Rekonsiliasi SP2D" subtitle="Cocokkan SP2D menurut SAKTI dengan pembayaran kanal SAKTI yang dicatat di tagihan. Pencocokan memakai nomor SP2D (spasi dan huruf besar/kecil diabaikan)." />
-        <div className="mb-4 flex flex-wrap gap-3">
-          <Select className="w-40" value={fyId} onChange={(e) => setFy(e.target.value)} aria-label="Tahun anggaran">
-            {years.map((y) => <option key={y.id} value={y.id}>TA {y.year}</option>)}
-          </Select>
-        </div>
         {can('write') && (
           <Card className="mb-4 p-4">
             <div className="mb-2 text-sm font-semibold text-navy-900">Catat SP2D dari SAKTI</div>

@@ -3,15 +3,13 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Field, Input, Textarea } from '@/components/ui/form';
 import { useFeedback } from '@/components/ui/feedback';
-import { useAsync } from '@/hooks/useAsync';
-import { api } from '@/services/api';
 import { parseRupiah, rupiahText } from '@shared/ppk/money';
 
 const tryParse = (t: string) => { try { return parseRupiah(t); } catch { return null; } };
 
 /** Isian rupiah bulat: menerima "1.250.000" atau "Rp 1.250.000"; null = kosong/tidak valid. Server tetap memvalidasi. */
 export function RupiahInput({ value, onChange, allowNegative = false, ...p }: {
-  value: number | null; onChange: (v: number | null) => void; allowNegative?: boolean; 'aria-label'?: string; autoFocus?: boolean; className?: string;
+  value: number | null; onChange: (v: number | null) => void; allowNegative?: boolean; 'aria-label'?: string; placeholder?: string; autoFocus?: boolean; className?: string;
 }) {
   const [text, setText] = useState(rupiahText(value));
   useEffect(() => { if (rupiahText(value) && tryParse(text) !== value) setText(rupiahText(value)); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -47,14 +45,4 @@ export function ReasonDialog({ title, message, label = 'Alasan', confirmLabel, o
       </DialogContent>
     </Dialog>
   );
-}
-
-/** Tahun anggaran aktif terbaru sebagai pilihan awal. */
-export function useFiscalYears() {
-  const fy = useAsync(() => api.ppk.masterList('fiscal_years'), []);
-  const [id, setId] = useState('');
-  useEffect(() => {
-    if (!id && fy.data?.length) setId(String([...fy.data].sort((a, b) => Number(b.year) - Number(a.year)).find((y) => y.is_active)?.id ?? fy.data[0].id));
-  }, [fy.data, id]);
-  return { years: fy.data ?? [], id, setId };
 }

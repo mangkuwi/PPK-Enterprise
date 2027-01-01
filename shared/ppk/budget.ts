@@ -40,5 +40,13 @@ export const unfilledLines = (prev: BudgetLine[], current: BudgetLine[]) => {
   return prev.filter((l) => l.is_active && !have.has(lineKey(l)));
 };
 
+/** Tambah baris pagu untuk kontrak: baris pertama diisi sampai pagunya habis, sisanya ke baris baru. Satu baris saja = seluruh nilai kontrak. */
+export const contractRows = (rows: FundRow[], need: number): FundRow[] => (rows.length === 1 ? [{ ...rows[0], amount: need }] : rows);
+export function addContractRow(rows: FundRow[], id: string, need: number, free: (id: string) => number): FundRow[] {
+  const base = rows.length === 1 ? [{ ...rows[0], amount: Math.min(need, Math.max(0, free(rows[0].budget_line_id))) }] : rows;
+  return [...base, { budget_line_id: id, amount: Math.max(0, need - base.reduce((a, r) => a + r.amount, 0)) }];
+}
+type FundRow = { budget_line_id: string; amount: number };
+
 /** RPD: rencana penarikan dana per bulan untuk satu baris anggaran. */
 export interface PlanRow { month: string; amount: number }

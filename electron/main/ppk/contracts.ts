@@ -80,7 +80,8 @@ export async function getContract(s: PpkStore, actor: Actor, id: string, taId?: 
   const addendums = await s.all<Addendum>('SELECT * FROM ppk_contract_addendums WHERE contract_id = ? ORDER BY addendum_date, created_at', [id]);
   const schedule = await s.all<ScheduleRow>('SELECT month, planned_amount FROM ppk_contract_schedules WHERE contract_id = ? ORDER BY month', [id]);
   const allocations = await s.all<AllocationView>(`SELECT fa.budget_line_id, fa.amount, ba.code AS mak, bl.output_detail, fs.code AS source_code, bl.kind,
-    (SELECT bv.amount FROM ppk_budget_versions bv WHERE bv.budget_line_id = bl.id ORDER BY bv.version_no DESC LIMIT 1) AS pagu_terakhir
+    (SELECT bv.amount FROM ppk_budget_versions bv WHERE bv.budget_line_id = bl.id ORDER BY bv.version_no DESC LIMIT 1) AS pagu_terakhir,
+    COALESCE((SELECT SUM(bf.amount) FROM ppk_bill_funding bf JOIN ppk_bills b ON b.id = bf.bill_id WHERE b.contract_id = fa.contract_id AND bf.budget_line_id = fa.budget_line_id AND b.status <> 'dibatalkan'), 0) AS billed
     FROM ppk_contract_funding_allocations fa JOIN ppk_budget_lines bl ON bl.id = fa.budget_line_id
     JOIN ppk_budget_accounts ba ON ba.id = bl.budget_account_id JOIN ppk_funding_sources fs ON fs.id = bl.funding_source_id
     WHERE fa.contract_id = ? AND bl.fiscal_year_id = ? ORDER BY ba.code, fs.code`, [id, contract.ta_id]);

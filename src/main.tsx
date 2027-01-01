@@ -6,6 +6,7 @@ import App from './App';
 import { FeedbackProvider } from './components/ui/feedback';
 import { SettingsProvider } from './hooks/useSettings';
 import { NumberingProvider } from './features/numbering/NumberingContext';
+import { FiscalYearProvider } from './features/ppk/fiscalYear';
 import './index.css';
 import { DOC_FONT_CSS } from '@shared/docFonts';
 
@@ -19,7 +20,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <SettingsProvider>
           <NumberingProvider>
             {/* Fitur animasi ringan (bundel lebih kecil); ikut pengaturan "kurangi gerakan" di Windows/HP. */}
-            <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user"><App /></MotionConfig></LazyMotion>
+            <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user"><FiscalYearProvider><App /></FiscalYearProvider></MotionConfig></LazyMotion>
           </NumberingProvider>
         </SettingsProvider>
       </FeedbackProvider>

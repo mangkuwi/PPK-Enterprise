@@ -9,14 +9,17 @@ import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync } from '@/hooks/useAsync';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { PpkGate } from '@/features/ppk/PpkGate';
-import { RupiahInput, rp, useFiscalYears, useWarnings } from '@/features/ppk/inputs';
+import { RupiahInput, rp, useWarnings } from '@/features/ppk/inputs';
+import { useFiscalYears } from '@/features/ppk/fiscalYear';
 import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
 import { Num } from '@/features/ppk/Num';
 import { ExportButton, TBL, ImportButton } from '@/features/ppk/table';
 import { soleActiveUnit, type MasterRow } from '@shared/ppk/master';
 import { spreadEven, MONTH_LABEL } from '@shared/ppk/forecast';
-import { BUDGET_KIND_LABEL, type BudgetAmountInput, type BudgetKind, type BudgetLine, type BudgetLineInput } from '@shared/ppk/budget';
+import { FillPagu } from '@/features/ppk/FillPagu';
+import { FlowSteps, useBudgetFlow } from '@/features/ppk/BudgetFlow';
+import { BUDGET_KIND_LABEL, strictYear, type BudgetAmountInput, type BudgetKind, type BudgetLine, type BudgetLineInput } from '@shared/ppk/budget';
 import { jakartaToday } from '@shared/date';
 
 const today = jakartaToday;
@@ -28,39 +31,41 @@ const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toLocaleString
 
 export default function BudgetPage() {
   const { can } = usePpkAccess();
-  const { years, id: fyId, setId: setFy } = useFiscalYears();
+  const { id: fyId, year } = useFiscalYears();
+  const strict = strictYear(year);
+  const flow = useBudgetFlow(fyId, strict);
   const [inactive, setInactive] = useState(false);
   const list = useAsync(() => (fyId ? api.ppk.budget.list({ fiscal_year_id: fyId, include_inactive: inactive }) : Promise.resolve([])), [fyId, inactive]);
   const [dlg, setDlg] = useState<{ kind: 'new' } | { kind: 'revise' | 'history' | 'edit' | 'plan'; line: BudgetLine } | null>(null);
-  const done = () => { setDlg(null); list.reload(); };
+  const done = () => { setDlg(null); reload(); };
+  const reload = () => { list.reload(); flow.reload(); };
   const { confirm, toast } = useFeedback();
   // Hapus = nonaktifkan: baris anggaran dan riwayat pagu tidak dihapus permanen (trigger DB), jadi baris disembunyikan dari daftar.
   const remove = async (b: BudgetLine) => {
     if (b.allocated || b.billed) { toast(`Baris ${b.mak} sudah dipakai kontrak atau tagihan, tidak dapat dihapus.`, 'error'); return; }
     if (!(await confirm({ title: `Hapus baris ${b.mak}?`, message: `${b.output_detail || b.mak_name} (${b.source_code}, ${BUDGET_KIND_LABEL[b.kind]}). Baris disembunyikan dari daftar dan total; riwayat tetap tersimpan dan bisa dipulihkan lewat "Tampilkan baris nonaktif".`,
       destructive: true, confirmLabel: 'Hapus' }))) return;
-    try { await api.ppk.budget.update(b.id, b.version, { description: b.description, is_active: false }); toast('Baris anggaran dihapus.', 'success'); list.reload(); } catch (e) { toast(errMsg(e), 'error'); }
+    try { await api.ppk.budget.update(b.id, b.version, { description: b.description, is_active: false }); toast('Baris anggaran dihapus.', 'success'); reload(); } catch (e) { toast(errMsg(e), 'error'); }
   };
   const rows = list.data ?? [];
-  const sum = (k: 'pagu_terakhir' | 'paid' | 'proses' | 'sisa_realisasi') => rows.filter((r) => r.is_active).reduce((a, r) => a + (k === 'proses' ? r.billed - r.paid : r[k]), 0);
+  const sum = (k: 'pagu_terakhir' | 'allocated' | 'sisa' | 'paid' | 'proses' | 'sisa_realisasi') => rows.filter((r) => r.is_active).reduce((a, r) => a + (k === 'proses' ? r.billed - r.paid : r[k]), 0);
 
   return (
     <Page>
       <PpkGate>
-        <PageHeader title="Database Anggaran" subtitle="Pagu per MAK dan sumber dana, riwayat revisi, realisasi (dibayar), dan tagihan dalam proses."
+        <PageHeader title={strict ? `Pagu TA ${year}` : 'Database Anggaran'} subtitle={strict ? `Isi pagu DIPA terbaru dulu. Kontrak TA ${year} hanya bisa memakai baris yang sudah berisi pagu.` : 'Pagu per MAK dan sumber dana, riwayat revisi, realisasi (dibayar), dan tagihan dalam proses.'}
           actions={<>
             <ExportButton run={() => api.ppk.budget.exportXlsx({ fiscal_year_id: fyId, include_inactive: inactive })} disabled={!rows.length} />
             {can('master') && <ImportButton modul="anggaran" />}
             {can('write') && <Button onClick={() => setDlg({ kind: 'new' })} disabled={!fyId}><Plus size={16} />Tambah Baris Anggaran</Button>}
           </>} />
+        {flow.data && <FlowSteps at={1} flow={flow.data} />}
+        {strict && fyId && can('write') && <FillPagu key={fyId} lineCount={rows.length} fiscalYearId={fyId} year={year} onSaved={reload} onAdd={() => setDlg({ kind: 'new' })} />}
         <div className="mb-4 flex flex-wrap items-center gap-4">
-          <Select className="w-44" value={fyId} onChange={(e) => setFy(e.target.value)} aria-label="Tahun anggaran">
-            {years.map((y) => <option key={y.id} value={y.id}>TA {y.year}</option>)}
-          </Select>
           <Switch checked={inactive} onChange={setInactive} label="Tampilkan baris nonaktif" />
         </div>
         {list.error && <Empty>{list.error}</Empty>}
-        {list.data && !rows.length && <Empty>Belum ada baris anggaran untuk tahun ini.</Empty>}
+        {list.data && !rows.length && !(strict && can('write')) && <Empty>Belum ada baris anggaran untuk tahun ini.</Empty>}
         {!!rows.length && (<>
           <p className="mb-2 text-xs text-slate-500">{rows.length} baris anggaran · angka dalam Rupiah penuh.</p>
           <Card className={TBL.card}>
@@ -68,6 +73,7 @@ export default function BudgetPage() {
               <thead className={TBL.head}><tr>
                 <th className={cn(TBL.th, TBL.first, 'z-30 bg-slate-50')}>MAK / detail output</th><th className={TBL.th}>Program / Kegiatan</th>
                 <th className={TBL.th}>Sumber / jenis</th><th className={TBL.thNum}>Pagu terakhir</th>
+                {strict && <><th className={TBL.thNum}>Dipakai kontrak</th><th className={TBL.thNum}>Tersedia untuk kontrak</th></>}
                 <th className={TBL.thNum}>Realisasi (dibayar)</th><th className={TBL.thNum}>Tagihan dalam proses</th>
                 <th className={cn(TBL.thNum, 'bg-sky-100 text-navy-900')}>Sisa pagu saat ini</th><th className={TBL.thNum}>Terpakai</th>
                 <th className={cn(TBL.thNum, 'sticky right-0 z-30')}>Aksi</th>
@@ -82,6 +88,8 @@ export default function BudgetPage() {
                   <td className={cn(TBL.td, 'whitespace-nowrap')}>{b.source_code}<div className="text-xs text-slate-500">{BUDGET_KIND_LABEL[b.kind]}</div></td>
                   <td className={TBL.num}><Num n={b.pagu_terakhir} unit={1} />
                     {b.revisions > 0 && <div className="text-xs text-slate-500">awal {rp(b.pagu_awal)} · {b.revisions}× revisi</div>}</td>
+                  {strict && <><td className={TBL.num}><Num n={b.allocated} unit={1} /></td>
+                    <td className={cn(TBL.num, 'font-medium', b.sisa < 0 && 'text-red-700')}><Num n={b.sisa} unit={1} />{b.sisa < 0 && <div><Badge tone="red">Kurang</Badge></div>}</td></>}
                   <td className={TBL.num}><Num n={b.paid} unit={1} /></td>
                   <td className={cn(TBL.num, b.billed > b.paid && 'text-orange-700')}><Num n={b.billed - b.paid} unit={1} /></td>
                   <td className={cn(TBL.num, 'bg-sky-50/60 font-medium', b.sisa_realisasi < 0 && 'text-red-700')}><Num n={b.sisa_realisasi} unit={1} />
@@ -100,14 +108,14 @@ export default function BudgetPage() {
               </tbody>
               <tfoot><tr>
                 <td className={cn(TBL.foot, TBL.first, 'z-30 bg-slate-100')}>Total baris aktif</td><td className={TBL.foot} colSpan={2} />
-                {(['pagu_terakhir', 'paid', 'proses', 'sisa_realisasi'] as const).map((k) => <td key={k} className={cn(TBL.foot, 'whitespace-nowrap text-right tabular-nums')}><Num n={sum(k)} unit={1} /></td>)}
+                {([...(strict ? ['pagu_terakhir', 'allocated', 'sisa'] as const : ['pagu_terakhir'] as const), 'paid', 'proses', 'sisa_realisasi'] as const).map((k) => <td key={k} className={cn(TBL.foot, 'whitespace-nowrap text-right tabular-nums')}><Num n={sum(k)} unit={1} /></td>)}
                 <td className={cn(TBL.foot, 'text-right tabular-nums')}>{pct(sum('paid') + sum('proses'), sum('pagu_terakhir'))}</td>
                 <td className={cn(TBL.foot, 'right-0 z-30')} />
               </tr></tfoot>
             </table>
           </Card>
         </>)}
-        <p className="mt-3 text-xs text-slate-500">Realisasi = tagihan yang sudah dibayar. Tagihan dalam proses = draf + terverifikasi yang belum dibayar. Sisa pagu saat ini = pagu − realisasi − proses; terpakai = (realisasi + proses) ÷ pagu. Catatan internal; angka resmi di SAKTI/SP2D dan FO.</p>
+        <p className="mt-3 text-xs text-slate-500">Realisasi = tagihan yang sudah dibayar. Tagihan dalam proses = draf + terverifikasi yang belum dibayar. Sisa pagu saat ini = pagu − realisasi − proses; terpakai = (realisasi + proses) ÷ pagu. Catatan internal; angka resmi di SAKTI/SP2D dan FO.{strict && ' Tersedia untuk kontrak = pagu − kontrak aktif; kontrak draf belum memotong pagu.'}</p>
         {dlg?.kind === 'new' && <NewLineDialog fiscalYearId={fyId} onClose={() => setDlg(null)} onSaved={done} />}
         {dlg?.kind === 'revise' && <ReviseDialog line={dlg.line} onClose={() => setDlg(null)} onSaved={done} />}
         {dlg?.kind === 'edit' && <EditLineDialog line={dlg.line} onClose={() => setDlg(null)} onSaved={done} />}

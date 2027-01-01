@@ -39,7 +39,8 @@ export interface Addendum {
 export type AddendumInput = Pick<Addendum, 'addendum_number' | 'addendum_date' | 'value_change' | 'period_start' | 'period_end' | 'new_end_date' | 'description'>;
 export interface ScheduleRow { month: string; planned_amount: number }
 export interface AllocationRow { budget_line_id: string; amount: number }
-export interface AllocationView extends AllocationRow { mak: string; output_detail: string; source_code: string; kind: string; pagu_terakhir: number }
+/** billed = tagihan kontrak ini (tidak dibatalkan) pada baris anggaran itu. */
+export interface AllocationView extends AllocationRow { mak: string; output_detail: string; source_code: string; kind: string; pagu_terakhir: number; billed: number }
 /**
  * Nilai per tahun kontrak tahun jamak. Kontrak KPBU SATRIA dapat diisi parameter AP (MaxAP USD/IDR, BHP Frekuensi setahun, kurs perkiraan PPK);
  * bila MaxAP(USD) dan kurs perkiraan terisi, prognosis bulan yang belum ditagih memakai rumus AP (shared/ppk/apSatria.ts).
