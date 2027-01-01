@@ -121,7 +121,7 @@ export default function BillsPage() {
         {locked && (flow.data!.pagu
           ? <LockedStep title={`Buat kontrak TA ${year} dulu`} text="Tagihan baru dibuat dari kontrak yang sudah aktif. Sumber dananya mengikuti pagu kontrak itu." to="/ppk/kontrak" action="Buka halaman Kontrak" />
           : <LockedStep title={`Isi pagu TA ${year} dulu`} text="Urutannya pagu, kontrak, lalu tagihan. Setelah pagu diisi dan kontrak aktif, tagihan bisa dibuat di sini." to="/ppk/anggaran" action={`Isi pagu TA ${year}`} />)}
-        <div className="mb-4 flex flex-wrap gap-3">
+        <div className={cn('mb-4 flex flex-wrap gap-3', locked && !list.data?.length && status === 'semua' && !search && 'hidden')}>
           <Select className="w-44" value={status} onChange={(e) => setStatus(e.target.value as BillStatus | 'semua')} aria-label="Filter status">
             <option value="semua">Semua status</option>
             {Object.entries(BILL_STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

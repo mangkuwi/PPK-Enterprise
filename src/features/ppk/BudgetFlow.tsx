@@ -122,7 +122,7 @@ export function PaguCheck({ lines, rows, need, free }: { lines: BudgetLine[]; ro
       })}
       {!!rows.length && c.valid && (!c.equal ? <Badge tone="amber">Total dari pagu {formatRupiah(c.total)}, harus {formatRupiah(need)}</Badge>
         : c.short ? <Badge tone="red">Pagu kurang {formatRupiah(c.short)}</Badge> : <Badge tone="green">Pagu cukup</Badge>)}
-      {!!rows.length && !c.valid && <p className="text-sm text-slate-500">Isi nilai kontrak untuk mengecek pagu.</p>}
+      {!!rows.length && !c.valid && <p className="text-sm text-slate-500">{need > 0 ? 'Isi rupiah yang dipakai di tiap pagu yang dicentang.' : 'Isi nilai kontrak untuk mengecek pagu.'}</p>}
     </Card>
   );
 }

@@ -19,6 +19,12 @@ export function nextMonth(m: string): string {
   const y = Number(m.slice(0, 4)); const n = Number(m.slice(5, 7));
   return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`;
 }
+/** Bulan laporan awal: bulan lalu; Januari bila TA baru mulai atau belum mulai; Desember untuk TA yang sudah lewat. */
+export function defaultCutoff(year: number, today: string): string {
+  const now = Number(today.slice(0, 4));
+  if (now !== year) return now > year ? `${year}-12` : `${year}-01`;
+  return `${year}-${String(Math.max(1, Number(today.slice(5, 7)) - 1)).padStart(2, '0')}`;
+}
 /** Daftar bulan dari..s.d. (inklusif), kosong bila dari > s.d. */
 export function monthRange(from: string, to: string): string[] {
   const out: string[] = [];

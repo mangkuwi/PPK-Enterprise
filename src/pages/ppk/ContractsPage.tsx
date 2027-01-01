@@ -92,7 +92,7 @@ export default function ContractsPage() {
                 {can('write') && <Button size="sm" variant="outline" disabled={locked} onClick={() => setCont(c.id)}>Lanjutkan ke TA {year}</Button>}
               </li>))}</ul>
           </Card>)}
-        <div className="mb-4 flex flex-wrap gap-3">
+        <div className={cn('mb-4 flex flex-wrap gap-3', locked && !list.data?.length && status === 'semua' && !search && 'hidden')}>
           <Select className="w-44" value={status} onChange={(e) => setStatus(e.target.value as ContractStatus | 'semua')} aria-label="Filter status">
             <option value="semua">Semua status</option>
             {Object.entries(CONTRACT_STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

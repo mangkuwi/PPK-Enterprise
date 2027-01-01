@@ -48,7 +48,7 @@ export default function BudgetPage() {
     try { await api.ppk.budget.update(b.id, b.version, { description: b.description, is_active: false }); toast('Baris anggaran dihapus.', 'success'); reload(); } catch (e) { toast(errMsg(e), 'error'); }
   };
   const rows = list.data ?? [];
-  const sum = (k: 'pagu_terakhir' | 'allocated' | 'sisa' | 'paid' | 'proses' | 'sisa_realisasi') => rows.filter((r) => r.is_active).reduce((a, r) => a + (k === 'proses' ? r.billed - r.paid : r[k]), 0);
+  const sum = (k: 'pagu_terakhir' | 'sisa' | 'paid' | 'proses' | 'sisa_realisasi') => rows.filter((r) => r.is_active).reduce((a, r) => a + (k === 'proses' ? r.billed - r.paid : r[k]), 0);
 
   return (
     <Page>
@@ -73,7 +73,7 @@ export default function BudgetPage() {
               <thead className={TBL.head}><tr>
                 <th className={cn(TBL.th, TBL.first, 'z-30 bg-slate-50')}>MAK / detail output</th><th className={TBL.th}>Program / Kegiatan</th>
                 <th className={TBL.th}>Sumber / jenis</th><th className={TBL.thNum}>Pagu terakhir</th>
-                {strict && <><th className={TBL.thNum}>Dipakai kontrak</th><th className={TBL.thNum}>Tersedia untuk kontrak</th></>}
+                {strict && <th className={TBL.thNum}>Tersedia untuk kontrak</th>}
                 <th className={TBL.thNum}>Realisasi (dibayar)</th><th className={TBL.thNum}>Tagihan dalam proses</th>
                 <th className={cn(TBL.thNum, 'bg-sky-100 text-navy-900')}>Sisa pagu saat ini</th><th className={TBL.thNum}>Terpakai</th>
                 <th className={cn(TBL.thNum, 'sticky right-0 z-30')}>Aksi</th>
@@ -88,8 +88,8 @@ export default function BudgetPage() {
                   <td className={cn(TBL.td, 'whitespace-nowrap')}>{b.source_code}<div className="text-xs text-slate-500">{BUDGET_KIND_LABEL[b.kind]}</div></td>
                   <td className={TBL.num}><Num n={b.pagu_terakhir} unit={1} />
                     {b.revisions > 0 && <div className="text-xs text-slate-500">awal {rp(b.pagu_awal)} · {b.revisions}× revisi</div>}</td>
-                  {strict && <><td className={TBL.num}><Num n={b.allocated} unit={1} /></td>
-                    <td className={cn(TBL.num, 'font-medium', b.sisa < 0 && 'text-red-700')}><Num n={b.sisa} unit={1} />{b.sisa < 0 && <div><Badge tone="red">Kurang</Badge></div>}</td></>}
+                  {strict && <td className={cn(TBL.num, 'font-medium', b.sisa < 0 && 'text-red-700')}><Num n={b.sisa} unit={1} />{b.sisa < 0 && <Badge tone="red" className="ml-1">Kurang</Badge>}
+                    {b.allocated > 0 && <div className="text-xs font-normal text-slate-500">dipakai {rp(b.allocated)}</div>}</td>}
                   <td className={TBL.num}><Num n={b.paid} unit={1} /></td>
                   <td className={cn(TBL.num, b.billed > b.paid && 'text-orange-700')}><Num n={b.billed - b.paid} unit={1} /></td>
                   <td className={cn(TBL.num, 'bg-sky-50/60 font-medium', b.sisa_realisasi < 0 && 'text-red-700')}><Num n={b.sisa_realisasi} unit={1} />
@@ -108,7 +108,7 @@ export default function BudgetPage() {
               </tbody>
               <tfoot><tr>
                 <td className={cn(TBL.foot, TBL.first, 'z-30 bg-slate-100')}>Total baris aktif</td><td className={TBL.foot} colSpan={2} />
-                {([...(strict ? ['pagu_terakhir', 'allocated', 'sisa'] as const : ['pagu_terakhir'] as const), 'paid', 'proses', 'sisa_realisasi'] as const).map((k) => <td key={k} className={cn(TBL.foot, 'whitespace-nowrap text-right tabular-nums')}><Num n={sum(k)} unit={1} /></td>)}
+                {([...(strict ? ['pagu_terakhir', 'sisa'] as const : ['pagu_terakhir'] as const), 'paid', 'proses', 'sisa_realisasi'] as const).map((k) => <td key={k} className={cn(TBL.foot, 'whitespace-nowrap text-right tabular-nums')}><Num n={sum(k)} unit={1} /></td>)}
                 <td className={cn(TBL.foot, 'text-right tabular-nums')}>{pct(sum('paid') + sum('proses'), sum('pagu_terakhir'))}</td>
                 <td className={cn(TBL.foot, 'right-0 z-30')} />
               </tr></tfoot>

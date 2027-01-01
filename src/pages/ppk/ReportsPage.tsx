@@ -16,13 +16,8 @@ import { Num } from '@/features/ppk/Num';
 import { api } from '@/services/api';
 import { BUDGET_KIND_LABEL, type BudgetKind } from '@shared/ppk/budget';
 import { daysUntil } from '@shared/ppk/contracts';
-import { MONTH_LABEL, type PpkReport, type ReportTotal } from '@shared/ppk/forecast';
+import { MONTH_LABEL, defaultCutoff, type PpkReport, type ReportTotal } from '@shared/ppk/forecast';
 
-/** Bulan laporan awal: bulan lalu bila masih di tahun anggaran, selain itu Desember. */
-const defaultCutoff = (year: number) => {
-  const d = new Date(); d.setMonth(d.getMonth() - 1);
-  return d.getFullYear() === year ? `${year}-${String(d.getMonth() + 1).padStart(2, '0')}` : `${year}-12`;
-};
 const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` : '—');
 const full = (n: number) => n.toLocaleString('id-ID');
 const progName = (p: string) => p || 'Belum terbebankan';
@@ -84,7 +79,7 @@ export default function ReportsPage() {
   const { toast } = useFeedback();
   const { id: fyId, year } = useFiscalYears();
   const [picked, setCutoff] = useState('');
-  const cutoff = picked.startsWith(String(year)) ? picked : year ? defaultCutoff(year) : '';
+  const cutoff = picked.startsWith(String(year)) ? picked : year ? defaultCutoff(year, jakartaToday()) : '';
   const [showPlan, setShowPlan] = useState(false);
   const [view, setView] = useState<'ringkas' | 'rincian'>('ringkas');
   const [ppt, setPpt] = useState(false);

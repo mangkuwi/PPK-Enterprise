@@ -18,6 +18,7 @@ import { ppkReport } from '../electron/main/ppk/reports';
 import { sp2dReport } from '../electron/main/ppk/sp2d';
 import { runPpkImport } from '../electron/main/ppk/import';
 import { addContractRow, contractRows, unfilledLines } from '@shared/ppk/budget';
+import { defaultCutoff } from '@shared/ppk/forecast';
 import { pickYear } from '@shared/ppk/fiscalYear';
 import { billMatrix } from '@shared/ppk/matrix';
 import type { BillInput } from '@shared/ppk/bills';
@@ -281,6 +282,9 @@ describe('6. pilihan tahun dan pembagian pagu (murni)', () => {
     expect(pickYear([years[0]], null, 2027)).toBe(2026);
     expect(pickYear([...years, { year: 2028, is_active: true }], null, 2027)).toBe(2027);
     expect(pickYear([], null, 2027)).toBeNull();
+  });
+  it('bulan laporan awal: Januari di awal tahun, bulan lalu sesudahnya, Desember untuk TA lewat', () => {
+    expect(['2027-01-02', '2027-03-31', '2028-01-01', '2026-12-31'].map((d) => defaultCutoff(2027, d))).toEqual(['2027-01', '2027-02', '2027-12', '2027-01']);
   });
   it('satu baris = seluruh nilai; baris kedua menerima sisanya', () => {
     const free = (id: string) => ({ a: 300, b: 1000 })[id] ?? 0;
