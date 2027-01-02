@@ -7,6 +7,8 @@ import { Badge, Card, Empty, PageHeader, STATUS_LABEL, STATUS_TONE } from '@/com
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Switch, Textarea } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
+import { OtherYears, YearSelect, useYear, yearNow } from '@/features/year/useYear';
+import { splitYear } from '@shared/yearFilter';
 import { useAsync, useDebounced } from '@/hooks/useAsync';
 import { useSettings } from '@/hooks/useSettings';
 import { useActor } from '@/features/numbering/NumberingContext';
@@ -31,6 +33,8 @@ export default function InvitationPage() {
 
 function InvitationList() {
   const list = useAsync(() => api.undangan.list(), []);
+  const [year, setYear] = useYear();
+  const { shown, others } = splitYear(list.data ?? [], year, (r) => r.doc_date || r.tanggal, (r) => !!r.menunggu);
   const { isAdmin } = useActor();
   const { toast, confirm } = useFeedback();
   const clear = async () => {
@@ -41,19 +45,20 @@ function InvitationList() {
     <Page>
       <PageHeader title="Surat Undangan" subtitle="Undangan keluar berkop KOMDIGI: surat, salinan paraf, daftar undangan, dan jadwal."
         actions={<>
+          <YearSelect value={year} onChange={(y) => y && setYear(y)} />
           {isAdmin && <Button variant="outline" onClick={clear}><Trash2 size={16} />Hapus data undangan lama</Button>}
           <Button asChild><Link to="/undangan/baru"><Plus size={16} />Buat Undangan</Link></Button>
         </>} />
       {list.error && <Empty>{list.error}</Empty>}
-      {list.data && !list.data.length && <Empty>Belum ada surat undangan. Klik "Buat Undangan".</Empty>}
-      {!!list.data?.length && (
+      {list.data && !shown.length && <Empty>Belum ada surat undangan tahun {year}. Klik "Buat Undangan".</Empty>}
+      {!!shown.length && (
         <Card className="overflow-auto">
           <table className="w-full text-sm max-sm:!min-w-0">
             <thead className="bg-slate-50 text-xs text-slate-600"><tr>
               <th className="px-3 py-2 text-left">Kegiatan</th><th className="hidden px-3 py-2 text-left sm:table-cell">Tanggal kegiatan</th>
               <th className="hidden px-3 py-2 text-left sm:table-cell">Nomor surat</th><th className="px-3 py-2 text-left">Status</th>
             </tr></thead>
-            <tbody>{list.data.map((r) => (
+            <tbody>{shown.map((r) => (
               <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50">
                 <td className="px-3 py-2"><Link className="font-medium text-navy-800 hover:underline" to={`/undangan/${r.id}`}>{r.judul}</Link>
                   {r.menunggu && <Badge tone="amber" className="ml-2">{r.menunggu === 'paraf' ? 'Menunggu paraf Anda' : 'Menunggu persetujuan Anda'}</Badge>}
@@ -66,6 +71,7 @@ function InvitationList() {
           </table>
         </Card>
       )}
+      <OtherYears others={others} label="surat undangan" onPick={setYear} />
     </Page>
   );
 }
@@ -121,7 +127,7 @@ function Workspace({ id }: { id: string | null }) {
   const registers = useAsync(() => api.numbering.registers(), []);
   const regId = registers.data?.find((r) => r.code === 'SURAT_KELUAR')?.id;
   // Nomor terbaru dulu: daftar lama (urut naik, 100 pertama) bisa menyembunyikan nomor yang baru dibuat di Bank Nomor.
-  const available = useAsync(() => (regId ? api.numbering.available({ register_id: regId, limit: 500, include_manual: true }).then((r) => r.reverse()) : Promise.resolve([])), [regId]);
+  const available = useAsync(() => (regId ? api.numbering.available({ register_id: regId, limit: 500, include_manual: true, date_from: `${yearNow() - 1}-01-01` }).then((r) => r.reverse()) : Promise.resolve([])), [regId]);
   const others = useAsync(() => api.undangan.list(), []);
   const vendors = useAsync(() => api.ppk.vendors.list({ status: 'aktif' }).catch(() => []), []);
   const sid = useAsync(() => api.sid.status().catch(() => null), []);
@@ -276,7 +282,7 @@ function Workspace({ id }: { id: string | null }) {
               <div className="flex gap-2">
                 <Select value={numberId ?? ''} onChange={(e) => { const id = e.target.value || null; setNumberId(id); const n = available.data?.find((x) => x.id === id); if (n?.subject && !f.perihal.trim()) set({ perihal: n.subject }); }} disabled={current?.status === 'issued' && current.source !== 'manual'}>
                   <option value="">— belum dipilih —</option>
-                  {numberChoices.map((n) => <option key={n.id} value={n.id}>{n.number_text} · {formatDateID(n.number_date)}{'subject' in n && n.subject ? ` · ${n.subject}` : ''}{n.status === 'issued' && n.id !== current?.id ? ' (dicatat manual)' : ''}{n.id === current?.id ? ' (dipakai surat ini)' : ''}</option>)}
+                  {[...new Set(numberChoices.map((n) => n.number_date.slice(0, 4)))].map((y) => <optgroup key={y} label={`Tahun ${y}`}>{numberChoices.filter((n) => n.number_date.startsWith(y)).map((n) => <option key={n.id} value={n.id}>{n.number_text} · {formatDateID(n.number_date)}{'subject' in n && n.subject ? ` · ${n.subject}` : ''}{n.status === 'issued' && n.id !== current?.id ? ' (dicatat manual)' : ''}{n.id === current?.id ? ' (dipakai surat ini)' : ''}</option>)}</optgroup>)}
                 </Select>
                 <Button type="button" variant="outline" size="icon" title="Muat ulang daftar nomor" aria-label="Muat ulang daftar nomor" onClick={available.reload} disabled={current?.status === 'issued' && current.source !== 'manual'}><RefreshCw size={14} /></Button>
               </div>

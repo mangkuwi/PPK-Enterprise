@@ -230,6 +230,13 @@ const textFields = (f: BaForm): Array<[string, string]> => [
   ...f.penutup.map((x, i): [string, string] => [`Penutup ${i + 1}`, x]), ...f.ttd.map((x, i): [string, string] => [`Jabatan kolom tanda tangan ${i + 1}`, x.jabatan])
 ];
 
+/** Tahun pekerjaan yang dasarnya masih SK "Tahun Anggaran" tahun lain (SK KPA terbit per tahun); null = cocok. Hanya pengingat, tidak menahan surat. */
+export function skBedaTahun(f: BaForm): { kerja: number; sk: number } | null {
+  const kerja = Math.max(0, ...f.sla.map((t) => Number(t.bulan.slice(0, 4)) || 0));
+  const sk = f.dasar.map((d) => /^Surat Keputusan.*Tahun Anggaran (\d{4})/.exec(d)?.[1]).filter(Boolean).map(Number);
+  return kerja && sk.length && !sk.includes(kerja) ? { kerja, sk: sk[0]! } : null;
+}
+
 /** Pesan kesalahan isian (kosong = siap dibuat). */
 export function validateBa(f: BaForm): string[] {
   const e: string[] = [];

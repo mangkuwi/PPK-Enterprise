@@ -338,16 +338,18 @@ export function listAvailable(db: DB, q: AvailableQuery): NumberRecord[] {
 // WIB, bukan zona waktu komputer server (VPS biasanya UTC).
 const todayIso = (year: number) => { const t = jakartaToday(clock.now()); return t.startsWith(`${year}-`) ? t : `${year}-01-01`; };
 
-export function summaries(db: DB, year: number): RegisterSummary[] {
+/** Jumlah per status dihitung untuk satu tahun (allYears = semua tahun); tinjauan migrasi selalu semua tahun. */
+export function summaries(db: DB, year: number, allYears = false): RegisterSummary[] {
   return listRegisters(db).map((register) => {
-    const c = db.prepare(`SELECT COUNT(*) total, SUM(status='available') available, SUM(status='assigned') assigned, SUM(status='issued') issued, SUM(status='void') void,
-      SUM(legacy_review=1) review FROM number_records WHERE register_id=?`).get(register.id) as any;
+    const c = db.prepare(`SELECT COUNT(*) total, SUM(status='available') available, SUM(status='assigned') assigned, SUM(status='issued') issued, SUM(status='void') void
+      FROM number_records WHERE register_id=? AND (year=? OR ?)`).get(register.id, year, allYears ? 1 : 0) as any;
+    const rv = db.prepare('SELECT COUNT(*) n FROM number_records WHERE register_id=? AND legacy_review=1').get(register.id) as { n: number };
     const y = db.prepare('SELECT COUNT(*) n FROM number_records WHERE register_id=? AND year=?').get(register.id, year) as { n: number };
     const last = db.prepare("SELECT number_text t FROM number_records WHERE register_id=? AND year=? AND status!='void' ORDER BY number_date DESC, COALESCE(seq, legacy_seq) DESC, created_at DESC LIMIT 1").get(register.id, year) as { t: string } | undefined;
     const nextDate = todayIso(year);
     const next: NextInfo = suggestNext(db, register.id, nextDate, register);
     return {
-      register, total: c.total ?? 0, available: c.available ?? 0, assigned: c.assigned ?? 0, issued: c.issued ?? 0, void: c.void ?? 0, review: c.review ?? 0,
+      register, total: c.total ?? 0, available: c.available ?? 0, assigned: c.assigned ?? 0, issued: c.issued ?? 0, void: c.void ?? 0, review: rv.n,
       year, year_total: y.n, year_last_number: last?.t ?? null, next_date: nextDate, next_number: next.preview, next_full: next.full,
       needs_confirmation: next.requires_confirmation && next.has_imported
     };

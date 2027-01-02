@@ -3,6 +3,7 @@
 Format: satu bagian per versi (`## <versi> — <tanggal>`). Bagian ini disalin ke catatan rilis GitHub.
 
 ## 1.0.0 — belum dirilis
+- Tahun baru: Nomor Surat, Surat Undangan, Berita Acara, Arsip, dan Perjalanan Dinas terbuka di tahun berjalan dengan pilihan tahun; data tahun lalu tetap ada. Uang perjalanan dinas memakai SBM menurut tahun berangkat (TA 2027: KMK 296/2026, angkanya sama dengan TA 2026). BA diingatkan bila SK KPA masih tahun lain.
 - Modul PPK: anggaran, penyedia, kontrak, tagihan, pembayaran, impor Excel, laporan dan prognosis, RPD, rekonsiliasi SP2D.
 - Backup otomatis harian yang diverifikasi.
 - Server PPK bersama di LAN (PostgreSQL 13+): pindahkan data lokal ke server dengan cek jumlah baris dan total rupiah, masuk server dengan PIN, pengguna server, backup server harian.

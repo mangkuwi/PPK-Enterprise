@@ -5,7 +5,7 @@ import { Page } from '@/components/layout/Page';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { Select } from '@/components/ui/form';
+import { YearSelect, useYear } from '@/features/year/useYear';
 import { useActor } from '@/features/numbering/NumberingContext';
 import { useAsync } from '@/hooks/useAsync';
 import { api } from '@/services/api';
@@ -16,19 +16,18 @@ const STATUS = [['available', 'Tersedia', 'navy'], ['assigned', 'Dipakai draf', 
 
 /** Halaman utama Nomor Surat: ringkasan semua kategori, lalu pilih kategori dan jenis nomor yang akan dibuat. */
 export default function NumberingDashboardPage() {
-  const [year, setYear] = useState(new Date().getFullYear());
+  const [year, setYear] = useYear();
   const s = useAsync(() => api.numbering.summary(year), [year]);
   const audit = useAsync(() => api.numbering.audit({}), []);
   const { isAdmin } = useActor();
   const [pick, setPick] = useState<RegisterSummary | 'choose' | null>(null);
-  const years = Array.from({ length: 8 }, (_, i) => new Date().getFullYear() + 1 - i);
   const regs = (s.data ?? []).filter((x) => x.register.is_active);
   const total = (k: (typeof STATUS)[number][0]) => (s.data ?? []).reduce((a, x) => a + x[k], 0);
   return (
     <Page>
-      <PageHeader title="Nomor Surat" subtitle="Ringkasan nomor semua kategori. Tekan “Buat nomor”, pilih kategorinya, lalu pilih jenis nomornya."
+      <PageHeader title="Nomor Surat" subtitle="Ringkasan nomor semua kategori per tahun. Tekan “Buat nomor”, pilih kategorinya, lalu pilih jenis nomornya."
         actions={<>
-          <Select value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Tahun">{years.map((y) => <option key={y} value={y}>Tahun {y}</option>)}</Select>
+          <YearSelect value={year} onChange={(y) => y && setYear(y)} />
           {isAdmin && <Link to="/penomoran/pengaturan"><Button variant="outline" size="sm"><Settings size={14} /> Pengaturan</Button></Link>}
         </>} />
       {s.error && <div className="mb-3 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800">{s.error}</div>}

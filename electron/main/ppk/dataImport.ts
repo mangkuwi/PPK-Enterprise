@@ -13,7 +13,7 @@ import { createContract, setContractStatus } from './contracts';
 import { saveSpt, setSptCair } from './spt';
 import { isDate } from './validate';
 import { SPT_UANG, sptDays, type SptInput } from '@shared/ppk/spt';
-import { hitungSbm, PROVINSI, SBM_TAHUN, tebakJenis, tebakProvinsi } from '@shared/ppk/sbm';
+import { hitungSbm, dasarSbm, PROVINSI, tebakJenis, tebakProvinsi } from '@shared/ppk/sbm';
 import { jakartaToday } from '@shared/date';
 
 export interface DataImportOptions { fiscal_year_id: string; program_id: string; file_name: string; modul?: ImportModul }
@@ -85,7 +85,7 @@ export async function runDataImport(s: PpkStore, actor: Actor, sheets: ImportShe
                   const prov = PROVINSI.find((p) => p.toLowerCase() === str(v.provinsi).toLowerCase()) ?? tebakProvinsi(`${str(v.provinsi)} ${where}`);
                   if (prov && isDate(base.tgl_berangkat) && isDate(base.tgl_kembali) && base.tgl_kembali >= base.tgl_berangkat) {
                     const { rincian: _r, hari_harian: _a, hari_khusus: _b, malam: _c, ...h } = hitungSbm({ provinsi: prov, hari: sptDays(base), jenis: tebakJenis(prov, base.kegiatan), hotel: 'e4', lokasi: where });
-                    uang = h; notes.push(`Uang dihitung otomatis SBM ${SBM_TAHUN} (${prov})`);
+                    uang = h; notes.push(`Uang dihitung otomatis ${dasarSbm(base.tgl_berangkat)} (${prov})`);
                   } else note('info', `Provinsi tujuan tidak dikenali; uang dibiarkan 0 untuk ${base.pegawai}.`);
                 }
                 const cairTgl = str(v.tgl_cair) || (v.cair === true ? jakartaToday() : '');
@@ -161,7 +161,7 @@ export async function dataImportTemplate(s: PpkStore, actor: Actor, modul: Impor
       'Rujukan memakai KODE (lihat daftar di bawah). Kode Program kosong = program yang dipilih di halaman impor. Kode Unit PPK kosong = unit PPK aktif (bila hanya satu).'] : []),
     ...(modul === 'kontrak' ? ['Nama Penyedia harus persis sama dengan penyedia yang sudah ada (impor Penyedia dulu bila belum ada).'] : []),
     ...(modul === 'master' ? ['Isi lembar yang diperlukan saja; lembar kosong atau dihapus tidak diproses. Kode yang dirujuk lembar lain di berkas ini bisa langsung dipakai.'] : []),
-    ...(modul === 'spt' ? ['Satu baris = satu pegawai pada satu surat tugas. Nomor ST + Nama Pegawai yang sudah ada dilewati. Kolom uang kosong semua = dihitung otomatis dari SBM 2026 menurut Provinsi Tujuan (atau lokasi). Sudah Cair = Ya atau isi Tanggal Cair.'] : [])
+    ...(modul === 'spt' ? ['Satu baris = satu pegawai pada satu surat tugas. Nomor ST + Nama Pegawai yang sudah ada dilewati. Kolom uang kosong semua = dihitung otomatis dari SBM tahun berangkat menurut Provinsi Tujuan (atau lokasi). Sudah Cair = Ya atau isi Tanggal Cair.'] : [])
   ];
   return [
     { name: 'Petunjuk', header: ['Petunjuk / Jenis', 'Kode', 'Nama'], widths: [70, 24, 50],

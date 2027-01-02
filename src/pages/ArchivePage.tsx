@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge, Empty, PageHeader, STATUS_LABEL, STATUS_TONE } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
+import { YearSelect, useYear } from '@/features/year/useYear';
 import { useAsync, useDebounced } from '@/hooks/useAsync';
 import { api } from '@/services/api';
 import { formatDateTime } from '@/lib/utils';
@@ -23,9 +24,15 @@ export default function ArchivePage() {
   const [dateTo, setDateTo] = useState('');
   const [sortBy, setSortBy] = useState<NonNullable<DocumentFilter['sortBy']>>('created_at');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [saved, saveYear] = useYear();
+  const [all, setAll] = useState(false);
+  // Rentang tanggal yang diisi sendiri mengalahkan pilihan tahun.
+  const year = all || dateFrom || dateTo ? null : saved;
+  const from = year ? `${year}-01-01` : dateFrom; const to = year ? `${year}-12-31` : dateTo;
+  const pickYear = (y: number | null) => { setAll(y === null); setDateFrom(''); setDateTo(''); if (y) saveYear(y); };
   const q = useDebounced(search);
   const cats = useAsync(() => api.categories(), []);
-  const list = useAsync(() => api.documents.list({ search: q, categoryId, status, dateFrom, dateTo, sortBy, sortDir }), [q, categoryId, status, dateFrom, dateTo, sortBy, sortDir]);
+  const list = useAsync(() => api.documents.list({ search: q, categoryId, status, dateFrom: from, dateTo: to, sortBy, sortDir }), [q, categoryId, status, from, to, sortBy, sortDir]);
 
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
     try { await fn(); if (ok) toast(ok, 'success'); list.reload(); } catch (e) { toast(errMsg(e), 'error'); }
@@ -55,6 +62,7 @@ export default function ArchivePage() {
           <option value="">Semua kategori</option>{cats.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
         <Select className="w-48" value={status} onChange={(e) => setStatus(e.target.value as DocStatus | '')}>
           <option value="">Semua status</option>{Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+        <YearSelect all value={year} onChange={pickYear} />
         <label className="flex items-center gap-1 text-xs text-slate-600">Dari<Input type="date" className="w-40" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></label>
         <label className="flex items-center gap-1 text-xs text-slate-600">Sampai<Input type="date" className="w-40" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></label>
         <Select className="w-44" value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)}>
@@ -63,7 +71,7 @@ export default function ArchivePage() {
         <Button variant="outline" size="icon" aria-label="Arah urutan" onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}>{sortDir === 'asc' ? <ArrowUpAZ size={16} /> : <ArrowDownAZ size={16} />}</Button>
       </div>
       {list.error && <Empty>{list.error}</Empty>}
-      {list.data && list.data.length === 0 && <Empty>Tidak ada dokumen yang cocok dengan filter.</Empty>}
+      {list.data && list.data.length === 0 && <Empty>{year ? <>Belum ada dokumen tahun {year} yang cocok. <button type="button" className="font-medium text-blue-700 hover:underline" onClick={() => pickYear(null)}>Tampilkan semua tahun</button></> : 'Tidak ada dokumen yang cocok dengan filter.'}</Empty>}
       {!!list.data?.length && (
         <div className="overflow-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-sm">

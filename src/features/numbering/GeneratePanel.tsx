@@ -15,7 +15,7 @@ const longDate = (iso: string) => { const [y, m, d] = iso.split('-').map(Number)
 const isIso = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 /** Siapkan nomor (status Tersedia) untuk surat yang dibuat di aplikasi. `bare` = tanpa kartu/judul, untuk di dalam dialog. */
-export function GeneratePanel({ registerId, registerName, onDone, bare }: { registerId: string; registerName: string; onDone: () => void; bare?: boolean }) {
+export function GeneratePanel({ registerId, registerName, onDone, bare }: { registerId: string; registerName: string; onDone: (date: string) => void; bare?: boolean }) {
   const { toast } = useFeedback();
   const [date, setDate] = useState(todayISO());
   const [qty, setQty] = useState('1');
@@ -35,7 +35,7 @@ export function GeneratePanel({ registerId, registerName, onDone, bare }: { regi
     try {
       const r = await api.numbering.generateBatch({ register_id: registerId, number_date: date, quantity: n, expect_first: pv.first, expect_last: pv.last, ...meta });
       toast(`${r.records.length} nomor terdaftar (${r.batch.first_number}–${r.batch.last_number}), status Tersedia.`, 'success');
-      setPv(null); setMeta({ subject: '', counterparty: '', notes: '' }); onDone();
+      setPv(null); setMeta({ subject: '', counterparty: '', notes: '' }); onDone(date);
     } catch (e) { setError(errMsg(e)); setPv(null); } finally { setBusy(false); }
   };
   const ok = isIso(date) && Number.isInteger(n) && n >= 1 && n <= 500;
