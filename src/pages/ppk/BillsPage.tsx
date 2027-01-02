@@ -27,7 +27,7 @@ import { jakartaToday } from '@shared/date';
 import type { BillPackageResult, SourceField } from '@shared/ppk/billPackage';
 import { PackagePreview, PackageReview, packageDiffs, type PageView } from '@/features/ppk/BillPackagePanel';
 import {
-  BILL_STATUS_LABEL, PAYMENT_CHANNELS, billStage, fundingOrder, splitByRemaining,
+  BILL_STATUS_LABEL, PAYMENT_CHANNELS, billStage, fundingOrder, isPassThrough, splitBillFunding, splitByRemaining,
   type Bill, type BillFundingRow, type BillFundingView, type BillInput, type BillStatus, type PaymentChannel, type PaymentInput,
   type BulkPayRow
 } from '@shared/ppk/bills';
@@ -273,10 +273,10 @@ function BillForm({ fiscalYearId, bill, onClose, onSaved }: { fiscalYearId: stri
   const ownAmount = useMemo(() => new Map(own.data?.funding.map((f) => [f.budget_line_id, f.amount]) ?? []), [own.data]);
   // TA 2027 dst.: sumber dana mengikuti pagu kontrak; batas per baris = porsi kontrak yang belum ditagih (tagihan ini sendiri tidak dihitung).
   const detail = useAsync(() => (strict && v.contract_id ? api.ppk.contracts.get(v.contract_id, fiscalYearId) : Promise.resolve(null)), [strict, v.contract_id, fiscalYearId]);
-  const shares = detail.data?.contract.id === v.contract_id ? [...detail.data.allocations].sort(fundingOrder).map((a) => ({ id: a.budget_line_id, remaining: a.amount - a.billed + (ownAmount.get(a.budget_line_id) ?? 0) })) : [];
+  const shares = detail.data?.contract.id === v.contract_id ? [...detail.data.allocations].sort(fundingOrder).map((a) => ({ id: a.budget_line_id, remaining: a.amount - a.billed + (ownAmount.get(a.budget_line_id) ?? 0), pass: isPassThrough(a.output_detail) })) : [];
   const ownRows = own.data?.funding.map(({ budget_line_id, amount }) => ({ budget_line_id, amount }));
-  const ownFits = ownRows?.reduce((a, r) => a + r.amount, 0) === total;
-  const rows = funding ?? (strict && !ownFits ? splitByRemaining(total, shares) : ownRows ?? []);
+  const ownFits = !!ownRows && bill?.amount === v.amount && bill.pass_through === v.pass_through;
+  const rows = funding ?? (strict && !ownFits ? splitBillFunding(ok(v.amount) ? v.amount : 0, ok(v.pass_through) ? v.pass_through : 0, shares) : ownRows ?? []);
   const sumFunding = rows.reduce((a, r) => a + (ok(r.amount) ? r.amount : 0), 0);
   /** Sisa pagu realisasi tiap baris, tidak menghitung tagihan ini sendiri. */
   const remaining = (id: string) => { const l = lines.data?.find((x) => x.id === id); return l ? l.sisa_realisasi + (ownAmount.get(id) ?? 0) : 0; };

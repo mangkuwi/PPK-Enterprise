@@ -13,7 +13,7 @@ import { billSheets } from '../electron/main/ppk/exports';
 import { readBillPackage } from '../electron/main/ppk/billPackage';
 import { readXlsx, writeXlsx } from '../electron/main/numbering/xlsx';
 import { Zip } from '../electron/main/ooxml/zip';
-import { billStage, fundingOrder, splitByRemaining, type BillInput } from '@shared/ppk/bills';
+import { billStage, fundingOrder, isPassThrough, splitBillFunding, splitByRemaining, type BillInput } from '@shared/ppk/bills';
 import type { Actor } from '@shared/numbering';
 
 let db: DB; let s: PpkStore; let admin: Actor;
@@ -147,6 +147,21 @@ describe('fungsi murni tagihan', () => {
     expect(splitByRemaining(20, [{ id: 'a', remaining: 30 }, { id: 'b', remaining: 50 }])).toEqual([{ budget_line_id: 'a', amount: 20 }]);
     expect(splitByRemaining(20, [{ id: 'a', remaining: -5 }, { id: 'b', remaining: 0 }])).toEqual([{ budget_line_id: 'b', amount: 20 }]);
     expect(splitByRemaining(0, [{ id: 'a', remaining: 5 }])).toEqual([]);
+  });
+  it('splitBillFunding: pass-through dan AP biasa mengambil baris masing-masing', () => {
+    const lines = [{ id: 'pass', remaining: 50, pass: true }, { id: 'rm', remaining: 100, pass: false }, { id: 'blu', remaining: 80, pass: false }];
+    expect(splitBillFunding(120, 0, lines)).toEqual([{ budget_line_id: 'rm', amount: 100 }, { budget_line_id: 'blu', amount: 20 }]);
+    expect(splitBillFunding(0, 30, lines)).toEqual([{ budget_line_id: 'pass', amount: 30 }]);
+    expect(splitBillFunding(60, 30, lines)).toEqual([{ budget_line_id: 'rm', amount: 60 }, { budget_line_id: 'pass', amount: 30 }]);
+    // Melebihi pagu Pass Through: tetap di baris itu (tampil merah, tidak bisa disimpan), tidak memotong AP biasa.
+    expect(splitBillFunding(10, 70, lines)).toEqual([{ budget_line_id: 'rm', amount: 10 }, { budget_line_id: 'pass', amount: 70 }]);
+    // Kontrak tanpa baris Pass Through: pass-through ikut pagu yang ada.
+    expect(splitBillFunding(60, 30, lines.slice(1))).toEqual([{ budget_line_id: 'rm', amount: 90 }]);
+    expect(splitBillFunding(0, 0, lines)).toEqual([]);
+  });
+  it('isPassThrough mengenali ejaan di DIPA', () => {
+    expect(['Pembayaran Availability Payment (AP) Pass Though - Proyek SATRIA 1', 'AP Pass Through', 'AP pass-through', 'Passthrough'].map(isPassThrough)).toEqual([true, true, true, true]);
+    expect(isPassThrough('Pembayaran Availability Payment (AP) Proyek SATRIA 1')).toBe(false);
   });
   it('fundingOrder: DIPA dulu, lalu RM, PNBP, BLU', () => {
     const rows = [{ kind: 'saldo_kas', source_code: 'RM' }, { kind: 'dipa', source_code: 'BLU' }, { kind: 'dipa', source_code: 'RM' }];
