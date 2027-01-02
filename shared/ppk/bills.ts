@@ -76,6 +76,17 @@ export function splitByRemaining(total: number, lines: Array<{ id: string; remai
   return out;
 }
 
+/** Baris pagu khusus Pass Through (rincian DIPA kadang tertulis "Pass Though"). */
+export const isPassThrough = (detail: string) => /pass[\s-]*thr?ou?gh/i.test(detail);
+/**
+ * Bagi tagihan ke pagu kontrak: nilai pass-through hanya ke baris Pass Through, nilai lainnya hanya ke baris selain itu. Kelebihan tidak
+ * dipindah ke kelompok lain (staf yang memutuskan). Kontrak tanpa salah satu kelompok: dibagi bersama.
+ */
+export function splitBillFunding(amount: number, pass: number, lines: Array<{ id: string; remaining: number; pass: boolean }>): BillFundingRow[] {
+  const own = lines.filter((l) => l.pass); const rest = lines.filter((l) => !l.pass);
+  return own.length && rest.length ? [...splitByRemaining(amount, rest), ...splitByRemaining(pass, own)] : splitByRemaining(amount + pass, lines);
+}
+
 /** Urutan pembebanan: pagu DIPA sebelum saldo kas, lalu RM → PNBP → BLU → lainnya. */
 const SOURCE_ORDER: Record<string, number> = { RM: 0, PNBP: 1, BLU: 2 };
 export const fundingOrder = (a: { kind: string; source_code: string }, b: { kind: string; source_code: string }) =>
