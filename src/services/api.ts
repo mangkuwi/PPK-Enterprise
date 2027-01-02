@@ -16,8 +16,8 @@ import type { ReconRow, Sp2dInput, Sp2dRecord } from '@shared/ppk/sp2d';
 import type { Bill, BulkPayRow, BillDetail, BillFilter, BillInput, PaymentInput, PaymentRow } from '@shared/ppk/bills';
 import type { BillPackageResult } from '@shared/ppk/billPackage';
 import type { JisdorState } from '@shared/jisdor';
-import type { BudgetAmountInput, BudgetLine, BudgetLineInput, BudgetVersion, PlanRow, Warned } from '@shared/ppk/budget';
-import type { AddendumInput, AllocationRow, Contract, ContractDetail, ContractFilter, ContractInput, ContractStatus, ScheduleRow, YearValueRow } from '@shared/ppk/contracts';
+import type { BudgetAmountInput, BudgetLine, BudgetLineInput, BudgetVersion, FillPaguInput, PlanRow, Warned } from '@shared/ppk/budget';
+import type { AddendumInput, AllocationRow, Contract, ContractDetail, ContractFilter, ContractInput, ContractPaguInput, ContractYearInput, ContractStatus, ScheduleRow, YearValueRow } from '@shared/ppk/contracts';
 import type { Vendor, VendorFilter, VendorInput, VendorStatus } from '@shared/ppk/vendors';
 import type { Task, TaskInput } from '@shared/ppk/tasks';
 import type { Spt, SptInput, SuratTugasDraft } from '@shared/ppk/spt';
@@ -321,12 +321,15 @@ export const api = {
       create: (line: BudgetLineInput, pagu: BudgetAmountInput) => call<BudgetLine>('ppk:budget:create', { line, pagu }),
       update: (id: string, version: number, p: { description: string; is_active: boolean; program_id?: string; activity_id?: string }) => call<BudgetLine>('ppk:budget:update', { id, version, ...p }),
       revise: (id: string, revision: BudgetAmountInput) => call<Warned<BudgetLine>>('ppk:budget:revise', { id, revision }),
+      fill: (i: FillPaguInput) => call<{ added: number }>('ppk:budget:fill', i),
       versions: (id: string) => call<BudgetVersion[]>('ppk:budget:versions', { id }),
       exportXlsx: (f: { fiscal_year_id: string; include_inactive?: boolean }) => call<SaveResult>('ppk:budget:export', f)
     },
     contracts: {
       list: (f: ContractFilter = {}) => call<Contract[]>('ppk:contracts:list', f),
-      get: (id: string) => call<ContractDetail>('ppk:contracts:get', { id }),
+      get: (id: string, fiscal_year_id?: string) => call<ContractDetail>('ppk:contracts:get', { id, fiscal_year_id }),
+      saveWithPagu: (id: string | null, version: number | null, values: ContractInput, pagu: ContractPaguInput) => call<Warned<Contract>>('ppk:contracts:saveWithPagu', { id, version, values, pagu }),
+      setYear: (id: string, values: ContractYearInput) => call<Warned<Contract>>('ppk:contracts:setYear', { id, values }),
       create: (v: ContractInput) => call<Contract>('ppk:contracts:create', v),
       update: (id: string, version: number, values: ContractInput) => call<Contract>('ppk:contracts:update', { id, version, values }),
       setStatus: (id: string, status: ContractStatus, reason: string) => call<Contract>('ppk:contracts:setStatus', { id, status, reason }),

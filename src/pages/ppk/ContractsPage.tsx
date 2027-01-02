@@ -4,31 +4,31 @@ import { Page } from '@/components/layout/Page';
 import { Badge, Card, Empty, PageHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { Field, Input, Select, Switch, Textarea } from '@/components/ui/form';
+import { Field, Input, Select, Textarea } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
 import { useAsync, useDebounced } from '@/hooks/useAsync';
 import { cn } from '@/lib/utils';
 import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { PpkGate } from '@/features/ppk/PpkGate';
-import { ReasonDialog, RupiahInput, rp, useFiscalYears, useWarnings } from '@/features/ppk/inputs';
+import { ReasonDialog, RupiahInput, rp, useWarnings } from '@/features/ppk/inputs';
+import { useFiscalYears } from '@/features/ppk/fiscalYear';
 import { api } from '@/services/api';
 import { RelatedDocs } from '@/features/ppk/RelatedDocs';
 import { Num } from '@/features/ppk/Num';
 import { ExportButton, ProjectFilter, SlashWrap, TBL, ImportButton } from '@/features/ppk/table';
-import { soleActiveUnit, type MasterRow } from '@shared/ppk/master';
-import { budgetLabel } from '@shared/ppk/budget';
+import { budgetLabel, strictYear } from '@shared/ppk/budget';
+import { FlowSteps, LockedStep, useBudgetFlow } from '@/features/ppk/BudgetFlow';
+import { ContinueContractDialog, ContractForm, ContractPaguForm } from '@/features/ppk/ContractForms';
 import { apMonthly, formatUsd, parseUsdInput } from '@shared/ppk/apSatria';
 import { formatKurs, parseKursInput } from '@shared/jisdor';
 import {
   CONTRACT_NEXT, CONTRACT_STATUS_LABEL, CONTRACT_TYPE_LABEL, contractProject, projectMatches, daysUntil, monthsBetween, splitEven,
-  type AddendumInput, type AllocationRow, type Contract, type ContractDetail, type ContractInput, type ContractStatus, type ContractType, type ScheduleRow, type YearValueRow
+  type AddendumInput, type AllocationRow, type Contract, type ContractDetail, type ContractStatus, type ScheduleRow, type YearValueRow
 } from '@shared/ppk/contracts';
 
 /** Kolom Project sempit agar nomor kontrak dan angka tetap muat di layar. */
 const PROJECT_COL = 'w-36 min-w-36 max-w-36';
 const TONE: Record<ContractStatus, 'slate' | 'green' | 'navy' | 'red'> = { draft: 'slate', aktif: 'green', selesai: 'navy', dibatalkan: 'red' };
-const opts = (rows: MasterRow[] | undefined, label = (r: MasterRow) => [r.code, r.name].filter(Boolean).join(' — ')) =>
-  rows?.map((r) => <option key={r.id} value={r.id}>{label(r)}</option>);
 
 /** Badge sisa waktu untuk kontrak aktif yang berakhir ≤ 30 hari lagi atau sudah lewat. */
 function EndBadge({ c }: { c: Contract }) {
@@ -40,7 +40,9 @@ function EndBadge({ c }: { c: Contract }) {
 
 export default function ContractsPage() {
   const { can } = usePpkAccess();
-  const { years, id: fyId, setId: setFy } = useFiscalYears();
+  const { id: fyId, year } = useFiscalYears();
+  const strict = strictYear(year);
+  const flow = useBudgetFlow(fyId, strict);
   const [status, setStatus] = useState<ContractStatus | 'semua'>('semua');
   const [search, setSearch] = useState(''); const q = useDebounced(search);
   const [project, setProject] = useState('');
@@ -48,20 +50,49 @@ export default function ContractsPage() {
   const shown = list.data?.filter((c) => projectMatches(contractProject(c), project));
   const [form, setForm] = useState<Contract | 'new' | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // Lanjutan TA sebelumnya: id kontrak yang diubah, atau '' = pilih dulu.
+  const [cont, setCont] = useState<string | null>(null);
+  const reload = () => { list.reload(); flow.reload(); before.reload(); };
+  const before = useAsync(async () => {
+    if (!strict || !fyId) return [];
+    const [all, here] = await Promise.all([api.ppk.contracts.list(), api.ppk.contracts.list({ fiscal_year_id: fyId })]);
+    const have = new Set(here.map((c) => c.id));
+    return all.filter((c) => c.year < year && !have.has(c.id) && (c.status === 'aktif' || c.status === 'selesai'));
+  }, [fyId, strict, year]);
+  const locked = !!flow.data && !flow.data.pagu;
+  // Kontrak tahun jamak dan KPBU hampir pasti berlanjut, jadi ditawarkan langsung.
+  const ongoing = (before.data ?? []).filter((c) => c.status === 'aktif' && (c.contract_type === 'kpbu' || (c.is_multi_year && (c.term_end ?? '') >= `${year}-01-01`)));
+
+  if (strict && flow.data && form && (form === 'new' || (form.status === 'draft' && !form.continued))) return (
+    <Page><PpkGate>
+      <ContractPaguForm fiscalYearId={fyId} year={year} lines={flow.data.lines} contract={form === 'new' ? null : form} onClose={() => setForm(null)}
+        onSaved={(c) => { setForm(null); reload(); setOpen(c.id); }} />
+    </PpkGate></Page>
+  );
 
   return (
     <Page>
       <PpkGate>
-        <PageHeader title="Database Kontrak" subtitle="Kontrak induk, addendum, jadwal nilai per bulan, dan pembebanan ke anggaran."
+        <PageHeader title={strict ? `Kontrak TA ${year}` : 'Database Kontrak'} subtitle={strict ? 'Kontrak dibuat dari pagu yang tersedia.' : 'Kontrak induk, addendum, jadwal nilai per bulan, dan pembebanan ke anggaran.'}
           actions={<>
             <ExportButton run={() => api.ppk.contracts.exportXlsx({ fiscal_year_id: fyId, status, search: q, project })} disabled={!shown?.length} />
             {can('master') && <ImportButton modul="kontrak" />}
-            {can('write') && <Button onClick={() => setForm('new')} disabled={!fyId}><Plus size={16} />Tambah Kontrak</Button>}
+            {strict && can('write') && <Button variant="outline" disabled={!flow.data?.pagu || !before.data?.length} onClick={() => setCont('')}>Lanjutkan kontrak lama</Button>}
+            {can('write') && <Button onClick={() => setForm('new')} disabled={!fyId || (strict && !flow.data?.pagu)}><Plus size={16} />Tambah Kontrak</Button>}
           </>} />
-        <div className="mb-4 flex flex-wrap gap-3">
-          <Select className="w-40" value={fyId} onChange={(e) => setFy(e.target.value)} aria-label="Tahun anggaran">
-            {years.map((y) => <option key={y.id} value={y.id}>TA {y.year}</option>)}
-          </Select>
+        {flow.data && <FlowSteps at={2} flow={flow.data} />}
+        {locked && <LockedStep title={`Isi pagu TA ${year} dulu`} text="Kontrak baru membutuhkan pagu sebagai dasar. Setelah pagu disimpan, tombol Tambah Kontrak aktif di halaman ini." to="/ppk/anggaran" action={`Isi pagu TA ${year}`} />}
+        {strict && !!ongoing.length && (
+          <Card className="mb-4 p-4">
+            <h2 className="mb-1 font-semibold text-navy-900">Kontrak tahun jamak dari TA sebelumnya</h2>
+            <p className="mb-2 text-sm text-slate-500">Nomor kontrak tetap sama. Nilai TA {year} dan pagunya diisi terpisah.</p>
+            <ul className="divide-y divide-slate-100">{ongoing.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <span className="min-w-0 [overflow-wrap:anywhere]"><b className="text-navy-900">{contractProject(c) || c.contract_number}</b> ({CONTRACT_TYPE_LABEL[c.contract_type]})<span className="block text-xs text-slate-500">{c.contract_number} · {c.vendor_name}</span></span>
+                {can('write') && <Button size="sm" variant="outline" disabled={locked} onClick={() => setCont(c.id)}>Lanjutkan ke TA {year}</Button>}
+              </li>))}</ul>
+          </Card>)}
+        <div className={cn('mb-4 flex flex-wrap gap-3', locked && !list.data?.length && status === 'semua' && !search && 'hidden')}>
           <Select className="w-44" value={status} onChange={(e) => setStatus(e.target.value as ContractStatus | 'semua')} aria-label="Filter status">
             <option value="semua">Semua status</option>
             {Object.entries(CONTRACT_STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -70,27 +101,27 @@ export default function ContractsPage() {
           <Input className="max-w-sm" placeholder="Cari nomor, uraian, project, atau penyedia" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Cari kontrak" />
         </div>
         {list.error && <Empty>{list.error}</Empty>}
-        {shown && !shown.length && <Empty>Belum ada kontrak{search || project ? ' yang cocok' : ''} untuk tahun ini.</Empty>}
+        {shown && !shown.length && !locked && <Empty>Belum ada kontrak{search || project ? ' yang cocok' : ''} untuk tahun ini.</Empty>}
         {!!shown?.length && (() => {
           const rows = shown; const live = rows.filter((c) => c.status !== 'dibatalkan');
-          const sum = (k: 'latest_value' | 'billed' | 'paid' | 'sisa_kontrak') => live.reduce((a, c) => a + c[k], 0);
+          const sum = (k: 'ta_value' | 'billed' | 'paid' | 'sisa_kontrak') => live.reduce((a, c) => a + c[k], 0);
           return <>
             <p className="mb-2 text-xs text-slate-500">{rows.length} kontrak · angka dalam Rupiah penuh · klik baris untuk detail.</p>
             <Card className={TBL.card}>
               <table className={TBL.table}>
                 <thead className={TBL.head}><tr>
                   <th className={cn(TBL.th, TBL.first, PROJECT_COL, 'z-30 bg-slate-50')}>Project</th><th className={TBL.th}>Nomor kontrak</th><th className={TBL.th}>Penyedia</th><th className={TBL.th}>Uraian</th>
-                  <th className={TBL.thNum}>Nilai terakhir</th><th className={TBL.thNum}>Tertagih</th><th className={TBL.thNum}>Dibayar</th><th className={cn(TBL.thNum, 'bg-sky-100 text-navy-900')}>Sisa kontrak</th>
+                  <th className={TBL.thNum}>{strict ? `Nilai TA ${year}` : 'Nilai terakhir'}</th><th className={TBL.thNum}>Tertagih</th><th className={TBL.thNum}>Dibayar</th><th className={cn(TBL.thNum, 'bg-sky-100 text-navy-900')}>Sisa kontrak</th>
                   <th className={TBL.th}>Status / selesai</th>
                 </tr></thead>
                 <tbody>{rows.map((c) => (
                   <tr key={c.id} className={cn(TBL.row, 'cursor-pointer', c.status === 'dibatalkan' && 'text-slate-400')} onClick={() => setOpen(c.id)}>
                     <td className={cn(TBL.td, TBL.first, PROJECT_COL, 'font-semibold text-navy-900')}>{contractProject(c) || <span className="font-normal text-slate-400">—</span>}</td>
                     <td className={cn(TBL.td, 'min-w-56 max-w-64 [overflow-wrap:anywhere] font-medium text-navy-900')}><button className="text-left hover:underline" onClick={() => setOpen(c.id)}><SlashWrap text={c.contract_number} /></button>
-                      {c.contract_type === 'kpbu' && <Badge className="ml-2">KPBU</Badge>}</td>
+                      {c.contract_type === 'kpbu' && <Badge className="ml-2">KPBU</Badge>}{c.continued && <Badge tone="navy" className="ml-2">Lanjutan TA {c.year}</Badge>}</td>
                     <td className={cn(TBL.td, 'min-w-40')}>{c.vendor_name}</td>
                     <td className={cn(TBL.td, 'min-w-72 max-w-md')}>{c.description}</td>
-                    <td className={TBL.num}><Num n={c.latest_value} unit={1} />{c.addendum_count > 0 && <div className="text-xs text-slate-500">{c.addendum_count} addendum</div>}</td>
+                    <td className={TBL.num}><Num n={c.ta_value} unit={1} />{c.addendum_count > 0 && <div className="text-xs text-slate-500">{c.addendum_count} addendum</div>}</td>
                     <td className={TBL.num}><Num n={c.billed} unit={1} /></td>
                     <td className={TBL.num}><Num n={c.paid} unit={1} /></td>
                     <td className={cn(TBL.num, 'bg-sky-50/60 font-medium', c.sisa_kontrak < 0 && 'text-red-700')}><Num n={c.sisa_kontrak} unit={1} /></td>
@@ -100,7 +131,7 @@ export default function ContractsPage() {
                 </tbody>
                 <tfoot><tr>
                   <td className={cn(TBL.foot, TBL.first, PROJECT_COL, 'z-30 bg-slate-100')}>Total {live.length} kontrak</td><td className={TBL.foot} colSpan={3}>tidak termasuk yang dibatalkan</td>
-                  {(['latest_value', 'billed', 'paid', 'sisa_kontrak'] as const).map((k) => <td key={k} className={cn(TBL.foot, 'whitespace-nowrap text-right tabular-nums')}><Num n={sum(k)} unit={1} /></td>)}
+                  {(['ta_value', 'billed', 'paid', 'sisa_kontrak'] as const).map((k) => <td key={k} className={cn(TBL.foot, 'whitespace-nowrap text-right tabular-nums')}><Num n={sum(k)} unit={1} /></td>)}
                   <td className={TBL.foot} />
                 </tr></tfoot>
               </table>
@@ -108,105 +139,20 @@ export default function ContractsPage() {
           </>;
         })()}
         {form && <ContractForm fiscalYearId={fyId} contract={form === 'new' ? null : form} onClose={() => setForm(null)}
-          onSaved={(c) => { setForm(null); list.reload(); setOpen(c.id); }} />}
-        {open && !form && <ContractDetailDialog id={open} canWrite={can('write')} onClose={() => setOpen(null)} onEdit={(c) => setForm(c)} onChanged={list.reload} />}
+          onSaved={(c) => { setForm(null); reload(); setOpen(c.id); }} />}
+        {cont !== null && flow.data && <ContinueContractDialog fiscalYearId={fyId} year={year} lines={flow.data.lines} contractId={cont} candidates={before.data ?? []} onClose={() => setCont(null)}
+          onSaved={(c) => { setCont(null); reload(); setOpen(c.id); }} />}
+        {open && !form && cont === null && <ContractDetailDialog id={open} fyId={fyId} canWrite={can('write')} onClose={() => setOpen(null)} onEdit={(c) => setForm(c)} onChanged={reload} onContinue={setCont} />}
       </PpkGate>
     </Page>
   );
 }
 
-const toInput = (c: Contract): ContractInput => ({
-  fiscal_year_id: c.fiscal_year_id, unit_id: c.unit_id, vendor_id: c.vendor_id, program_id: c.program_id, activity_id: c.activity_id, service_package_id: c.service_package_id,
-  contract_type: c.contract_type, contract_number: c.contract_number, vendor_contract_number: c.vendor_contract_number, contract_date: c.contract_date, description: c.description,
-  initial_value: c.initial_value, start_date: c.start_date, end_date: c.end_date, is_multi_year: !!c.is_multi_year, term_start: c.term_start, term_end: c.term_end,
-  prior_year_paid: c.prior_year_paid, notes: c.notes
-});
-
-function ContractForm({ fiscalYearId, contract, onClose, onSaved }: { fiscalYearId: string; contract: Contract | null; onClose: () => void; onSaved: (c: Contract) => void }) {
-  const { toast } = useFeedback();
-  const m = useAsync(async () => {
-    const [years, units, programs, activities, packages, vendors] = await Promise.all([
-      api.ppk.masterList('fiscal_years'), api.ppk.masterList('units'), api.ppk.masterList('programs'), api.ppk.masterList('activities'),
-      api.ppk.masterList('service_packages'), api.ppk.vendors.list({ status: 'aktif' })
-    ]);
-    return { years, units, programs, activities, packages, vendors };
-  }, []);
-  const [v, setV] = useState<ContractInput>(() => contract ? toInput(contract) : {
-    fiscal_year_id: fiscalYearId, unit_id: '', vendor_id: '', program_id: '', activity_id: '', service_package_id: null, contract_type: 'biasa',
-    contract_number: '', vendor_contract_number: '', contract_date: '', description: '', initial_value: NaN, start_date: '', end_date: '',
-    is_multi_year: false, term_start: null, term_end: null, prior_year_paid: 0, notes: ''
-  });
-  const [busy, setBusy] = useState(false);
-  const locked = !!contract && contract.status !== 'draft';
-  const set = (k: keyof ContractInput) => (e: { target: { value: string } }) =>
-    setV({ ...v, [k]: k === 'service_package_id' ? e.target.value || null : e.target.value, ...(k === 'program_id' ? { activity_id: '' } : {}) });
-  // Satu PPK: unit terisi otomatis. Kontrak lama milik unit lain tetap menampilkan pilihan unitnya.
-  const sole = m.data && soleActiveUnit(m.data.units);
-  const autoUnit = !!sole && (!v.unit_id || v.unit_id === sole.id);
-  const unitId = v.unit_id || sole?.id || '';
-  const ready = unitId && v.vendor_id && v.activity_id && v.contract_number.trim() && v.contract_date && v.description.trim()
-    && Number.isSafeInteger(v.initial_value) && v.start_date && v.end_date && Number.isSafeInteger(v.prior_year_paid);
-  const save = async () => {
-    setBusy(true);
-    try {
-      const input = { ...v, unit_id: unitId };
-      const c = contract ? await api.ppk.contracts.update(contract.id, contract.version, input) : await api.ppk.contracts.create(input);
-      toast(contract ? 'Kontrak diperbarui.' : 'Kontrak ditambahkan sebagai draf.', 'success'); onSaved(c);
-    } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
-  };
-  // Penyedia yang sudah dipakai tetap tampil walau kini tidak aktif.
-  const vendors = m.data?.vendors.map((x) => ({ id: x.id, name: x.name })) ?? [];
-  if (contract && !vendors.some((x) => x.id === contract.vendor_id)) vendors.unshift({ id: contract.vendor_id, name: `${contract.vendor_name} (tidak aktif)` });
-  const active = (rows: MasterRow[] | undefined, keep: string | null) => rows?.filter((r) => r.is_active || r.id === keep);
-
-  return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent wide title={contract ? `Ubah Kontrak — ${contract.contract_number}` : 'Tambah Kontrak'}
-        description={locked ? 'Nilai awal terkunci karena kontrak sudah aktif. Perubahan nilai dicatat sebagai addendum.' : 'Kontrak baru tersimpan sebagai draf.'}
-        footer={<><Button variant="outline" onClick={onClose}>Batal</Button><Button disabled={busy || !ready} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan'}</Button></>}>
-        <div className="grid gap-3 md:grid-cols-3">
-          <Field label="Nomor kontrak" required><Input value={v.contract_number} onChange={set('contract_number')} autoFocus /></Field>
-          <Field label="Nomor kontrak penyedia"><Input value={v.vendor_contract_number} onChange={set('vendor_contract_number')} /></Field>
-          <Field label="Tanggal kontrak" required><Input type="date" value={v.contract_date} onChange={set('contract_date')} /></Field>
-          <Field label="Penyedia" required className="md:col-span-2">
-            <Select value={v.vendor_id} onChange={set('vendor_id')}><option value="">— Pilih —</option>{vendors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
-          </Field>
-          <Field label="Jenis kontrak" required>
-            <Select value={v.contract_type} onChange={(e) => setV({ ...v, contract_type: e.target.value as ContractType })}>
-              {Object.entries(CONTRACT_TYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </Select>
-          </Field>
-          <Field label="Tahun anggaran" required><Select value={v.fiscal_year_id} onChange={set('fiscal_year_id')}>{opts(m.data?.years, (r) => `TA ${r.year}`)}</Select></Field>
-          {!autoUnit && <Field label="Unit PPK" required><Select value={v.unit_id} onChange={set('unit_id')}><option value="">— Pilih —</option>{opts(active(m.data?.units, v.unit_id))}</Select></Field>}
-          <Field label="Paket layanan"><Select value={v.service_package_id ?? ''} onChange={set('service_package_id')}><option value="">— Tidak ada —</option>{opts(active(m.data?.packages, v.service_package_id))}</Select></Field>
-          <Field label="Program" required><Select value={v.program_id} onChange={set('program_id')}><option value="">— Pilih —</option>{opts(active(m.data?.programs, v.program_id))}</Select></Field>
-          <Field label="Kegiatan" required className="md:col-span-2">
-            <Select value={v.activity_id} onChange={set('activity_id')} disabled={!v.program_id}><option value="">— Pilih —</option>{opts(active(m.data?.activities, v.activity_id)?.filter((a) => a.program_id === v.program_id))}</Select>
-          </Field>
-          <Field label="Uraian pekerjaan" required className="md:col-span-3"><Textarea value={v.description} onChange={set('description')} /></Field>
-          <Field label="Nilai kontrak awal" required hint={locked ? 'Terkunci; gunakan addendum' : undefined}>
-            {locked ? <Input value={rp(v.initial_value)} disabled className="text-right" /> : <RupiahInput value={Number.isNaN(v.initial_value) ? null : v.initial_value} onChange={(n) => setV({ ...v, initial_value: n ?? NaN })} />}
-          </Field>
-          <Field label="Tanggal mulai" required><Input type="date" value={v.start_date} onChange={set('start_date')} /></Field>
-          <Field label="Tanggal selesai" required><Input type="date" value={v.end_date} onChange={set('end_date')} /></Field>
-          <div className="md:col-span-3"><Switch checked={v.is_multi_year} onChange={(b) => setV({ ...v, is_multi_year: b })} label="Kontrak tahun jamak" /></div>
-          {v.is_multi_year && <>
-            <Field label="Awal masa kontrak" required><Input type="date" value={v.term_start ?? ''} onChange={(e) => setV({ ...v, term_start: e.target.value || null })} /></Field>
-            <Field label="Akhir masa kontrak" required><Input type="date" value={v.term_end ?? ''} onChange={(e) => setV({ ...v, term_end: e.target.value || null })} /></Field>
-            <Field label="Akumulasi bayar tahun lalu"><RupiahInput value={v.prior_year_paid} onChange={(n) => setV({ ...v, prior_year_paid: n ?? NaN })} /></Field>
-          </>}
-          <Field label="Catatan" className="md:col-span-3"><Textarea value={v.notes} onChange={set('notes')} /></Field>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 type Tab = 'ringkas' | 'addendum' | 'jadwal' | 'beban' | 'tahunan';
 
-function ContractDetailDialog({ id, canWrite, onClose, onEdit, onChanged }: { id: string; canWrite: boolean; onClose: () => void; onEdit: (c: Contract) => void; onChanged: () => void }) {
+function ContractDetailDialog({ id, fyId, canWrite, onClose, onEdit, onChanged, onContinue }: { id: string; fyId: string; canWrite: boolean; onClose: () => void; onEdit: (c: Contract) => void; onChanged: () => void; onContinue: (id: string) => void }) {
   const { toast } = useFeedback();
-  const d = useAsync(() => api.ppk.contracts.get(id), [id]);
+  const d = useAsync(() => api.ppk.contracts.get(id, fyId), [id, fyId]);
   const [tab, setTab] = useState<Tab>('ringkas');
   const [cancel, setCancel] = useState(false);
   const refresh = () => { d.reload(); onChanged(); };
@@ -219,8 +165,9 @@ function ContractDetailDialog({ id, canWrite, onClose, onEdit, onChanged }: { id
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent wide title={c ? `Kontrak ${c.contract_number}` : 'Kontrak'} description={c ? `${c.vendor_name} · TA ${c.year}` : undefined}
+      <DialogContent wide title={c ? `Kontrak ${c.contract_number}` : 'Kontrak'} description={c ? `${c.vendor_name} · TA ${c.ta_year}${c.continued ? ` (lanjutan TA ${c.year})` : ''}` : undefined}
         footer={c && canWrite && <>
+          {c.continued && <Button variant="outline" onClick={() => onContinue(c.id)}>Ubah nilai dan pagu TA {c.ta_year}</Button>}
           {editable && <Button variant="outline" onClick={() => onEdit(c)}><Pencil size={15} />Ubah</Button>}
           {CONTRACT_NEXT[c.status].includes('dibatalkan') && <Button variant="outline" onClick={() => setCancel(true)}><Ban size={15} />Batalkan Kontrak</Button>}
           {c.status === 'draft' && <Button onClick={() => move('aktif')}>Aktifkan</Button>}
@@ -237,7 +184,7 @@ function ContractDetailDialog({ id, canWrite, onClose, onEdit, onChanged }: { id
           {tab === 'ringkas' && <Summary c={c} />}
           {tab === 'addendum' && <Addendums detail={d.data} canWrite={editable} onChanged={refresh} />}
           {tab === 'jadwal' && <Schedule detail={d.data} canWrite={editable} onChanged={refresh} />}
-          {tab === 'beban' && <Allocations detail={d.data} canWrite={editable} onChanged={refresh} />}
+          {tab === 'beban' && <Allocations detail={d.data} canWrite={editable && !c.continued} onChanged={refresh} />}
           {tab === 'tahunan' && <YearValues detail={d.data} canWrite={editable} onChanged={refresh} />}
         </>}
         {cancel && <ReasonDialog title="Batalkan kontrak?" message="Kontrak yang dibatalkan tidak dihitung sebagai komitmen anggaran dan tidak dapat diaktifkan lagi."
@@ -265,6 +212,7 @@ function Summary({ c }: { c: Contract }) {
         {row('Nilai kontrak awal', rp(c.initial_value))}
         {row('Perubahan addendum', rp(c.addendum_total))}
         {row(<strong>Nilai kontrak terakhir</strong>, <strong>{rp(c.latest_value)}</strong>)}
+        {c.ta_value !== c.latest_value && row(<strong>Nilai TA {c.ta_year}</strong>, <strong>{rp(c.ta_value)}</strong>)}
         {row('Dibebankan ke anggaran', rp(c.allocated))}
         {row('Total jadwal', rp(c.scheduled))}
         {row('Tertagih', rp(c.billed))}
@@ -377,20 +325,22 @@ function Schedule({ detail, canWrite, onChanged }: { detail: ContractDetail; can
 function Allocations({ detail, canWrite, onChanged }: { detail: ContractDetail; canWrite: boolean; onChanged: () => void }) {
   const { toast } = useFeedback(); const warn = useWarnings();
   const c = detail.contract;
-  const lines = useAsync(() => api.ppk.budget.list({ fiscal_year_id: c.fiscal_year_id, include_inactive: true }), [c.fiscal_year_id]);
+  const lines = useAsync(() => api.ppk.budget.list({ fiscal_year_id: c.ta_id, include_inactive: true }), [c.ta_id]);
   const [rows, setRows] = useState<AllocationRow[]>(detail.allocations.map(({ budget_line_id, amount }) => ({ budget_line_id, amount })));
   const [busy, setBusy] = useState(false);
+  // TA 2027 dst.: kontrak aktif wajib dibebankan tepat sebesar nilai TA-nya, dan draf belum memotong pagu.
+  const strict = strictYear(c.ta_year); const limit = strict ? c.ta_value : c.latest_value;
   const total = rows.reduce((a, r) => a + (Number.isSafeInteger(r.amount) ? r.amount : 0), 0);
-  const ok = rows.every((r) => r.budget_line_id && Number.isSafeInteger(r.amount) && r.amount > 0) && total <= c.latest_value;
+  const ok = rows.every((r) => r.budget_line_id && Number.isSafeInteger(r.amount) && r.amount > 0) && (strict && c.status !== 'draft' ? total === limit : total <= limit);
   const byId = new Map((lines.data ?? []).map((l) => [l.id, l]));
   const save = async () => {
     setBusy(true);
     try { const r = await api.ppk.contracts.setAllocations(c.id, rows); warn('Pembebanan disimpan.', r.warnings); onChanged(); lines.reload(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   const used = new Set(rows.map((r) => r.budget_line_id));
-  const own = new Map(detail.allocations.map((a) => [a.budget_line_id, a.amount]));
+  const own = new Map(detail.allocations.map((a) => [a.budget_line_id, strict && c.status === 'draft' ? 0 : a.amount]));
   return <>
-    <p className="mb-3 text-sm text-slate-600">Bebankan nilai kontrak ke baris anggaran (MAK + sumber dana) TA {c.year}. Total tidak boleh melebihi nilai kontrak terakhir {rp(c.latest_value)}.</p>
+    <p className="mb-3 text-sm text-slate-600">Bebankan nilai kontrak ke baris anggaran (MAK + sumber dana) TA {c.ta_year}. {strict ? <>Totalnya harus sama dengan nilai TA {c.ta_year} {rp(limit)}{c.continued && '; ubah lewat tombol di bawah'}.</> : <>Total tidak boleh melebihi nilai kontrak terakhir {rp(limit)}.</>}</p>
     {!rows.length && <p className="text-sm text-slate-500">Belum dibebankan ke anggaran.</p>}
     {!!rows.length && (
       <table className="w-full text-sm">
@@ -417,15 +367,15 @@ function Allocations({ detail, canWrite, onChanged }: { detail: ContractDetail; 
         })}</tbody>
         <tfoot className="border-t-2 border-slate-200 font-semibold"><tr>
           <td className="px-3 py-2" colSpan={2}>Total dibebankan</td>
-          <td className={cn('px-3 py-2 text-right tabular-nums', total > c.latest_value && 'text-red-700')}>{rp(total)}</td><td />
+          <td className={cn('px-3 py-2 text-right tabular-nums', total > limit && 'text-red-700')}>{rp(total)}</td><td />
         </tr></tfoot>
       </table>
     )}
     {canWrite && <div className="mt-3 flex gap-2">
-      <Button variant="outline" onClick={() => setRows([...rows, { budget_line_id: '', amount: Math.max(0, c.latest_value - total) }])}><Plus size={15} />Tambah Baris</Button>
+      <Button variant="outline" onClick={() => setRows([...rows, { budget_line_id: '', amount: Math.max(0, limit - total) }])}><Plus size={15} />Tambah Baris</Button>
       <Button disabled={busy || !ok} onClick={save}><FileText size={15} />Simpan Pembebanan</Button>
     </div>}
-    {!lines.data?.length && lines.data && <p className="mt-2 text-xs text-amber-700">Belum ada baris anggaran TA {c.year}. Tambahkan di Database Anggaran.</p>}
+    {!lines.data?.length && lines.data && <p className="mt-2 text-xs text-amber-700">Belum ada baris anggaran TA {c.ta_year}. Tambahkan di Database Anggaran.</p>}
   </>;
 }
 

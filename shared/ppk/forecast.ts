@@ -8,12 +8,22 @@
  * Tagihan multi-bulan dibagi rata ke bulan layanannya. Realisasi adalah catatan internal; angka resmi tetap SAKTI/SP2D.
  */
 
+import { strictYear } from './budget';
+
 export const MONTH_LABEL = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
+/** Bulan di laporan TA ini: tunggakan bulan layanan tahun lalu yang dibayar pagu TA ini tampil di Januari. */
+export const taMonth = (m: string, year: number) => (strictYear(year) && m < `${year}-01` ? `${year}-01` : m);
 /** Bulan berikut dari 'YYYY-MM'. */
 export function nextMonth(m: string): string {
   const y = Number(m.slice(0, 4)); const n = Number(m.slice(5, 7));
   return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`;
+}
+/** Bulan laporan awal: bulan lalu; Januari bila TA baru mulai atau belum mulai; Desember untuk TA yang sudah lewat. */
+export function defaultCutoff(year: number, today: string): string {
+  const now = Number(today.slice(0, 4));
+  if (now !== year) return now > year ? `${year}-12` : `${year}-01`;
+  return `${year}-${String(Math.max(1, Number(today.slice(5, 7)) - 1)).padStart(2, '0')}`;
 }
 /** Daftar bulan dari..s.d. (inklusif), kosong bila dari > s.d. */
 export function monthRange(from: string, to: string): string[] {
@@ -33,6 +43,8 @@ export interface ForecastContract {
   start_date: string; effective_end: string; latest_value: number; sisa_kontrak: number;
   /** Kontrak tahun jamak: nilai estimasi tahun ini; bila ada, estimasi memakai nilai ini dikurangi tagihan tahun ini. */
   billed?: number; year_value?: number | null;
+  /** Kontrak TA sebelumnya yang hanya ditagih sisanya di TA ini: sisa nilai diperkirakan dibayar bulan berikut, tanpa lanjutan. */
+  tunggakan?: boolean;
   /** Jenis project (lihat contractProject), untuk daftar kontrak. */
   project?: string;
   /** KPBU SATRIA: AP sebulan dengan kurs perkiraan PPK (apMonthly) dan sisa BHP Frekuensi tahun ini (BHP setahun − pass-through yang sudah ditagih). */
@@ -151,9 +163,9 @@ export function buildReport(i: ReportInput): PpkReport {
     const l = byId.get(p.budget_line_id);
     const paid = splitMonths(p.from, p.to, p.paid); const proses = splitMonths(p.from, p.to, p.amount - p.paid);
     paid.forEach(([m, v], k) => {
-      const n = idx(m); if (n < 0) return;
+      const n = idx(taMonth(m, i.year)); if (n < 0) return;
       if (l) { l.months[n].paid += v; l.months[n].proses += proses[k][1]; }
-      if (p.contract_id) { const cm = contractMonths.get(p.contract_id) ?? {}; cm[m] = (cm[m] ?? 0) + v + proses[k][1]; contractMonths.set(p.contract_id, cm); }
+      if (p.contract_id && idx(m) >= 0) { const cm = contractMonths.get(p.contract_id) ?? {}; cm[m] = (cm[m] ?? 0) + v + proses[k][1]; contractMonths.set(p.contract_id, cm); }
     });
   }
   for (const p of i.plans) { const l = byId.get(p.budget_line_id); const k = idx(p.month); if (l && k >= 0) l.months[k].plan += p.amount; }
@@ -177,12 +189,15 @@ export function buildReport(i: ReportInput): PpkReport {
 
   // Estimasi per kontrak, dibebankan ke program kontrak (bukan ke baris DIPA/Saldo Kas: pembagian itu ditentukan saat tagihan datang).
   const lanjutan: PpkReport['lanjutan'] = []; const partial: PpkReport['partial'] = [];
-  for (const raw of i.contracts.filter((x) => x.status === 'aktif')) {
+  for (const raw of i.contracts.filter((x) => x.status === 'aktif' || x.tunggakan)) {
     const program = i.contractLines.filter((x) => x.contract_id === raw.id).map((x) => byId.get(x.budget_line_id)?.program).find((x) => x !== undefined) ?? '';
     const sched = Object.fromEntries(i.schedules.filter((s) => s.contract_id === raw.id).map((s) => [s.month, s.planned_amount]));
     const billed = contractMonths.get(raw.id);
     let est: Array<{ month: string; amount: number; lanjutan: boolean }>;
-    if (raw.ap) {
+    if (raw.tunggakan) {
+      const next = nextMonth(i.cutoff);
+      est = raw.sisa_kontrak > 0 ? [{ month: next > yearEnd ? yearEnd : next, amount: raw.sisa_kontrak, lanjutan: false }] : [];
+    } else if (raw.ap) {
       est = apEstimate(raw.ap, billed, raw.start_date.slice(0, 7), raw.effective_end.slice(0, 7), i.cutoff, yearEnd);
     } else if (billed && Object.values(billed).some((v) => v > 0)) {
       est = continueEstimate(billed, sched, raw.effective_end.slice(0, 7), yearEnd);
@@ -201,6 +216,7 @@ export function buildReport(i: ReportInput): PpkReport {
       if (e.month > until) continue;
       t.months[k].estimate += e.amount; t.estimate += e.amount; if (e.lanjutan) t.lanjutan += e.amount;
     }
+    if (raw.tunggakan) continue;
     // Biaya sebulan: tagihan bulan terakhir, selain itu estimasi pertama (jadwal atau sisa kontrak dibagi rata).
     const lastBilled = billed && Object.keys(billed).filter((m) => billed[m] > 0).sort().pop();
     const perBulan = lastBilled ? (sched[nextMonth(lastBilled)] ?? billed![lastBilled]) : est[0]?.amount ?? 0;
@@ -237,7 +253,7 @@ export function buildReport(i: ReportInput): PpkReport {
     total: finish(total, [...running.values()].reduce((a, b) => a + b, 0), [...lastEnd.values()].sort().pop()),
     partial: partial.sort((a, b) => a.program.localeCompare(b.program) || a.effective_end.localeCompare(b.effective_end)),
     bills: { draft: drafts.length, draft_amount: drafts.reduce((a, b) => a + b.total, 0), unpaid: unpaid.length, unpaid_amount: unpaid.reduce((a, b) => a + b.total - b.paid, 0) },
-    ending: i.contracts.filter((c) => c.status === 'aktif' && c.effective_end.slice(0, 7) <= soon).sort((a, b) => a.effective_end.localeCompare(b.effective_end))
+    ending: i.contracts.filter((c) => c.status === 'aktif' && !c.tunggakan && c.effective_end.slice(0, 7) <= soon).sort((a, b) => a.effective_end.localeCompare(b.effective_end))
       .map(({ id, contract_number, project = '', vendor_name, effective_end, sisa_kontrak }) => ({ id, contract_number, project, vendor_name, effective_end, sisa_kontrak })),
     lanjutan: lanjutan.sort((a, b) => a.program.localeCompare(b.program) || a.contract_number.localeCompare(b.contract_number))
   };

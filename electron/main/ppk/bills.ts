@@ -2,21 +2,24 @@ import { randomUUID } from 'node:crypto';
 import type { Actor } from '@shared/numbering';
 import { formatRupiah } from '@shared/ppk/money';
 import { proposeTax } from '@shared/ppk/tax';
-import { budgetLabel, type Warned } from '@shared/ppk/budget';
+import { budgetLabel, strictYear, type Warned } from '@shared/ppk/budget';
 import { sppFromNotes } from '@shared/ppk/import';
 import { PAYMENT_CHANNELS, type Bill, type BulkPayRow, type BillDetail, type BillFilter, type BillFundingView, type BillInput, type BillStatus, type PaymentInput, type PaymentRow, type PaymentView } from '@shared/ppk/bills';
 import type { PpkStore } from './store';
 import { PpkError, ppkAudit, requirePpk } from './access';
+import { contractInYear } from './contracts';
 import { constraintError, date, rupiah, text } from './validate';
 
 const now = () => new Date().toISOString();
 const PAID = `COALESCE((SELECT SUM(py.amount) FROM ppk_payments py JOIN ppk_bill_funding bf ON bf.id = py.bill_funding_id
   WHERE bf.bill_id = b.id AND py.voided_at IS NULL), 0)`;
+/** TA tagihan = TA baris anggaran sumber dananya (kontrak tahun jamak bisa punya tagihan di beberapa TA). */
+const BILL_TA = `COALESCE((SELECT MIN(tl.fiscal_year_id) FROM ppk_bill_funding tf JOIN ppk_budget_lines tl ON tl.id = tf.budget_line_id WHERE tf.bill_id = b.id), c.fiscal_year_id)`;
 /** Total, bersih, dan terbayar dihitung query; pajak disimpan karena mengikuti faktur. */
 const SELECT = `SELECT b.*, c.contract_number, v.name AS vendor_name, fy.year, o.name AS official_name,
   b.amount + b.pass_through AS total, b.amount + b.pass_through - b.ppn - b.pph23 - b.deduction AS net, ${PAID} AS paid
   FROM ppk_bills b JOIN ppk_contracts c ON c.id = b.contract_id JOIN ppk_vendors v ON v.id = c.vendor_id
-  JOIN ppk_fiscal_years fy ON fy.id = c.fiscal_year_id LEFT JOIN ppk_officials o ON o.id = b.official_id`;
+  JOIN ppk_fiscal_years fy ON fy.id = ${BILL_TA} LEFT JOIN ppk_officials o ON o.id = b.official_id`;
 
 async function load(s: PpkStore, id: string): Promise<Bill> {
   const b = await s.get<Bill>(`${SELECT} WHERE b.id = ?`, [id]);
@@ -27,7 +30,7 @@ async function load(s: PpkStore, id: string): Promise<Bill> {
 export async function listBills(s: PpkStore, actor: Actor, f: BillFilter = {}): Promise<Bill[]> {
   await requirePpk(s, actor, 'read');
   const w: string[] = []; const p: string[] = [];
-  if (f.fiscal_year_id) { w.push('c.fiscal_year_id = ?'); p.push(f.fiscal_year_id); }
+  if (f.fiscal_year_id) { w.push('fy.id = ?'); p.push(f.fiscal_year_id); }
   if (f.contract_id) { w.push('b.contract_id = ?'); p.push(f.contract_id); }
   if (f.status && f.status !== 'semua') { w.push('b.status = ?'); p.push(f.status); }
   if (f.search?.trim()) {
@@ -35,7 +38,7 @@ export async function listBills(s: PpkStore, actor: Actor, f: BillFilter = {}): 
     w.push(`(lower(b.bill_number) LIKE ? ESCAPE '\\' OR lower(c.contract_number) LIKE ? ESCAPE '\\' OR lower(v.name) LIKE ? ESCAPE '\\')`); p.push(q, q, q);
   }
   // shortcut: daftar dibatasi 5000 tagihan per filter tanpa paging, tambah paging bila satu TA melebihi itu.
-  return s.all<Bill>(`${SELECT} ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY b.service_month DESC, v.name, b.bill_date DESC LIMIT 5000`, p);
+  return s.all<Bill>(`${SELECT} ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY b.service_month DESC, v.name, b.bill_date DESC, b.bill_number LIMIT 5000`, p);
 }
 
 export async function getBill(s: PpkStore, actor: Actor, id: string): Promise<BillDetail> {
@@ -60,7 +63,7 @@ export async function listPayments(s: PpkStore, actor: Actor, fiscal_year_id: st
     JOIN ppk_contracts c ON c.id = b.contract_id JOIN ppk_vendors v ON v.id = c.vendor_id
     JOIN ppk_budget_lines bl ON bl.id = bf.budget_line_id JOIN ppk_budget_accounts ba ON ba.id = bl.budget_account_id
     JOIN ppk_funding_sources fs ON fs.id = bl.funding_source_id
-    WHERE c.fiscal_year_id = ? ORDER BY py.payment_date DESC, py.created_at DESC LIMIT 20000`, [fiscal_year_id]);
+    WHERE bl.fiscal_year_id = ? ORDER BY py.payment_date DESC, py.created_at DESC LIMIT 20000`, [fiscal_year_id]);
 }
 
 function clean(i: BillInput) {
@@ -111,15 +114,17 @@ async function tax(t: PpkStore, c: ReturnType<typeof clean>, warnings: string[])
 
 /** Cek kontrak, sisa kontrak, dan baris anggaran; isi peringatan pagu. Dipanggil di dalam transaksi. */
 async function checkBill(t: PpkStore, c: ReturnType<typeof clean>, billId: string | null, warnings: string[]) {
-  const k = await t.get<{ status: string; fiscal_year_id: string; latest: number }>(`SELECT c.status, c.fiscal_year_id,
-    c.initial_value + COALESCE((SELECT SUM(a.value_change) FROM ppk_contract_addendums a WHERE a.contract_id = c.id AND a.voided_at IS NULL), 0) AS latest
-    FROM ppk_contracts c WHERE c.id = ?`, [c.r.contract_id]);
-  if (!k) throw new PpkError('INVALID', 'Kontrak tidak ditemukan.');
+  const ta = (await t.get<{ id: string }>('SELECT fiscal_year_id AS id FROM ppk_budget_lines WHERE id = ?', [c.funding[0].budget_line_id]))?.id;
+  if (!ta) throw new PpkError('INVALID', 'Baris anggaran tidak ditemukan.');
+  if (!(await t.get('SELECT 1 FROM ppk_contracts WHERE id = ?', [c.r.contract_id]))) throw new PpkError('INVALID', 'Kontrak tidak ditemukan.');
+  const k = await contractInYear(t, c.r.contract_id, ta);
+  if (!k) throw new PpkError('INVALID', 'Baris anggaran sumber dana bukan tahun anggaran kontrak. Lanjutkan kontrak ke tahun anggaran itu dulu.');
+  const strict = strictYear(k.ta_year);
   if (k.status !== 'aktif' && k.status !== 'selesai') throw new PpkError('INVALID', 'Tagihan hanya untuk kontrak berstatus Aktif atau Selesai.');
-  const billed = (await t.get<{ n: number }>(`SELECT COALESCE(SUM(amount + pass_through), 0) AS n FROM ppk_bills WHERE contract_id = ? AND status <> 'dibatalkan' AND id <> ?`,
-    [c.r.contract_id, billId ?? '']))!.n;
-  if (billed + c.total > k.latest)
-    throw new PpkError('INVALID', `Tagihan ${formatRupiah(c.total)} melebihi sisa kontrak ${formatRupiah(k.latest - billed)}. Catat addendum dulu bila nilai kontrak bertambah.`);
+  const billed = Number((await t.get<{ n: number }>(`SELECT COALESCE(SUM(b.amount + b.pass_through), 0) AS n FROM ppk_bills b JOIN ppk_contracts c ON c.id = b.contract_id
+    WHERE b.contract_id = ? AND b.status <> 'dibatalkan' AND b.id <> ? AND ${BILL_TA} = ?`, [c.r.contract_id, billId ?? '', ta]))!.n);
+  if (billed + c.total > k.ta_value)
+    throw new PpkError('INVALID', `Tagihan ${formatRupiah(c.total)} melebihi sisa kontrak ${formatRupiah(k.ta_value - billed)}. Catat addendum dulu bila nilai kontrak bertambah.`);
   for (const f of c.funding) {
     const bl = await t.get<{ fiscal_year_id: string; is_active: number; mak: string; output_detail: string; source_code: string; kind: string; pagu: number; used: number }>(
       `SELECT bl.fiscal_year_id, bl.is_active, ba.code AS mak, bl.output_detail, fs.code AS source_code, bl.kind,
@@ -129,9 +134,17 @@ async function checkBill(t: PpkStore, c: ReturnType<typeof clean>, billId: strin
        FROM ppk_budget_lines bl JOIN ppk_budget_accounts ba ON ba.id = bl.budget_account_id JOIN ppk_funding_sources fs ON fs.id = bl.funding_source_id WHERE bl.id = ?`,
       [billId ?? '', f.budget_line_id]);
     if (!bl) throw new PpkError('INVALID', 'Baris anggaran tidak ditemukan.');
-    if (bl.fiscal_year_id !== k.fiscal_year_id) throw new PpkError('INVALID', `Baris anggaran ${budgetLabel(bl)} bukan tahun anggaran kontrak.`);
+    if (bl.fiscal_year_id !== ta) throw new PpkError('INVALID', `Baris anggaran ${budgetLabel(bl)} bukan tahun anggaran kontrak.`);
     if (!bl.is_active) throw new PpkError('INVALID', `Baris anggaran ${budgetLabel(bl)} tidak aktif.`);
-    if (bl.used + f.amount > bl.pagu) warnings.push(`Realisasi ${budgetLabel(bl)} menjadi ${formatRupiah(bl.used + f.amount)}, melebihi pagu terakhir ${formatRupiah(bl.pagu)}.`);
+    if (strict) {
+      // Sumber dana mengikuti kontrak: hanya baris pembebanannya, maksimal sisa porsi tiap baris.
+      const share = await t.get<{ amount: number }>('SELECT amount FROM ppk_contract_funding_allocations WHERE contract_id = ? AND budget_line_id = ?', [c.r.contract_id, f.budget_line_id]);
+      if (!share) throw new PpkError('INVALID', `${budgetLabel(bl)} bukan sumber pagu kontrak ini. Ubah pembebanan kontrak dulu.`);
+      const used = Number((await t.get<{ n: number }>(`SELECT COALESCE(SUM(bf.amount), 0) AS n FROM ppk_bill_funding bf JOIN ppk_bills x ON x.id = bf.bill_id
+        WHERE x.contract_id = ? AND bf.budget_line_id = ? AND x.status <> 'dibatalkan' AND x.id <> ?`, [c.r.contract_id, f.budget_line_id, billId ?? '']))!.n);
+      if (used + f.amount > share.amount) throw new PpkError('INVALID', `Nilai dari ${budgetLabel(bl)} melebihi sisa porsi kontrak ${formatRupiah(share.amount - used)}.`);
+    }
+    if (bl.used + f.amount > bl.pagu) warnings.push(`Realisasi ${budgetLabel(bl)} menjadi ${formatRupiah(bl.used + f.amount)}, melebihi pagu terakhir ${formatRupiah(bl.pagu)}.${strict ? ' Tagihan belum bisa diverifikasi sampai revisi pagu dicatat.' : ''}`);
   }
 }
 
@@ -172,6 +185,18 @@ export async function saveBill(s: PpkStore, actor: Actor, id: string | null, ver
   return { data: await load(s, billId), warnings };
 }
 
+/** Mulai TA 2027 tagihan terverifikasi tidak boleh melebihi pagu terakhir (mis. pagu direvisi turun setelah kontrak aktif). */
+async function assertPagu(t: PpkStore, billId: string) {
+  const rows = await t.all<{ year: number; mak: string; output_detail: string; source_code: string; kind: string; amount: number; pagu: number; used: number }>(
+    `SELECT fy.year, ba.code AS mak, bl.output_detail, fs.code AS source_code, bl.kind, bf.amount,
+      (SELECT bv.amount FROM ppk_budget_versions bv WHERE bv.budget_line_id = bl.id ORDER BY bv.version_no DESC LIMIT 1) AS pagu,
+      COALESCE((SELECT SUM(o.amount) FROM ppk_bill_funding o JOIN ppk_bills x ON x.id = o.bill_id WHERE o.budget_line_id = bl.id AND x.status = 'diverifikasi' AND x.id <> bf.bill_id), 0) AS used
+     FROM ppk_bill_funding bf JOIN ppk_budget_lines bl ON bl.id = bf.budget_line_id JOIN ppk_fiscal_years fy ON fy.id = bl.fiscal_year_id
+     JOIN ppk_budget_accounts ba ON ba.id = bl.budget_account_id JOIN ppk_funding_sources fs ON fs.id = bl.funding_source_id WHERE bf.bill_id = ?`, [billId]);
+  for (const r of rows) if (strictYear(r.year) && Number(r.used) + r.amount > r.pagu)
+    throw new PpkError('INVALID', `Pagu ${budgetLabel(r)} kurang ${formatRupiah(Number(r.used) + r.amount - r.pagu)}. Tagihan tetap draf sampai revisi pagu dicatat.`);
+}
+
 export async function setBillStatus(s: PpkStore, actor: Actor, id: string, status: Exclude<BillStatus, 'draft'>, reason: string): Promise<Bill> {
   await s.tx(async (t) => {
     await requirePpk(t, actor, 'write');
@@ -185,6 +210,7 @@ export async function setBillStatus(s: PpkStore, actor: Actor, id: string, statu
       if (paid) throw new PpkError('INVALID', 'Tagihan sudah dibayar. Batalkan pembayarannya dulu bila memang salah catat.');
     }
     if (status === 'diverifikasi' && !(await t.get('SELECT 1 FROM ppk_bill_funding WHERE bill_id = ?', [id]))) throw new PpkError('INVALID', 'Tagihan belum dibagi ke sumber dana.');
+    if (status === 'diverifikasi') await assertPagu(t, id);
     await t.run('UPDATE ppk_bills SET status = ?, cancel_reason = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?', [status, why, actor.name, now(), id]);
     await ppkAudit(t, actor, `bill.${status}`, 'ppk_bills', id, { before: b.status, after: status, reason: why });
   });
@@ -243,7 +269,7 @@ export async function payVerifiedBills(s: PpkStore, actor: Actor, fiscal_year_id
       `SELECT bf.id, bf.amount, fs.payment_channel, b.id AS bill_id, b.bill_number, b.notes, b.service_month, c.contract_number, v.name AS vendor_name
        FROM ppk_bill_funding bf JOIN ppk_bills b ON b.id = bf.bill_id JOIN ppk_contracts c ON c.id = b.contract_id JOIN ppk_vendors v ON v.id = c.vendor_id
        JOIN ppk_budget_lines bl ON bl.id = bf.budget_line_id JOIN ppk_funding_sources fs ON fs.id = bl.funding_source_id
-       WHERE c.fiscal_year_id = ? AND b.status = 'diverifikasi'
+       WHERE bl.fiscal_year_id = ? AND b.status = 'diverifikasi'
          AND NOT EXISTS (SELECT 1 FROM ppk_payments py WHERE py.bill_funding_id = bf.id AND py.voided_at IS NULL)
        ORDER BY b.service_month, c.contract_number, b.bill_number`, [fiscal_year_id]);
     const byBill = new Map<string, BulkPayRow>();

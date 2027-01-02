@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dashboardYear, programProgress } from '@shared/dashboard';
+import { programProgress } from '@shared/dashboard';
 
 const line = (description: string, pagu_terakhir: number, billed: number, year = 2026, is_active = 1) => ({ year, is_active, output_detail: description, description: 'Impor rekap.xlsx', activity_name: 'Kegiatan', pagu_terakhir, billed });
 
@@ -13,10 +13,5 @@ describe('dashboard', () => {
   });
   it('pagu nol tidak membagi dengan nol', () => {
     expect(programProgress([line('X', 0, 10)], 2026).programs[0].pct).toBe(0);
-  });
-  it('memilih tahun dengan data', () => {
-    expect(dashboardYear([{ year: 2025 }], 2026)).toBe(2025);
-    expect(dashboardYear([{ year: 2026 }, { year: 2025 }], 2026)).toBe(2026);
-    expect(dashboardYear([], 2026)).toBe(2026);
   });
 });

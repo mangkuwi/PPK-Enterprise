@@ -13,9 +13,9 @@ export async function sp2dReport(s: PpkStore, actor: Actor, fiscal_year_id: stri
   await requirePpk(s, actor, 'read');
   const records = await s.all<Sp2dRecord>('SELECT * FROM ppk_sp2d_records WHERE fiscal_year_id = ? ORDER BY sp2d_date, sp2d_number', [fiscal_year_id]);
   const payments = await s.all<AppSp2dPayment>(`SELECT py.reference_number, py.payment_date, py.amount, b.bill_number, c.contract_number, v.name AS vendor_name
-    FROM ppk_payments py JOIN ppk_bill_funding bf ON bf.id = py.bill_funding_id JOIN ppk_bills b ON b.id = bf.bill_id
+    FROM ppk_payments py JOIN ppk_bill_funding bf ON bf.id = py.bill_funding_id JOIN ppk_budget_lines bl ON bl.id = bf.budget_line_id JOIN ppk_bills b ON b.id = bf.bill_id
     JOIN ppk_contracts c ON c.id = b.contract_id JOIN ppk_vendors v ON v.id = c.vendor_id
-    WHERE c.fiscal_year_id = ? AND py.channel = 'SAKTI' AND py.voided_at IS NULL`, [fiscal_year_id]);
+    WHERE bl.fiscal_year_id = ? AND py.channel = 'SAKTI' AND py.voided_at IS NULL`, [fiscal_year_id]);
   return { records, rows: reconcile(records, payments) };
 }
 

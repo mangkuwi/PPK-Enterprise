@@ -3,11 +3,6 @@ export interface ProgramProgress { name: string; pagu: number; billed: number; p
 
 type Line = { year: number; is_active: number; output_detail: string; description: string; activity_name: string; pagu_terakhir: number; billed: number };
 
-/** Tahun anggaran yang ditampilkan: tahun berjalan bila ada datanya, selain itu tahun terakhir yang ada. */
-export function dashboardYear(lines: Array<Pick<Line, 'year'>>, current: number): number {
-  return lines.some((l) => l.year === current) || !lines.length ? current : Math.max(...lines.map((l) => l.year));
-}
-
 /** Realisasi (tagihan tercatat) terhadap pagu terakhir, dikelompokkan per detail output (paket/program), lalu uraian. */
 export function programProgress(lines: Line[], year: number): { programs: ProgramProgress[]; total: ProgramProgress } {
   const map = new Map<string, ProgramProgress>();
