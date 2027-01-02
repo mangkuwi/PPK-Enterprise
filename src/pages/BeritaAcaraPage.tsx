@@ -7,6 +7,8 @@ import { Badge, Card, Empty, PageHeader, STATUS_LABEL, STATUS_TONE } from '@/com
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/form';
 import { errMsg, useFeedback } from '@/components/ui/feedback';
+import { OtherYears, YearSelect, useYear, yearNow } from '@/features/year/useYear';
+import { splitYear } from '@shared/yearFilter';
 import { useAsync, useDebounced } from '@/hooks/useAsync';
 import { useSettings } from '@/hooks/useSettings';
 import { useActor } from '@/features/numbering/NumberingContext';
@@ -18,7 +20,7 @@ import { renderPages } from '@/features/importer/ReportDialog';
 import { jakartaToday, formatDateID } from '@shared/date';
 import { sameForm } from '@shared/invitation';
 import {
-  KATEGORI_LABEL, context, daysInMonth, emptyBa, fillText, hargaPerHariTeks, pembayaran, periodeDari, periodeLabel, ppkCell, rupiah, totalTabel, validateBa, withKategori, emptyRujukan, type Rujukan,
+  KATEGORI_LABEL, context, daysInMonth, emptyBa, fillText, hargaPerHariTeks, pembayaran, periodeDari, periodeLabel, ppkCell, rupiah, totalTabel, skBedaTahun, validateBa, withKategori, emptyRujukan, type Rujukan,
   type BaDetail, type BaForm, type BaKategori, type SlaRow, type SlaTabel, type TtdCell
 } from '@shared/beritaAcara';
 import { terapkanExcel, terapkanUndangan, type Pesan, type UndanganBa } from '@shared/baOtomatis';
@@ -31,20 +33,22 @@ export default function BeritaAcaraPage() {
 
 function BaList() {
   const list = useAsync(() => api.beritaAcara.list(), []);
+  const [year, setYear] = useYear();
+  const { shown, others } = splitYear(list.data ?? [], year, (r) => r.tanggal, (r) => !!r.menunggu);
   return (
     <Page>
       <PageHeader title="Berita Acara" subtitle="Berita acara berkop KOMDIGI/BAKTI: BA Verifikasi Rutin dan Retro, tabel SLA, dan kolom tanda tangan."
-        actions={<Button asChild><Link to="/berita-acara/baru"><Plus size={16} />Buat Berita Acara</Link></Button>} />
+        actions={<><YearSelect value={year} onChange={(y) => y && setYear(y)} /><Button asChild><Link to="/berita-acara/baru"><Plus size={16} />Buat Berita Acara</Link></Button></>} />
       {list.error && <Empty>{list.error}</Empty>}
-      {list.data && !list.data.length && <Empty>Belum ada berita acara. Klik "Buat Berita Acara".</Empty>}
-      {!!list.data?.length && (
+      {list.data && !shown.length && <Empty>Belum ada berita acara tahun {year}. Klik "Buat Berita Acara".</Empty>}
+      {!!shown.length && (
         <Card className="overflow-auto">
           <table className="w-full text-sm max-sm:!min-w-0">
             <thead className="bg-slate-50 text-xs text-slate-600"><tr>
               <th className="px-3 py-2 text-left">Berita acara</th><th className="hidden px-3 py-2 text-left sm:table-cell">Tanggal</th>
               <th className="hidden px-3 py-2 text-left sm:table-cell">Nomor</th><th className="px-3 py-2 text-left">Status</th>
             </tr></thead>
-            <tbody>{list.data.map((r) => (
+            <tbody>{shown.map((r) => (
               <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50">
                 <td className="px-3 py-2"><Link className="font-medium text-navy-800 hover:underline" to={`/berita-acara/${r.id}`}>{r.judul}</Link>
                   {r.menunggu && <Badge tone="amber" className="ml-2">Menunggu persetujuan Anda</Badge>}
@@ -57,6 +61,7 @@ function BaList() {
           </table>
         </Card>
       )}
+      <OtherYears others={others} label="berita acara" onPick={setYear} />
     </Page>
   );
 }
@@ -118,7 +123,7 @@ function Workspace({ id }: { id: string | null }) {
 
   const registers = useAsync(() => api.numbering.registers(), []);
   const regId = registers.data?.find((r) => r.code === 'BERITA_ACARA')?.id;
-  const available = useAsync(() => (regId ? api.numbering.available({ register_id: regId, limit: 500, include_manual: true }).then((r) => r.reverse()) : Promise.resolve([])), [regId]);
+  const available = useAsync(() => (regId ? api.numbering.available({ register_id: regId, limit: 500, include_manual: true, date_from: `${yearNow() - 1}-01-01` }).then((r) => r.reverse()) : Promise.resolve([])), [regId]);
   const others = useAsync(() => api.beritaAcara.list(), []);
   const vendors = useAsync(() => api.ppk.vendors.list({ status: 'aktif' }).catch(() => []), []);
 
@@ -157,7 +162,7 @@ function Workspace({ id }: { id: string | null }) {
   const dirty = unsaved;
   const current = detail?.number;
   const numberChoices = [...(current && current.status !== 'available' ? [current] : []), ...(available.data ?? []).filter((n) => n.id !== current?.id)];
-  const ctx = context(f);
+  const ctx = context(f); const beda = skBedaTahun(f);
   const rj = { ...emptyRujukan(), ...f.rujukan };
   const setRj = (p: Partial<Rujukan>) => set({ rujukan: { ...rj, ...p } });
 
@@ -288,7 +293,7 @@ function Workspace({ id }: { id: string | null }) {
               <div className="flex gap-2">
                 <Select value={numberId ?? ''} onChange={(e) => setNumberId(e.target.value || null)} disabled={current?.status === 'issued' && current.source !== 'manual'}>
                   <option value="">— belum dipilih —</option>
-                  {numberChoices.map((n) => <option key={n.id} value={n.id}>{n.number_text} · {formatDateID(n.number_date)}{n.status === 'issued' && n.id !== current?.id ? ' (dicatat manual)' : ''}{n.id === current?.id ? ' (dipakai BA ini)' : ''}</option>)}
+                  {[...new Set(numberChoices.map((n) => n.number_date.slice(0, 4)))].map((y) => <optgroup key={y} label={`Tahun ${y}`}>{numberChoices.filter((n) => n.number_date.startsWith(y)).map((n) => <option key={n.id} value={n.id}>{n.number_text} · {formatDateID(n.number_date)}{n.status === 'issued' && n.id !== current?.id ? ' (dicatat manual)' : ''}{n.id === current?.id ? ' (dipakai BA ini)' : ''}</option>)}</optgroup>)}
                 </Select>
                 <Button type="button" variant="outline" size="icon" title="Muat ulang daftar nomor" aria-label="Muat ulang daftar nomor" onClick={available.reload}><RefreshCw size={14} /></Button>
               </div>
@@ -325,6 +330,7 @@ function Workspace({ id }: { id: string | null }) {
                 <p className="text-xs text-slate-500">Teks baku sesuai kategori, sudah terisi dari tab A dan surat rujukan. Bagian <mark className="rounded bg-amber-100 px-0.5 text-amber-800">berwarna</mark> belum lengkap. Tekan &quot;Ubah teks&quot; hanya bila kalimatnya perlu diganti.</p></div>
               <TextBlock label="Judul" ctx={ctx} value={lines(f.judul)} onChange={(v) => set({ judul: v.join('\n') })} hint="Satu baris judul per baris." />
               <TextBlock label="Kalimat pembuka" ctx={ctx} value={[f.pembuka]} onChange={(v) => set({ pembuka: v.join(' ') })} />
+              {beda && <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">Pekerjaan tahun {beda.kerja}, tetapi bagian Dasar masih memakai Surat Keputusan KPA Tahun Anggaran {beda.sk}. Ganti nomor dan tanggalnya lewat &quot;Ubah teks&quot; bila SK {beda.kerja} sudah terbit.</p>}
               <TextBlock label="I. Dasar" ctx={ctx} list value={f.dasar} onChange={(dasar) => set({ dasar })} />
               <TextBlock label="II. Objek verifikasi" ctx={ctx} list value={f.objek} onChange={(objek) => set({ objek })} />
               <TextBlock label="III. Pembahasan" ctx={ctx} list value={f.pembahasan} onChange={(pembahasan) => set({ pembahasan })} />

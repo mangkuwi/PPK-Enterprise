@@ -11,6 +11,7 @@ import { usePpkAccess } from '@/features/ppk/usePpkAccess';
 import { PpkGate } from '@/features/ppk/PpkGate';
 import { RupiahInput, rp } from '@/features/ppk/inputs';
 import { api } from '@/services/api';
+import { jakartaToday } from '@shared/date';
 import type { BankSignature, Specimen } from '@shared/invitation';
 import { emptyData, slaWajar, terapkanBa, verifFormHtml, type BaRead, type VerifData, type VerifForm } from '@shared/ppk/verifForm';
 
@@ -141,8 +142,8 @@ export default function VerifFormPage() {
             <Field label="Nama periode" required><Input value={cur.nama} disabled={!edit} onChange={(e) => { setCur({ ...cur, nama: e.target.value }); setDirty(true); }} /></Field>
             <Field label="Tanggal Form Penerimaan (Reviu)"><Input type="date" disabled={!edit} value={cur.data.tanggal_penerimaan ?? ''} onChange={(e) => change((d) => ({ ...d, tanggal_penerimaan: e.target.value || null }))} /></Field>
             <Field label="Tanggal Form Persetujuan" hint="Kosong = sama dengan tanggal penerimaan."><Input type="date" disabled={!edit} value={cur.data.tanggal_persetujuan ?? ''} onChange={(e) => change((d) => ({ ...d, tanggal_persetujuan: e.target.value || null }))} /></Field>
-            <Field label="Ubah periode form yang dicentang" hint='Contoh: "1-10 Desember 2026".'>
-              <div className="flex gap-2"><Input value={periodeSemua} disabled={!edit} onChange={(e) => setPeriodeSemua(e.target.value)} placeholder="1-10 Desember 2026" />
+            <Field label="Ubah periode form yang dicentang" hint={`Contoh: "1-10 Desember ${jakartaToday().slice(0, 4)}".`}>
+              <div className="flex gap-2"><Input value={periodeSemua} disabled={!edit} onChange={(e) => setPeriodeSemua(e.target.value)} placeholder={`1-10 Desember ${jakartaToday().slice(0, 4)}`} />
                 <Button variant="outline" disabled={!edit || !periodeSemua.trim() || !pilih.size} onClick={() => change((d) => ({ ...d, forms: d.forms.map((f) => (pilih.has(f.id) ? { ...f, periode: periodeSemua.trim() } : f)) }))}>Terapkan</Button></div>
             </Field>
           </Card>
@@ -228,7 +229,7 @@ function FormDialog({ form, onClose, onSave }: { form: VerifForm; onClose: () =>
           <Field label="Judul (baris ke-3 form)" required><Input value={f.judul} onChange={(e) => setF({ ...f, judul: e.target.value })} placeholder="PEKERJAAN IP TRANSIT H58" /></Field>
           <Field label="Pekerjaan (di kalimat pembuka)"><Input value={f.pekerjaan} onChange={(e) => setF({ ...f, pekerjaan: e.target.value })} placeholder="IP Transit" /></Field>
           <Field label="Nama penyedia" required><Input value={f.penyedia} onChange={(e) => setF({ ...f, penyedia: e.target.value })} /></Field>
-          <Field label="Periode"><Input value={f.periode} onChange={(e) => setF({ ...f, periode: e.target.value })} placeholder="1-10 Desember 2026" /></Field>
+          <Field label="Periode"><Input value={f.periode} onChange={(e) => setF({ ...f, periode: e.target.value })} placeholder={`1-10 Desember ${jakartaToday().slice(0, 4)}`} /></Field>
           <Field label="Nomor surat permohonan penyedia"><Input value={f.nomor_surat} onChange={(e) => setF({ ...f, nomor_surat: e.target.value })} /></Field>
           <Field label="Tanggal surat"><Input type="date" value={f.tanggal_surat ?? ''} onChange={(e) => setF({ ...f, tanggal_surat: e.target.value || null })} /></Field>
         </div>

@@ -78,7 +78,7 @@ export function registerNumberingHandlers() {
   handle('numbering:setPin', z.object({ id: S.id, pin: z.string().max(64).nullable() }), ({ id, pin }) => { setPin(db(), actor(), id, pin); return true; });
 
   // ----- register & konfigurasi -----
-  handle('numbering:summary', z.object({ year }), ({ year: y }) => summaries(db(), y));
+  handle('numbering:summary', z.object({ year, all_years: z.boolean().optional() }), ({ year: y, all_years }) => summaries(db(), y, all_years));
   handle('numbering:registers', S.empty, () => listRegisters(db()));
   handle('numbering:updateRegister', z.object({
     id: S.id, reason: z.string().max(300).optional(),

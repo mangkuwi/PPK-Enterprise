@@ -1,12 +1,20 @@
 /**
- * Standar Biaya Masukan TA 2026 (PMK 32 Tahun 2025) untuk perjalanan dinas dalam negeri: uang harian (28.1), penginapan (30),
+ * Standar Biaya Masukan TA 2026 dan TA 2027 untuk perjalanan dinas dalam negeri. Nomor lampiran di bawah = PMK 32/2025 (TA 2026).
+ * TA 2027 (PMK 54/2026, besaran di KMK 296/2026) angkanya sama semua; dicocokkan per angka 2027-01-02, lihat tests/fixtures/sbm2027.ts.
+ * Bila suatu tahun tarifnya berubah, jadikan T, UANG_RAPAT, dan SEKITAR per tahun. Isi: uang harian (28.1), penginapan (30),
  * taksi dari/ke terminal/bandara (Lampiran II no. 16), transportasi Jakarta ke kab/kota sekitar (Lampiran II no. 2).
  * Hasil hitung hanya usulan isian; staf tetap bisa mengubahnya sebelum menyimpan.
  */
-export const SBM_TAHUN = 2026;
+const SBM_DASAR: Record<number, string> = { 2026: 'PMK 32/2025', 2027: 'KMK 296/2026' };
+/** Dasar tarif menurut tahun berangkat, mis. "SBM 2027, KMK 296/2026". Tahun yang belum ada tarifnya memakai yang terdekat dan ditandai. */
+export function dasarSbm(tglBerangkat: string): string {
+  const y = Number(tglBerangkat.slice(0, 4)) || 2027;
+  const pakai = Math.min(2027, Math.max(2026, y));
+  return `SBM ${pakai}, ${SBM_DASAR[pakai]}${pakai === y ? '' : `; tarif ${y} belum ada di aplikasi`}`;
+}
 
 // [provinsi, harian luar kota, dalam kota > 8 jam, diklat, hotel Eselon I, Eselon II, Eselon III/Gol IV, Eselon IV/Gol III-I, taksi per kali]
-// shortcut: taksi Papua Barat Daya/Tengah/Selatan/Pegunungan tidak terbaca dari teks PMK (0 = isi manual); lengkapi bila ada salinan tabelnya.
+// shortcut: taksi Papua Barat Daya/Tengah/Selatan/Pegunungan tidak ada di tabel (0 = isi manual); TA 2027 juga tidak mencantumkannya.
 const T: Array<[string, number, number, number, number, number, number, number, number]> = [
   ['Aceh', 360000, 140000, 110000, 5109000, 3526000, 1578000, 770000, 123000],
   ['Sumatra Utara', 370000, 150000, 110000, 4960000, 2195000, 1188000, 699000, 278000],

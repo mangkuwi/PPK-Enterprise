@@ -369,8 +369,14 @@ describe('pencatatan manual & daftar', () => {
     const ba = s.find((x) => x.register.code === 'BERITA_ACARA')!;
     expect([ba.assigned, ba.available, ba.void, ba.year_total]).toEqual([1, 1, 0, 2]);
     expect(searchReferenceable(db, k.register_id, 'Kontrak X')).toHaveLength(1);
+    // Tahun baru mulai dari nol; nomor 2026 tetap ada dan hanya terhitung di 2026 atau semua tahun.
+    const ba27 = (all = false) => summaries(db, 2027, all).find((x) => x.register.code === 'BERITA_ACARA')!;
+    expect([ba27().total, ba27().available, ba27().assigned, ba27().year_last_number]).toEqual([0, 0, 0, null]);
+    const n26 = createManual(db, op, { register_id: k.register_id, number_date: '2026-03-04' }); const n27 = createManual(db, op, { register_id: k.register_id, number_date: '2027-03-04' });
+    expect([n27.number_text, n27.year]).toEqual([n26.number_text, 2027]); // nomor DDSS yang sama boleh dipakai lagi di tahun baru
+    expect([ba27(true).total, ba27(true).available, ba27(true).assigned]).toEqual([2, 1, 1]);
     mkDoc('d3');
     addRef(db, 'd3', k.id, 'NOMOR_KONTRAK');
-    expect(db.prepare('SELECT COUNT(*) n FROM number_records').get()).toEqual({ n: 3 });
+    expect(db.prepare('SELECT COUNT(*) n FROM number_records').get()).toEqual({ n: 5 });
   });
 });

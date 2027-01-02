@@ -8,7 +8,8 @@ import { setPpkRole } from '../electron/main/ppk/access';
 import { archiveSpt, listSpt, saveSpt, setSptCair } from '../electron/main/ppk/spt';
 import { parseSuratTugas, sptDays, sptRecap, sptTotal, stDateRange, type SptInput } from '@shared/ppk/spt';
 import type { Actor } from '@shared/numbering';
-import { hitungSbm, tebakJenis, tebakProvinsi } from '@shared/ppk/sbm';
+import { SBM_2027 } from './fixtures/sbm2027';
+import { dasarSbm, hitungSbm, PROVINSI, UANG_RAPAT, tebakJenis, tebakProvinsi } from '@shared/ppk/sbm';
 
 const base: SptInput = { nomor_st: 'ST-001/BAKTI/2026', tanggal_st: '2026-03-01', kode_kegiatan: '26PMSD0016', kegiatan: 'Monitoring BTS', lokasi: 'Kupang',
   tgl_berangkat: '2026-03-03', tgl_kembali: '2026-03-05', pegawai: 'Budi Santoso', uang_harian: 1_290_000, uang_rapat: 0, uang_penginapan: 2_400_000, uang_transport: 4_850_000, uang_lain: 0, catatan: '' };
@@ -142,5 +143,22 @@ describe('hitung otomatis SBM 2026 (PMK 32/2025)', () => {
     // Staf menambah 1 hari uang harian (mis. datang sehari lebih awal): 2 → 3 hari, uang dihitung ulang.
     expect(hitungSbm({ ...b, hari: 2, jenis: 'luar_kota', hari_harian: 3 })).toMatchObject({ uang_harian: 3 * 430000, malam: 1 });
     expect(hitungSbm({ ...b, jenis: 'rapat', hari_khusus: 3, malam: 1 })).toMatchObject({ uang_rapat: 3 * 130000, uang_penginapan: 735000 });
+  });
+  it('SBM TA 2027 (KMK 296/2026): semua angka aplikasi sama dengan salinan tabel 2027', () => {
+    expect(SBM_2027.map((r) => r[0])).toEqual(PROVINSI);
+    expect(UANG_RAPAT).toBe(130000); // KMK 296/2026 Lampiran I 29.2
+    for (const [provinsi, luar, dalam, diklat, e1, e2, e3, e4, taksi] of SBM_2027 as Array<[string, number, number, number, number, number, number, number, number]>) {
+      const h = (jenis: 'luar_kota' | 'dalam_kota' | 'diklat', hotel: 'e1' | 'e2' | 'e3' | 'e4', hari = 2) => hitungSbm({ provinsi, hari, jenis, hotel, lokasi: '' });
+      expect([provinsi, h('luar_kota', 'e1').uang_harian, h('dalam_kota', 'e1').uang_harian, h('diklat', 'e1').uang_rapat]).toEqual([provinsi, 2 * luar, 2 * dalam, diklat]);
+      expect([provinsi, ...(['e1', 'e2', 'e3', 'e4'] as const).map((g) => h('luar_kota', g).uang_penginapan)]).toEqual([provinsi, e1, e2, e3, e4]);
+      if (provinsi !== 'DKI Jakarta') expect([provinsi, h('luar_kota', 'e1').uang_lain]).toEqual([provinsi, 2 * 250000 + 2 * taksi]);
+    }
+    const jkt = (lokasi: string) => hitungSbm({ provinsi: 'Jawa Barat', hari: 1, jenis: 'luar_kota', hotel: 'e4', lokasi }).uang_transport / 2;
+    expect(['Kepulauan Seribu', 'Kabupaten Tangerang', 'Kota Tangerang Selatan', 'Kota Bogor', 'Depok', 'Bekasi'].map(jkt)).toEqual([386000, 279000, 258000, 270000, 248000, 256000]);
+  });
+  it('dasar tarif mengikuti tahun berangkat', () => {
+    expect(dasarSbm('2026-12-30')).toBe('SBM 2026, PMK 32/2025');
+    expect(dasarSbm('2027-01-04')).toBe('SBM 2027, KMK 296/2026');
+    expect(dasarSbm('2028-01-04')).toBe('SBM 2027, KMK 296/2026; tarif 2028 belum ada di aplikasi');
   });
 });

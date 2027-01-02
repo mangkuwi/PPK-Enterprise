@@ -14,6 +14,7 @@ import { formatDateID, todayISO } from '@shared/date';
 import { GeneratePanel, MigrationReviewDialog } from '@/features/numbering/GeneratePanel';
 import { REGISTER_CODES, REGISTER_PATH, STATUS_LABEL as NUM_STATUS, STATUS_TONE, type NumberRecord, type NumberStatus, type RecordQuery, type RegisterCode, type RegisterSummary } from '@shared/numbering';
 import { cn } from '@/lib/utils';
+import { YearSelect, useYear, yearNow } from '@/features/year/useYear';
 
 type SortKey = NonNullable<RecordQuery['sort']>;
 const COLS: Array<{ key: SortKey; label: string }> = [
@@ -45,7 +46,7 @@ export function NumberSummary({ sum, status, onPick }: { sum: RegisterSummary | 
   );
 }
 
-const EMPTY_F = { search: '', year: '', status: '', date_from: '', date_to: '', subject: '', counterparty: '', creator: '' };
+const EMPTY_F = { search: '', status: '', date_from: '', date_to: '', subject: '', counterparty: '', creator: '' };
 
 /** NOMOR SURAT: satu halaman per kategori untuk menyiapkan nomor (Tersedia), mencatat nomor yang dipakai di luar aplikasi (Terbit), dan melihat registernya. */
 export default function RegisterPage() {
@@ -53,7 +54,11 @@ export default function RegisterPage() {
   const code = registerCodeFromPath(slug);
   const regs = useAsync(() => api.numbering.registers(), []);
   const reg = regs.data?.find((r) => r.code === code);
-  const sums = useAsync(() => api.numbering.summary(new Date().getFullYear()), []);
+  const [saved, save] = useYear();
+  const [all, setAll] = useState(false);
+  const year = all ? null : saved;
+  const setYear = (y: number | null) => { setAll(y === null); if (y) save(y); };
+  const sums = useAsync(() => api.numbering.summary(year ?? yearNow(), year === null), [year]);
   const { toast } = useFeedback();
   const { actor, isAdmin } = useActor();
   const [params, setParams] = useSearchParams();
@@ -66,11 +71,11 @@ export default function RegisterPage() {
   const dSearch = useDebounced(f.search, 300); const dSub = useDebounced(f.subject, 300); const dCp = useDebounced(f.counterparty, 300); const dCr = useDebounced(f.creator, 300);
   const query = useMemo<RecordQuery | null>(() => reg ? {
     register_id: reg.id, search: dSearch || undefined, subject: dSub || undefined, counterparty: dCp || undefined, creator: dCr || undefined,
-    year: f.year ? Number(f.year) : undefined, status: (f.status || undefined) as RecordQuery['status'], date_from: f.date_from || undefined, date_to: f.date_to || undefined,
+    year: year ?? undefined, status: (f.status || undefined) as RecordQuery['status'], date_from: f.date_from || undefined, date_to: f.date_to || undefined,
     sort, dir, page, page_size: size
-  } : null, [reg, dSearch, dSub, dCp, dCr, f.year, f.status, f.date_from, f.date_to, sort, dir, page]);
+  } : null, [reg, dSearch, dSub, dCp, dCr, year, f.status, f.date_from, f.date_to, sort, dir, page]);
   const list = useAsync(() => (query ? api.numbering.records(query) : Promise.resolve(null)), [JSON.stringify(query)]);
-  useEffect(() => { setPage(1); }, [dSearch, dSub, dCp, dCr, f.year, f.status, f.date_from, f.date_to, code]);
+  useEffect(() => { setPage(1); }, [dSearch, dSub, dCp, dCr, year, f.status, f.date_from, f.date_to, code]);
   const [detail, setDetail] = useState<string | null>(null);
   const [gen, setGen] = useState(params.get('aksi') === 'siapkan');
   const [create, setCreate] = useState(params.get('aksi') === 'catat');
@@ -82,6 +87,8 @@ export default function RegisterPage() {
   const [release, setRelease] = useState<NumberRecord | null>(null);
 
   const refresh = () => { list.reload(); sums.reload(); };
+  // Nomor baru bisa bertanggal tahun lain: pindah ke tahun itu supaya langsung terlihat.
+  const showYearOf = (date: string) => { const y = Number(date.slice(0, 4)); if (year !== null && y !== year) setYear(y); refresh(); };
   const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast(ok, 'success'); refresh(); } catch (e) { toast(errMsg(e), 'error'); } };
   const sortBy = (k: SortKey) => { if (k === sort) setDir(dir === 'asc' ? 'desc' : 'asc'); else { setSort(k); setDir('asc'); } };
   const exportQ = (): RecordQuery => ({ ...(query as RecordQuery), page: undefined, page_size: undefined });
@@ -91,7 +98,6 @@ export default function RegisterPage() {
   };
   const canTouch = (r: NumberRecord) => !!actor && (isAdmin || r.assigned_by === actor.name || r.creator_id === actor.id);
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / size)) : 1;
-  const years = Array.from({ length: 8 }, (_, i) => new Date().getFullYear() + 1 - i);
   const reviewCount = sums.data?.reduce((a, x) => a + x.review, 0) ?? 0;
   const extraOn = [f.date_from, f.date_to, f.subject, f.counterparty, f.creator].filter(Boolean).length;
 
@@ -130,7 +136,7 @@ export default function RegisterPage() {
       <Card className="mb-3 p-3">
         <div className="flex flex-wrap gap-2">
           <div className="relative min-w-0 flex-[1_1_16rem]"><Search size={14} className="absolute left-2 top-2.5 text-slate-400" /><Input className="pl-7" placeholder="Cari nomor, perihal, pihak…" value={f.search} onChange={(e) => setF({ ...f, search: e.target.value })} /></div>
-          <Select className="w-auto flex-1 sm:flex-none" value={f.year} onChange={(e) => setF({ ...f, year: e.target.value })} aria-label="Tahun"><option value="">Semua tahun</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}</Select>
+          <YearSelect all className="flex-1 sm:flex-none" value={year} onChange={setYear} />
           <Select className="w-auto flex-1 sm:flex-none" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status"><option value="">Semua status</option>{STATUS_CARDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
           <Button variant="outline" size="sm" className="h-9" aria-expanded={more} onClick={() => setMore(!more)}><SlidersHorizontal size={14} /> Filter lain{extraOn ? ` (${extraOn})` : ''}</Button>
           {JSON.stringify(f) !== JSON.stringify(EMPTY_F) && <Button variant="ghost" size="sm" className="h-9" onClick={() => setF(EMPTY_F)}>Reset</Button>}
@@ -181,7 +187,7 @@ export default function RegisterPage() {
           </tbody>
         </table>
       </Card>
-      {!list.loading && !list.data?.rows.length && <Card className="p-6"><Empty>Belum ada nomor pada filter ini. Tekan “Siapkan nomor” atau “Catat nomor terpakai” di atas.</Empty></Card>}
+      {!list.loading && !list.data?.rows.length && <Card className="p-6"><Empty>Belum ada nomor {year ? `tahun ${year} ` : ''}pada filter ini. Tekan “Siapkan nomor” atau “Catat nomor terpakai” di atas.</Empty></Card>}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
         <span>{list.data ? `${list.data.total} nomor` : ''}</span>
         <div className="flex items-center gap-2">
@@ -193,10 +199,10 @@ export default function RegisterPage() {
 
       {reg && <Dialog open={gen} onOpenChange={setGen}>
         <DialogContent wide title={`Siapkan nomor baru · ${reg.name}`} description="Nomor disimpan dengan status Tersedia dan dipilih saat membuat surat di aplikasi. Belum terpakai? Nomor tetap Tersedia; hanya admin yang dapat mem-void.">
-          <GeneratePanel bare registerId={reg.id} registerName={reg.name} onDone={() => { setGen(false); refresh(); }} />
+          <GeneratePanel bare registerId={reg.id} registerName={reg.name} onDone={(date) => { setGen(false); showYearOf(date); }} />
         </DialogContent>
       </Dialog>}
-      {reg && <CreateDialog open={create} onClose={() => setCreate(false)} registerId={reg.id} isAdmin={isAdmin} actorName={actor?.name ?? ""} onDone={() => { setCreate(false); refresh(); }} />}
+      {reg && <CreateDialog open={create} onClose={() => setCreate(false)} registerId={reg.id} isAdmin={isAdmin} actorName={actor?.name ?? ""} onDone={(date) => { setCreate(false); showYearOf(date); }} />}
       <CancelDialog rec={cancel} onClose={() => setCancel(null)} title="Void nomor" onSubmit={(why) => act(async () => { await api.numbering.void(cancel!.id, why, true); setCancel(null); }, 'Nomor di-void.')}
         hint="Void bersifat permanen: nomor tetap tercatat, tidak dapat dipakai, dan tidak akan dipakai ulang. Pelaku dan alasan dicatat." />
       <CancelDialog rec={release} onClose={() => setRelease(null)} title="Lepas nomor dari draf" confirmLabel="Lepas" destructive={false} onSubmit={(why) => act(async () => { await api.numbering.release(release!.id, why); setRelease(null); }, 'Nomor kembali tersedia.')}
@@ -220,7 +226,7 @@ function CancelDialog({ rec, onClose, onSubmit, title, hint, confirmLabel = 'Kon
   );
 }
 
-function CreateDialog({ open, onClose, registerId, isAdmin, actorName, onDone }: { open: boolean; onClose: () => void; registerId: string; isAdmin: boolean; actorName: string; onDone: () => void }) {
+function CreateDialog({ open, onClose, registerId, isAdmin, actorName, onDone }: { open: boolean; onClose: () => void; registerId: string; isAdmin: boolean; actorName: string; onDone: (date: string) => void }) {
   const { toast } = useFeedback();
   const [v, setV] = useState({ number_date: todayISO(), subject: '', counterparty: '', notes: '', creator: actorName, seq: '', number_text: '' });
   useEffect(() => { if (open) setV((x) => ({ ...x, creator: x.creator || actorName })); }, [open, actorName]);
@@ -230,7 +236,7 @@ function CreateDialog({ open, onClose, registerId, isAdmin, actorName, onDone }:
     setBusy(true);
     try {
       const r = await api.numbering.createManual({ register_id: registerId, number_date: v.number_date, subject: v.subject, counterparty: v.counterparty, notes: v.notes, creator: v.creator.trim() || actorName, ...(isAdmin && v.number_text ? { number_text: v.number_text } : isAdmin && v.seq ? { seq: Number(v.seq) } : {}) });
-      toast(`Nomor ${r.number_text} dicatat sebagai terbit.`, 'success'); onDone();
+      toast(`Nomor ${r.number_text} dicatat sebagai terbit.`, 'success'); onDone(v.number_date);
     } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   return (

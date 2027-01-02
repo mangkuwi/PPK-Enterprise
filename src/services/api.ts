@@ -232,7 +232,7 @@ export const api = {
     createUser: (i: { name: string; role: Role; pin?: string | null }) => call<AppUser>('numbering:createUser', i),
     updateUser: (i: { id: string; name?: string; role?: Role; is_active?: boolean }) => call<AppUser>('numbering:updateUser', i),
     setPin: (id: string, pin: string | null) => call<boolean>('numbering:setPin', { id, pin }),
-    summary: (year: number) => call<RegisterSummary[]>('numbering:summary', { year }),
+    summary: (year: number, all_years = false) => call<RegisterSummary[]>('numbering:summary', { year, all_years }),
     registers: () => call<Register[]>('numbering:registers'),
     updateRegister: (id: string, patch: Partial<Pick<Register, 'name' | 'format' | 'prefix' | 'suffix' | 'seq_length' | 'initial_sequence' | 'ttl_hours' | 'placeholder_keys' | 'is_active'>>, reason?: string) => call<Register>('numbering:updateRegister', { id, patch, reason }),
     configHistory: (register_id: string) => call<ConfigHistoryRow[]>('numbering:configHistory', { register_id }),

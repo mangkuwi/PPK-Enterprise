@@ -14,7 +14,8 @@ import { PpkGate } from '@/features/ppk/PpkGate';
 import { RupiahInput, rp } from '@/features/ppk/inputs';
 import { api } from '@/services/api';
 import { jakartaToday } from '@shared/date';
-import { hitungSbm, PROVINSI, SBM_HOTEL, SBM_JENIS, SBM_TAHUN, tebakJenis, tebakProvinsi, type SbmHasil, type SbmHotel, type SbmJenis } from '@shared/ppk/sbm';
+import { YearSelect, useYear } from '@/features/year/useYear';
+import { dasarSbm, hitungSbm, PROVINSI, SBM_HOTEL, SBM_JENIS, tebakJenis, tebakProvinsi, type SbmHasil, type SbmHotel, type SbmJenis } from '@shared/ppk/sbm';
 
 type Hari = Partial<Pick<SbmHasil, 'hari_harian' | 'hari_khusus' | 'malam'>>;
 import { SPT_UANG, sptDays, sptRecap, sptTotal, type Spt, type SptInput, type SuratTugasDraft } from '@shared/ppk/spt';
@@ -29,9 +30,11 @@ type Filter = 'semua' | 'belum' | 'cair';
 export default function SptPage() {
   const { can } = usePpkAccess();
   const { toast, confirm } = useFeedback();
-  const thisYear = Number(jakartaToday().slice(0, 4));
-  const [year, setYear] = useState(thisYear);
+  const [year, setYear] = useYear();
   const q = useAsync(() => api.ppk.spt.list(year), [year]);
+  // Nama pegawai tahun sebelumnya ikut dikenali, supaya saran nama tidak kosong di awal tahun.
+  const prev = useAsync(() => api.ppk.spt.list(year - 1), [year]);
+  const reload = (berangkat: string) => { const y = Number(berangkat.slice(0, 4)); if (y && y !== year) setYear(y); q.reload(); };
   const [filter, setFilter] = useState<Filter>('semua');
   const [who, setWho] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -39,6 +42,7 @@ export default function SptPage() {
   const [fromPdf, setFromPdf] = useState<SuratTugasDraft | null>(null);
   const list = useMemo(() => q.data ?? [], [q.data]);
   const recap = useMemo(() => sptRecap(list), [list]);
+  const names = useMemo(() => [...new Map([...list, ...(prev.data ?? [])].map((s) => [s.pegawai.toLowerCase(), s.pegawai])).values()].sort(), [list, prev.data]);
   const shown = list.filter((s) => (filter === 'semua' || (filter === 'cair') === !!s.tgl_cair)
     && (!who || s.pegawai.toLowerCase() === who.toLowerCase())
     && (!search || `${s.nomor_st} ${s.kode_kegiatan} ${s.kegiatan} ${s.lokasi} ${s.pegawai}`.toLowerCase().includes(search.toLowerCase())));
@@ -76,9 +80,7 @@ export default function SptPage() {
       <PpkGate>
         <PageHeader title="Rekap SPT & Perjalanan Dinas" subtitle="Surat tugas per pegawai, uang perjalanan dinas yang didapat, dan tanda sudah cair atau belum."
           actions={<>
-            <Select className="w-32" value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Tahun">
-              {[thisYear + 1, thisYear, thisYear - 1, thisYear - 2].map((y) => <option key={y} value={y}>TA {y}</option>)}
-            </Select>
+            <YearSelect value={year} onChange={(y) => y && setYear(y)} />
             {can('master') && <Button variant="outline" asChild><Link to="/ppk/impor?modul=spt"><FileSpreadsheet size={16} />Impor Excel</Link></Button>}
             {can('write') && <Button variant="outline" onClick={() => void readPdf()}><FileUp size={16} />Unggah PDF Surat Tugas</Button>}
             {can('write') && <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => setEdit('baru')}><Plus size={16} />Tambah SPT</Button>}
@@ -140,7 +142,7 @@ export default function SptPage() {
 
         {!q.loading && !shown.length && <Empty>{list.length ? 'Tidak ada SPT pada pilihan ini.' : `Belum ada SPT untuk TA ${year}. Tekan Tambah SPT atau impor dari Excel.`}</Empty>}
         {!!shown.length && (
-          <Card className="overflow-auto rounded-2xl">
+          <Card className="relative overflow-auto rounded-2xl">
             <table className="w-full min-w-[980px] border-collapse text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>
                 <th className="w-12 px-3 py-2.5 text-center">No</th><th className="px-3 py-2.5 text-left">Tanggal SPT</th><th className="px-3 py-2.5 text-left">No SPT</th>
@@ -185,10 +187,10 @@ export default function SptPage() {
         <p className="mt-3 text-xs text-slate-500">Centang Status Cair saat SPJ sudah diterima (tanggal cair otomatis hari ini dan bisa diubah). Klik nama untuk mengubah rincian uang. Tombol tempat sampah menghapus SPT dari rekap; riwayatnya tetap tersimpan.</p>
 
         <Dialog open={!!edit} onOpenChange={(o) => { if (!o) setEdit(null); }}>
-          {edit && <SptForm spt={edit === 'baru' ? null : edit} names={recap.pegawai.map((p) => p.pegawai)} canEdit={can('write')} onDone={() => { q.reload(); }} onClose={() => setEdit(null)} />}
+          {edit && <SptForm spt={edit === 'baru' ? null : edit} names={names} canEdit={can('write')} onDone={reload} onClose={() => setEdit(null)} />}
         </Dialog>
         <Dialog open={!!fromPdf} onOpenChange={(o) => { if (!o) setFromPdf(null); }}>
-          {fromPdf && <FromPdfForm draft={fromPdf} known={recap.pegawai.map((p) => p.pegawai)} onDone={() => { setFromPdf(null); q.reload(); }} />}
+          {fromPdf && <FromPdfForm draft={fromPdf} known={names} onDone={(d) => { setFromPdf(null); reload(d); }} />}
         </Dialog>
       </PpkGate>
     </Page>
@@ -200,27 +202,29 @@ const EMPTY: SptInput = { nomor_st: '', tanggal_st: null, kode_kegiatan: '', keg
 const pick = (s: Spt): SptInput => ({ nomor_st: s.nomor_st, tanggal_st: s.tanggal_st, kode_kegiatan: s.kode_kegiatan, kegiatan: s.kegiatan, lokasi: s.lokasi, tgl_berangkat: s.tgl_berangkat,
   tgl_kembali: s.tgl_kembali, pegawai: s.pegawai, uang_harian: s.uang_harian, uang_rapat: s.uang_rapat, uang_penginapan: s.uang_penginapan, uang_transport: s.uang_transport, uang_lain: s.uang_lain, catatan: s.catatan });
 
-function SptForm({ spt, names, canEdit, onDone, onClose }: { spt: Spt | null; names: string[]; canEdit: boolean; onDone: () => void; onClose: () => void }) {
+function SptForm({ spt, names, canEdit, onDone, onClose }: { spt: Spt | null; names: string[]; canEdit: boolean; onDone: (berangkat: string) => void; onClose: () => void }) {
   const { toast, confirm } = useFeedback();
   const people = useAsync(() => api.ppk.agendas.people(), []);
   const [v, setV] = useState<SptInput>(spt ? pick(spt) : EMPTY);
   const [cair, setCair] = useState(spt?.tgl_cair ?? '');
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<SptInput>) => setV({ ...v, ...p });
+  // Isian uang digambar ulang setelah Hitung: kolom yang menjadi 0 harus ikut kosong.
+  const [rev, setRev] = useState(0);
   const ok = v.nomor_st.trim() && v.kegiatan.trim() && v.pegawai.trim() && v.tgl_berangkat && v.tgl_kembali && v.tgl_kembali >= v.tgl_berangkat;
   const save = async (lagi: boolean) => {
     setBusy(true);
     try {
       const r = await api.ppk.spt.save(spt?.id ?? null, spt?.version ?? null, v);
       if ((spt?.tgl_cair ?? '') !== cair) await api.ppk.spt.setCair([r.id], cair || null);
-      toast(spt ? 'SPT diperbarui.' : `SPT ${v.nomor_st} untuk ${v.pegawai} ditambahkan.`, 'success'); onDone();
+      toast(spt ? 'SPT diperbarui.' : `SPT ${v.nomor_st} untuk ${v.pegawai} ditambahkan.`, 'success'); onDone(v.tgl_berangkat);
       // Satu surat tugas sering untuk beberapa pegawai: data surat dan uang (tarif sama) dipertahankan, nama dikosongkan.
       if (lagi) { setV({ ...v, pegawai: '', catatan: '' }); setCair(''); } else onClose();
     } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
   const archive = async () => {
     if (!spt || !await confirm({ title: 'Hapus SPT', message: `Hapus ${spt.pegawai} dari SPT ${spt.nomor_st}? Data hilang dari rekap; riwayatnya tetap tersimpan.`, confirmLabel: 'Hapus' })) return;
-    try { await api.ppk.spt.archive(spt.id); toast('SPT dihapus.', 'success'); onDone(); onClose(); } catch (e) { toast(errMsg(e), 'error'); }
+    try { await api.ppk.spt.archive(spt.id); toast('SPT dihapus.', 'success'); onDone(v.tgl_berangkat); onClose(); } catch (e) { toast(errMsg(e), 'error'); }
   };
   const allNames = [...new Set([...(people.data ?? []).map((p) => p.name), ...names])].sort();
   return (
@@ -231,16 +235,16 @@ function SptForm({ spt, names, canEdit, onDone, onClose }: { spt: Spt | null; na
       <fieldset disabled={!canEdit} className="grid grid-cols-1 gap-3 sm:grid-cols-6">
         <Field label="Nomor ST" required className="sm:col-span-2"><Input value={v.nomor_st} maxLength={120} autoFocus onChange={(e) => set({ nomor_st: e.target.value })} /></Field>
         <Field label="Tanggal ST" className="sm:col-span-2"><Input type="date" value={v.tanggal_st ?? ''} onChange={(e) => set({ tanggal_st: e.target.value || null })} /></Field>
-        <Field label="Kode SPEED" className="sm:col-span-2"><Input value={v.kode_kegiatan} maxLength={40} placeholder="26PMSD0016" onChange={(e) => set({ kode_kegiatan: e.target.value })} /></Field>
+        <Field label="Kode SPEED" className="sm:col-span-2"><Input value={v.kode_kegiatan} maxLength={40} placeholder={`${jakartaToday().slice(2, 4)}PMSD0016`} onChange={(e) => set({ kode_kegiatan: e.target.value })} /></Field>
         <Field label="Kegiatan" required className="sm:col-span-6"><Input value={v.kegiatan} maxLength={500} onChange={(e) => set({ kegiatan: e.target.value })} /></Field>
         <Field label="Lokasi" className="sm:col-span-2"><Input value={v.lokasi} maxLength={200} onChange={(e) => set({ lokasi: e.target.value })} /></Field>
         <Field label="Berangkat" required className="sm:col-span-2"><Input type="date" value={v.tgl_berangkat} onChange={(e) => set({ tgl_berangkat: e.target.value, tgl_kembali: v.tgl_kembali || e.target.value })} /></Field>
         <Field label="Kembali" required className="sm:col-span-2"><Input type="date" value={v.tgl_kembali} min={v.tgl_berangkat} onChange={(e) => set({ tgl_kembali: e.target.value })} /></Field>
         <Field label="Nama pegawai" required className="sm:col-span-6"><Input list="spt-pegawai" value={v.pegawai} maxLength={120} onChange={(e) => set({ pegawai: e.target.value })} />
           <datalist id="spt-pegawai">{allNames.map((n) => <option key={n} value={n} />)}</datalist></Field>
-        {canEdit && <SbmPanel v={v} auto={!spt} onApply={set} />}
+        {canEdit && <SbmPanel v={v} auto={!spt} onApply={(p) => { set(p); setRev((n) => n + 1); }} />}
         {SPT_UANG.map(([k, l]) => (
-          <Field key={k} label={l} className="sm:col-span-3"><RupiahInput aria-label={l} value={v[k] || null} onChange={(n) => set({ [k]: n ?? 0 } as Partial<SptInput>)} /></Field>))}
+          <Field key={`${k}${rev}`} label={l} className="sm:col-span-3"><RupiahInput aria-label={l} value={v[k] || null} onChange={(n) => set({ [k]: n ?? 0 } as Partial<SptInput>)} /></Field>))}
         <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-navy-900 to-blue-700 px-4 py-3 text-white sm:col-span-6">
           <span className="text-sm">Total uang perjalanan dinas</span><span className="text-lg font-bold tabular-nums">{rp(sptTotal(v))}</span>
         </div>
@@ -252,7 +256,7 @@ function SptForm({ spt, names, canEdit, onDone, onClose }: { spt: Spt | null; na
 }
 
 /** Hasil baca PDF Surat Tugas: data surat bisa dibetulkan, pegawai dipilih, uang diisi sekali untuk semua yang dicentang. */
-function FromPdfForm({ draft, known, onDone }: { draft: SuratTugasDraft; known: string[]; onDone: () => void }) {
+function FromPdfForm({ draft, known, onDone }: { draft: SuratTugasDraft; known: string[]; onDone: (berangkat: string) => void }) {
   const { toast } = useFeedback();
   const { access } = usePpkAccess();
   const [v, setV] = useState<SptInput>({ ...EMPTY, nomor_st: draft.nomor_st, tanggal_st: draft.tanggal_st, kode_kegiatan: draft.kode_kegiatan, kegiatan: draft.kegiatan,
@@ -262,6 +266,8 @@ function FromPdfForm({ draft, known, onDone }: { draft: SuratTugasDraft; known: 
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(draft.pegawai.some(mine) ? draft.pegawai.filter(mine) : draft.pegawai));
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<SptInput>) => setV({ ...v, ...p });
+  // Isian uang digambar ulang setelah Hitung: kolom yang menjadi 0 harus ikut kosong.
+  const [rev, setRev] = useState(0);
   const flip = (n: string) => { const x = new Set(chosen); if (x.has(n)) x.delete(n); else x.add(n); setChosen(x); };
   const ok = v.nomor_st.trim() && v.kegiatan.trim() && v.tgl_berangkat && v.tgl_kembali && v.tgl_kembali >= v.tgl_berangkat && chosen.size;
   const save = async () => {
@@ -270,8 +276,8 @@ function FromPdfForm({ draft, known, onDone }: { draft: SuratTugasDraft; known: 
       for (const p of draft.pegawai.filter((n) => chosen.has(n))) {
         try { await api.ppk.spt.save(null, null, { ...v, pegawai: p }); added++; } catch (e) { if (/sudah ada/.test(errMsg(e))) skipped.push(p); else throw e; }
       }
-      toast(`${added} SPT ditambahkan${skipped.length ? `; ${skipped.length} sudah ada, dilewati` : ''}.`, 'success'); onDone();
-    } catch (e) { toast(`${added} SPT tersimpan, lalu gagal: ${errMsg(e)}`, 'error'); if (added) onDone(); } finally { setBusy(false); }
+      toast(`${added} SPT ditambahkan${skipped.length ? `; ${skipped.length} sudah ada, dilewati` : ''}.`, 'success'); onDone(v.tgl_berangkat);
+    } catch (e) { toast(`${added} SPT tersimpan, lalu gagal: ${errMsg(e)}`, 'error'); if (added) onDone(v.tgl_berangkat); } finally { setBusy(false); }
   };
   return (
     <DialogContent wide title="Dari PDF Surat Tugas" description="Hasil baca otomatis dari teks PDF. Periksa dulu sebelum menyimpan; PDF tidak disimpan."
@@ -296,9 +302,9 @@ function FromPdfForm({ draft, known, onDone }: { draft: SuratTugasDraft; known: 
           </div>
         </div>
         <p className="text-xs text-slate-500 sm:col-span-6">Uang per pegawai (sama untuk semua yang dicentang; bisa diubah per orang setelah disimpan):</p>
-        <SbmPanel v={v} auto onApply={set} />
+        <SbmPanel v={v} auto onApply={(p) => { set(p); setRev((n) => n + 1); }} />
         {SPT_UANG.map(([k, l]) => (
-          <Field key={k} label={l} className="sm:col-span-3"><RupiahInput aria-label={l} value={v[k] || null} onChange={(n) => set({ [k]: n ?? 0 } as Partial<SptInput>)} /></Field>))}
+          <Field key={`${k}${rev}`} label={l} className="sm:col-span-3"><RupiahInput aria-label={l} value={v[k] || null} onChange={(n) => set({ [k]: n ?? 0 } as Partial<SptInput>)} /></Field>))}
         <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-navy-900 to-blue-700 px-4 py-3 text-white sm:col-span-6">
           <span className="text-sm">{chosen.size} pegawai × {rp(sptTotal(v))}</span><span className="text-lg font-bold tabular-nums">{rp(sptTotal(v) * chosen.size)}</span>
         </div>
@@ -308,7 +314,7 @@ function FromPdfForm({ draft, known, onDone }: { draft: SuratTugasDraft; known: 
 }
 
 /**
- * Hitung otomatis uang perjalanan dinas dari SBM (PMK 32/2025). Hasilnya mengisi kolom uang yang tetap bisa diubah.
+ * Hitung otomatis uang perjalanan dinas dari SBM tahun berangkat. Hasilnya mengisi kolom uang yang tetap bisa diubah.
  * auto = hitung sekali begitu tujuan dan tanggal terisi (isian baru); setelah itu hanya lewat tombol, agar ubahan manual tidak tertimpa.
  */
 function SbmPanel({ v, auto, onApply }: { v: SptInput; auto: boolean; onApply: (p: Partial<SptInput>) => void }) {
@@ -335,7 +341,7 @@ function SbmPanel({ v, auto, onApply }: { v: SptInput; auto: boolean; onApply: (
   useEffect(() => { if (auto && !done && hasil && !sptTotal(v)) apply(); }, [auto, done, hasil, v]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 sm:col-span-6">
-      <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy-900"><Calculator size={16} className="text-blue-600" />Hitung otomatis (SBM {SBM_TAHUN}, PMK 32/2025)</div>
+      <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy-900"><Calculator size={16} className="text-blue-600" />Hitung otomatis ({dasarSbm(v.tgl_berangkat || jakartaToday())})</div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1.3fr_1fr_1.3fr_auto] sm:items-end">
         <Field label="Provinsi tujuan"><Select value={prov} onChange={(e) => setProv(e.target.value)}><option value="">Pilih provinsi</option>{PROVINSI.map((p) => <option key={p}>{p}</option>)}</Select></Field>
         <Field label="Jenis"><Select value={jenis} onChange={(e) => setJenis(e.target.value as SbmJenis)}>{SBM_JENIS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
